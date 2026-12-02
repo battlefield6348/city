@@ -4,16 +4,21 @@
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 
-import { BLADE_TEXTS, KIT_ROOF, cyberDecor, flyerPose, skyLanes, type KitName, type Tower } from './cyberpunk';
+import { BLADE_TEXTS, KIT_GROUND, KIT_ROOF, cyberDecor, flyerPose, skyLanes, type KitName, type Tower } from './cyberpunk';
 import type { ModelPart } from './kitModel';
-import type { CityLayout } from './layout';
+import { cityHallBodies } from './cityHall';
+import { decorSpots } from './decor';
+import { lampPosts, type CityLayout } from './layout';
 
 export const CYBER_KIT_URL = '/models/cyberpunk-kit/cyberpunk-kit.glb';
 // 2077 的招牌黃、青、警示紅（2026-12-02 使用者：照電馭叛客 2077 的美術；cyberpunk.ts 的 NEON_COLORS）
 const NEON = ['#fcee0a', '#00f0ff', '#ff003c'];
 const FLYERS_PER_LANE = 3;
+// 路燈（Light_Street_1 高 2.86、燈臂伸 0.58）縮到燈臂伸 0.5，跟 CityScene 的路燈光暈同一點
+const LAMP_SCALE = 0.5 / 0.58;
+const LAMP_LIGHT = 'Light'; // 套件路燈的燈罩材質（白色、沒貼圖），畫成青色發光
 
-type KitPart = ModelPart & { name?: string; node?: string; glow?: THREE.Texture };
+type KitPart = ModelPart & { name?: string; node?: string; mat?: string; glow?: THREE.Texture };
 /** 套件照節點名稱分組，幾何搬到原點：牆上的東西中心在原點、背面貼 z = 0（正面 +z，招牌、冷氣、轉角招牌、電視都截圖確認過），屋頂的底在 y = 0 */
 export type CyberKit = Map<KitName, KitPart[]>;
 
@@ -25,7 +30,9 @@ export function cyberKit(meshes: KitPart[]): CyberKit {
     kit.set(k, [...(kit.get(k) ?? []), m]);
   }
   const roof = new Set<string>(KIT_ROOF);
+  const ground = new Set<string>(KIT_GROUND);
   for (const [k, parts] of kit) {
+    if (ground.has(k)) continue;
     const box = new THREE.Box3();
     for (const p of parts) {
       p.geo.computeBoundingBox();
@@ -69,13 +76,25 @@ const TOWER_FRAG = /* glsl */ `
   vec2 cell = floor(g);
   vec2 q = fract(g);
   float win = step(0.18, q.x) * step(q.x, 0.82) * step(0.22, q.y) * step(q.y, 0.78);
-  float h = fract(sin(dot(cell + vTowerN.xz * 17.0, vec2(127.1, 311.7))) * 43758.5453);
+  // 法線內插有微小誤差，乘進雜湊會變逐像素的顆粒：先取整
+  float h = fract(sin(dot(cell + floor(vTowerN.xz + 0.5) * 17.0, vec2(127.1, 311.7))) * 43758.5453);
   float lit = step(h, 0.2) * win;
   vec3 lamp = mix(vec3(1.0, 0.86, 0.35), vec3(0.2, 0.85, 1.0), step(0.7, fract(h * 13.0)));
   float band = step(fract(vTowerW.y / 9.0), 0.04) * step(0.5, fract(floor(vTowerW.y / 9.0) * 0.618 + floor(vTowerW.x * 0.07 + vTowerW.z * 0.05) * 0.37));
   vec3 bandCol = mix(vec3(0.99, 0.93, 0.04), vec3(1.0, 0.0, 0.24), step(0.5, fract(floor(vTowerW.y / 9.0) * 0.43)));
   totalEmissiveRadiance += side * (lamp * lit * 0.9 + bandCol * band * 1.4);
 }`;
+
+/** 巨塔外牆材質（遠景巨塔、企業總部共用）：窗格照世界座標，跟幾何怎麼縮放無關 */
+function towerMaterial() {
+  const mat = new THREE.MeshLambertMaterial({ color: '#16181f' });
+  mat.onBeforeCompile = (sh) => {
+    sh.vertexShader = 'varying vec3 vTowerW;\nvarying vec3 vTowerN;\n' + sh.vertexShader.replace('#include <project_vertex>', TOWER_VERT);
+    sh.fragmentShader = 'varying vec3 vTowerW;\nvarying vec3 vTowerN;\n' + sh.fragmentShader.replace('#include <emissivemap_fragment>', TOWER_FRAG);
+  };
+  mat.customProgramCacheKey = () => 'cyber-tower';
+  return mat;
+}
 
 /** 直立招牌的字：一張圖集，每格一個字串直排，三種顏色各一列 */
 function bladeAtlas() {
@@ -235,6 +254,59 @@ export function makeCyberCity(layout: CityLayout, kit: CyberKit | null, plate: n
     }
   }
 
+  // 路燈：套件的霓虹路燈換掉 Kenney 的（CityScene 在 neon 時不畫自己的燈桿燈泡）
+  if (kit?.has('Light_Street_1')) {
+    const lamps = lampPosts(layout);
+    for (const part of kit.get('Light_Street_1')!) {
+      const mat = part.mat === LAMP_LIGHT ? new THREE.MeshBasicMaterial({ color: NEON[1], toneMapped: false }) : new THREE.MeshLambertMaterial({ color: part.color.clone().multiplyScalar(0.45), map: part.map });
+      owned.push(mat);
+      const im = add(new THREE.InstancedMesh(part.geo, mat, lamps.length));
+      lamps.forEach((l, i) => im.setMatrixAt(i, m4.compose(pos.set(l.x, 0, l.z), q.setFromAxisAngle(up, Math.atan2(l.dx, l.dz)), scl.setScalar(LAMP_SCALE))));
+    }
+  }
+
+  // 全息樹：街樹與花台的位置換成深色燈桿頂著半透明會發光的樹冠、花台是深色盒子上一圈霓虹（CityScene 在 neon 時不畫樹）
+  const spots = decorSpots(layout);
+  const trees = spots.filter((s) => s.kind !== 'planter');
+  const planters = spots.filter((s) => s.kind === 'planter');
+  if (trees.length) {
+    const stem = new THREE.CylinderGeometry(0.035, 0.05, 1, 6).translate(0, 0.5, 0);
+    const crown = new THREE.IcosahedronGeometry(0.4, 0);
+    const edges = new THREE.EdgesGeometry(crown);
+    const stemMat = new THREE.MeshLambertMaterial({ color: '#22242c' });
+    const crownMat = new THREE.MeshBasicMaterial({ color: NEON[1], transparent: true, opacity: 0.22, depthWrite: false, blending: THREE.AdditiveBlending, toneMapped: false });
+    const edgeMat = new THREE.LineBasicMaterial({ color: NEON[1], toneMapped: false });
+    owned.push(stem, crown, edges, stemMat, crownMat, edgeMat);
+    const stems = add(new THREE.InstancedMesh(stem, stemMat, trees.length));
+    const crowns = add(new THREE.InstancedMesh(crown, crownMat, trees.length));
+    crowns.renderOrder = 2;
+    const lines: THREE.BufferGeometry[] = [];
+    trees.forEach((t, i) => {
+      const big = t.kind === 'tree-large';
+      const h = big ? 1.3 : 0.75;
+      const r = big ? 1.3 : 0.8;
+      stems.setMatrixAt(i, m4.compose(pos.set(t.x, plate, t.z), q.identity(), scl.set(1, h, 1)));
+      const at = m4.compose(pos.set(t.x, plate + h + 0.25 * r, t.z), q.setFromAxisAngle(up, t.rotY), scl.setScalar(r));
+      crowns.setMatrixAt(i, at);
+      lines.push(edges.clone().applyMatrix4(at));
+    });
+    const outline = mergeGeometries(lines)!;
+    lines.forEach((g) => g.dispose());
+    owned.push(outline);
+    add(new THREE.LineSegments(outline, edgeMat));
+  }
+  if (planters.length) {
+    const body = new THREE.BoxGeometry(0.6, 0.18, 0.45).translate(0, 0.09, 0);
+    const rim = new THREE.BoxGeometry(0.62, 0.02, 0.47).translate(0, 0.19, 0);
+    const bodyMat = new THREE.MeshLambertMaterial({ color: '#1c1e26' });
+    const rimMat = new THREE.MeshBasicMaterial({ color: NEON[0], toneMapped: false });
+    owned.push(body, rim, bodyMat, rimMat);
+    for (const [geo, mat] of [[body, bodyMat], [rim, rimMat]] as const) {
+      const im = add(new THREE.InstancedMesh(geo, mat, planters.length));
+      planters.forEach((p, i) => im.setMatrixAt(i, m4.compose(pos.set(p.x, plate, p.z), q.setFromAxisAngle(up, p.rotY), scl.set(1, 1, 1))));
+    }
+  }
+
   // 飛行車：深色車身、青色座艙、黃色底盤光、紅色尾燈，沿航道來回
   const lanes = skyLanes(layout.roads);
   const flyers = lanes.flatMap((lane, li) => Array.from({ length: FLYERS_PER_LANE }, (_, k) => ({ lane, dir: (k % 2 ? -1 : 1) as 1 | -1, phase: (k + li * 0.37) / FLYERS_PER_LANE })));
@@ -268,12 +340,7 @@ export function makeCyberCity(layout: CityLayout, kit: CyberKit | null, plate: n
     if (!towers.length) return;
     const box = new THREE.BoxGeometry(1, 1, 1);
     box.translate(0, 0.5, 0);
-    const mat = new THREE.MeshLambertMaterial({ color: '#16181f' });
-    mat.onBeforeCompile = (sh) => {
-      sh.vertexShader = 'varying vec3 vTowerW;\nvarying vec3 vTowerN;\n' + sh.vertexShader.replace('#include <project_vertex>', TOWER_VERT);
-      sh.fragmentShader = 'varying vec3 vTowerW;\nvarying vec3 vTowerN;\n' + sh.fragmentShader.replace('#include <emissivemap_fragment>', TOWER_FRAG);
-    };
-    mat.customProgramCacheKey = () => 'cyber-tower';
+    const mat = towerMaterial();
     const beaconMat = new THREE.MeshBasicMaterial({ color: '#ff003c', toneMapped: false });
     owned.push(box, mat, beaconMat);
     const im = add(new THREE.InstancedMesh(box, mat, towers.length));
@@ -306,4 +373,68 @@ export function makeCyberCity(layout: CityLayout, kit: CyberKit | null, plate: n
       for (const o of owned) o.dispose();
     }
   };
+}
+
+/**
+ * 賽博龐克城市的市政大樓換成企業總部（2077 荒坂塔那種）：同一塊占地（cityHall.ts 的 cityHallBodies，擋人照舊）上一座深色台座、
+ * 往上收的黑色高塔、四角紅色霓虹直條、每隔幾層一圈紅帶、正面上方發光的 IINI 招牌、塔頂紅燈。原點在廣場中心、街區面上，正面 +z。
+ * 在 city 群組裡，clearCity 照常釋放幾何材質；招牌貼圖記在 userData.disposeMap。
+ */
+export function makeCorpTower(): THREE.Group {
+  const g = new THREE.Group();
+  g.name = 'corp-tower';
+  const [main, steps] = cityHallBodies();
+  const dark = new THREE.MeshLambertMaterial({ color: '#14151b' });
+  const red = new THREE.MeshBasicMaterial({ color: NEON[2], toneMapped: false });
+  const box = (mat: THREE.Material, w: number, h: number, d: number, x: number, y: number, z: number) => {
+    const m = new THREE.Mesh(new THREE.BoxGeometry(w, h, d), mat);
+    m.position.set(x, y + h / 2, z);
+    g.add(m);
+    return m;
+  };
+  const w = main!.maxX - main!.minX;
+  const d = main!.maxZ - main!.minZ;
+  const cz = (main!.maxZ + main!.minZ) / 2;
+  // 台座與前面的低階廣場
+  box(dark, w, 1.2, d, 0, 0, cz);
+  const rim = (y: number, ww: number, dd: number) => {
+    for (const sz of [-1, 1]) box(red, ww + 0.06, 0.06, 0.06, 0, y, cz + (sz * dd) / 2);
+    for (const sx of [-1, 1]) box(red, 0.06, 0.06, dd + 0.06, (sx * ww) / 2, y, cz);
+  };
+  rim(1.14, w, d);
+  box(dark, steps!.maxX - steps!.minX, 0.12, steps!.maxZ - steps!.minZ, 0, 0, (steps!.maxZ + steps!.minZ) / 2);
+  // 兩段塔身往上收
+  const tiers = [{ w: w * 0.5, d: d * 0.75, h: 11 }, { w: w * 0.36, d: d * 0.55, h: 6 }];
+  const wall = towerMaterial();
+  let y = 1.2;
+  for (const t of tiers) {
+    box(wall, t.w, t.h, t.d, 0, y, cz);
+    for (const sx of [-1, 1]) for (const sz of [-1, 1]) box(red, 0.08, t.h, 0.08, (sx * t.w) / 2, y, cz + (sz * t.d) / 2);
+    for (let k = 3; k < t.h; k += 3.5) rim(y + k, t.w, t.d);
+    y += t.h;
+  }
+  box(dark, 0.12, 2.4, 0.12, 0, y, cz);
+  box(red, 0.3, 0.3, 0.3, 0, y + 2.4, cz);
+  // 招牌：正面第一段塔身上方
+  const c = document.createElement('canvas');
+  c.width = 512;
+  c.height = 160;
+  const ctx = c.getContext('2d');
+  if (ctx) {
+    ctx.fillStyle = '#000';
+    ctx.fillRect(0, 0, c.width, c.height);
+    ctx.fillStyle = NEON[2]!;
+    ctx.font = 'bold 120px sans-serif';
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    ctx.fillText('IINI', c.width / 2, c.height / 2 + 6);
+  }
+  const tex = new THREE.CanvasTexture(c);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  const signW = tiers[0]!.w * 0.8;
+  const sign = new THREE.Mesh(new THREE.PlaneGeometry(signW, signW * (c.height / c.width)), new THREE.MeshBasicMaterial({ map: tex, toneMapped: false }));
+  sign.position.set(0, 1.2 + tiers[0]!.h - 1.6, cz + tiers[0]!.d / 2 + 0.03);
+  sign.userData.disposeMap = true;
+  g.add(sign);
+  return g;
 }

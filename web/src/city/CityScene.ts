@@ -204,7 +204,7 @@ import { mediaKind, SCREEN_DEFAULT, tvAdvance, tvKey, tvOn, tvPosition, TV_OFF, 
 import type { IssueStatus, IssueType } from '@/api/issues';
 import { DECOR_MODELS, decorSpots, type DecorKind } from './decor';
 import { skylineTowers } from './cyberpunk';
-import { CYBER_KIT_URL, cyberKit, disposeCyberKit, makeCyberCity, type CyberCity, type CyberKit } from './cyberpunkModel';
+import { CYBER_KIT_URL, cyberKit, disposeCyberKit, makeCorpTower, makeCyberCity, type CyberCity, type CyberKit } from './cyberpunkModel';
 import { DOOR_DIR, FLOOR_HEIGHT, MODELS, STACKS, doorSide, pickModel, setUrbanOnly, type Kit as ModelKit, type ModelPlacement, type Side } from './model';
 import { cumulative, isGrand, MIN_FLOORS, relative, type Offset, type Rebuild } from './rebuild';
 import { HANG, release, startGame, stepGame, type RebuildGame } from './rebuildGame';
@@ -2341,7 +2341,7 @@ function dimInShader(mat: THREE.MeshLambertMaterial, sky: THREE.Color, accent?: 
 		float on = step(home, ${THEME.windowHomes.toFixed(2)}) * step(pick, ${THEME.windowLit.toFixed(2)}) * smoothstep(0.0, 0.08, windowNight - (0.3 + 0.4 * fract(pick * 17.0)));
 		vec3 lamp = mix(vec3(${THEME.lamps[0].map((v) => v.toFixed(2)).join(', ')}), vec3(${THEME.lamps[1].map((v) => v.toFixed(2)).join(', ')}), step(0.75, fract(pick * 31.0)));
 		totalEmissiveRadiance += lamp * on * (1.0 - vDim) * ${THEME.windowGain.toFixed(2)};
-	}`;
+	}${THEME.accentGlow ? `\n\tif (${hit}) totalEmissiveRadiance += vAccent * ${THEME.accentGlow.toFixed(2)} * (1.0 - vDim);` : ''}`;
     }
     shader.vertexShader = vs + shader.vertexShader.replace('#include <begin_vertex>', `#include <begin_vertex>\n\t${set}`);
     shader.fragmentShader =
@@ -4447,7 +4447,7 @@ export class CityScene {
       this.sprayHeld = false;
     }
     this.addStreets(layout);
-    if (this.decorKit) this.addTrees(this.decorKit, layout);
+    if (this.decorKit && !THEME.neon) this.addTrees(this.decorKit, layout); // 賽博龐克畫全息樹（cyberpunkModel.ts）
     if (this.carKit) this.addCars(this.carKit, layout);
     const shown = this.rebuildHide.size ? layout.buildings.filter((b) => !this.rebuildHide.has(b.key)) : layout.buildings;
     this.addBuildings(shown, layout.districts);
@@ -4568,7 +4568,7 @@ export class CityScene {
     this.placeSuburbs();
     this.syncPixelWorld(); // 郊區、高架、八卦山都換成這次的才算城外像素地面（setLayout 開頭的 rebakePixel 看到的還是上一份，審查抓到）
     this.weatherFx.setLeafSources([
-      ...decorSpots(layout).filter(p => p.kind !== 'planter').map(p => ({ x: p.x, z: p.z, ground: PLATE_TOP, height: p.kind === 'tree-large' ? 1.5 : 0.85, radius: 0.25 })),
+      ...decorSpots(layout).filter(p => p.kind !== 'planter' && !THEME.neon).map(p => ({ x: p.x, z: p.z, ground: PLATE_TOP, height: p.kind === 'tree-large' ? 1.5 : 0.85, radius: 0.25 })),
       ...suburbs.plazas.flatMap(plaza => ((plaza.decor.churchTrees ?? []) as Point[]).map(p => ({ x: p.x, z: p.z, ground: plaza.y, height: 2.5, radius: 0.7 })))
     ]);
     this.placeShotProps(layout);
@@ -21027,7 +21027,7 @@ export class CityScene {
 
     // 市政廣場（市中心）：市政大樓（S130 起開放，俯瞰點它開市政功能選單），路牌只寫名稱
     if (d.civic) {
-      const hall = makeCityHall();
+      const hall = THEME.neon ? makeCorpTower() : makeCityHall(); // 賽博龐克（S225）：企業總部，占地同市政大樓
       mergeStatic(hall); // 整棟不會動的方塊照材質合併（2026-11-30 效能：原本 93 塊各畫一次）
       hall.position.set(d.x + d.width / 2, PLATE_TOP, d.z + d.depth / 2);
       this.city.add(hall);
@@ -22084,11 +22084,13 @@ export class CityScene {
     // S44-3：有零件時桿子與燈臂用 Kenney 的彎頭路燈（燈臂原本朝 −z，轉到 (dx, dz)），燈頭照舊貼在燈臂末端下面
     const reach = kit ? 0.5 : 0.45;
     const poleH = 2;
-    const poles: Decor[] = kit ? [] : lamps.flatMap((l) => [
+    const poles: Decor[] = kit || (THEME.neon && this.cyberKit) ? [] : lamps.flatMap((l) => [
       { x: l.x, y: poleH / 2, z: l.z, sx: 0.07, sy: poleH, sz: 0.07 },
       { x: l.x + (l.dx * reach) / 2, y: poleH, z: l.z + (l.dz * reach) / 2, sx: l.dx ? reach : 0.05, sy: 0.05, sz: l.dz ? reach : 0.05 }
     ]);
-    if (kit) this.addKit(kit.lamp, lamps.map((l) => ({ x: l.x, y: 0, z: l.z, sx: LAMP_SCALE, sy: LAMP_SCALE, sz: LAMP_SCALE, ry: Math.atan2(-l.dx, -l.dz) })));
+    // 賽博龐克（S225）：燈桿燈泡換成 cyberpunkModel.ts 的套件霓虹路燈，這裡只留地上的光暈
+    const cyberLamps = THEME.neon && !!this.cyberKit?.has('Light_Street_1');
+    if (kit && !cyberLamps) this.addKit(kit.lamp, lamps.map((l) => ({ x: l.x, y: 0, z: l.z, sx: LAMP_SCALE, sy: LAMP_SCALE, sz: LAMP_SCALE, ry: Math.atan2(-l.dx, -l.dz) })));
     // 施工路障（S44-4，使用者要求）：施工中的建築門口旁邊擺一座混凝土護欄（貼著牆、平行）和兩個三角錐，不擋門口；只是裝飾、不擋人
     if (kit) {
       const barriers: Decor[] = [];
@@ -22108,7 +22110,7 @@ export class CityScene {
     const headY = kit ? 0.575 * LAMP_SCALE - 0.03 : poleH - 0.04;
     const bulb = new THREE.MeshBasicMaterial({ color: st.lamp });
     if (PLAY) this.litColor(bulb, DAY.street.lamp, NIGHT.street.lamp, lampOn); // 遊戲時間：燈泡隨夜色漸亮（俯瞰的兩態不用）
-    this.addDecor(box, bulb, lamps.map((l) => (
+    if (!cyberLamps) this.addDecor(box, bulb, lamps.map((l) => (
       { x: l.x + l.dx * reach, y: headY, z: l.z + l.dz * reach, sx: kit ? 0.18 : 0.3, sy: 0.04, sz: kit ? 0.18 : 0.3 }
     )));
     if (st.glow > 0 || PLAY) {

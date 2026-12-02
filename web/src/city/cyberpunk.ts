@@ -10,7 +10,9 @@ const KIT_SIGNS = ['Sign_1', 'Sign_2', 'Sign_3', 'Sign_4', 'Sign_Small_1', 'Sign
 const KIT_CORNERS = ['Sign_Corner_1', 'Sign_Corner_2', 'Sign_Corner_3'] as const;
 const KIT_ACS = ['AC', 'AC_Side', 'AC_Stacked'] as const;
 export const KIT_ROOF = ['Antenna_1', 'Antenna_2', 'TV_1', 'TV_2'] as const;
-export type KitName = (typeof KIT_SIGNS)[number] | (typeof KIT_CORNERS)[number] | (typeof KIT_ACS)[number] | (typeof KIT_ROOF)[number];
+/** 地上的東西：照模型原點（桿子底）擺，不搬中心；路燈的燈臂朝 +z */
+export const KIT_GROUND = ['Light_Street_1'] as const;
+export type KitName = (typeof KIT_SIGNS)[number] | (typeof KIT_CORNERS)[number] | (typeof KIT_ACS)[number] | (typeof KIT_ROOF)[number] | (typeof KIT_GROUND)[number];
 
 /** 直立招牌上的字（cyberpunkModel.ts 照索引畫） */
 export const BLADE_TEXTS = ['拉麵', '網咖', '夜市', '義體', '電腦', '當舖', '旅館', '卡拉OK', '藥局', '電子', '修理', '酒吧', '24H', 'AI'] as const;
