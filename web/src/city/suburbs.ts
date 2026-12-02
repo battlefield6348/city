@@ -225,8 +225,11 @@ function nearestEdge(poly: Point[], p: Point) {
   return best;
 }
 
-/** 這座城市的郊區：高架外一圈外環道路、城裡出城的路接到外環、外環外側五座聖地園區（山寺園區是一座山）。 */
-export function suburbsFor(layout: CityLayout, hw: Highway | null): Suburbs {
+/**
+ * 這座城市的郊區：高架外一圈外環道路、城裡出城的路接到外環、外環外側五座聖地園區（山寺園區是一座山）。
+ * bare（S225 賽博龐克城市，2026-12-02 使用者：周邊景點先移除）：不放聖地、賽道、好市多、實驗室，只留外環、出城的路與軍事基地。
+ */
+export function suburbsFor(layout: CityLayout, hw: Highway | null, bare = false): Suburbs {
   const city = walkBounds(layout);
   const roads: SubRoad[] = [];
   const plazas: Plaza[] = [];
@@ -279,6 +282,7 @@ export function suburbsFor(layout: CityLayout, hw: Highway | null): Suburbs {
     const toSea = air ? (step.x * sea.x + step.z * sea.z >= 0 ? 1 : -1) : 0;
     if (air) baseLat = mid + toSea * spread;
     kinds.forEach((kind, k) => {
+      if (bare) return;
       const l = kinds.length === 1 ? mid : air ? (kind === 'sansa' ? mid : mid - toSea * spread) : mid + (k ? 1 : -1) * spread;
       const front = f.edge + CAMPUS_GAP;
       const depth = kind === 'sansa' ? HILL_RUN + PLAZA + 8 : CAMPUS_D;
@@ -354,7 +358,7 @@ export function suburbsFor(layout: CityLayout, hw: Highway | null): Suburbs {
   }
   // 賽道（S88）：媽祖廟那一邊、媽祖廟兩旁（汽車、機車各一側）；往外推到不碰其他園區（小城市時轉角另一邊的園區會伸過來）
   const tracks: Track[] = [];
-  for (const [dir, make] of [[-1, carTrack]] as const) { // 一條（S134：汽車機車共用，原本另一側的機車越野賽道拿掉了）
+  for (const [dir, make] of bare ? [] : ([[-1, carTrack]] as const)) { // 一條（S134：汽車機車共用，原本另一側的機車越野賽道拿掉了）
     const f = frame(OPP[airSide]);
     const lc = (f.lo + f.hi) / 2 + dir * (CAMPUS_W / 2 + TRACK_GAP + TRACK_W / 2);
     const Q = (u: number, s: number) => f.P(lc + u, f.edge + s);
@@ -380,7 +384,7 @@ export function suburbsFor(layout: CityLayout, hw: Highway | null): Suburbs {
   }
   // 好市多大賣場（S160）：媽祖廟那一邊與賽道對稱的另一側（外環旁，留出八卦山聯絡道空間）
   let costco: Costco | null = null;
-  if (hw?.airport) {
+  if (hw?.airport && !bare) {
     const f = frame(OPP[airSide]);
     const lc = (f.lo + f.hi) / 2 + (CAMPUS_W / 2 + TRACK_GAP + 6 + COSTCO_W / 2);
     const Q = (u: number, s: number) => f.P(lc + u, f.edge + s);
@@ -393,7 +397,7 @@ export function suburbsFor(layout: CityLayout, hw: Highway | null): Suburbs {
   }
   // 高級實驗室（S193）：逆時針那一邊兩座園區中間（外環外側）；城市小、放不下就往外推到不碰其他東西
   let lab: Lab | null = null;
-  {
+  if (!bare) {
     const f = frame(CW[OPP[airSide]]);
     const Q = (u: number, s: number) => f.P((f.lo + f.hi) / 2 + u, f.edge + s);
     const rect = (s0: number) => boxOf([Q(-LAB_W / 2, s0), Q(LAB_W / 2, s0 + LAB_D)]);
@@ -404,7 +408,7 @@ export function suburbsFor(layout: CityLayout, hw: Highway | null): Suburbs {
     roads.push(lab.road);
   }
   // 郊區範圍：外環、所有園區、賽道、基地、好市多與實驗室的外框再多 ZONE_MARGIN（整片草地可以開車）
-  const corners = [{ x: ring.minX, z: ring.minZ }, { x: ring.maxX, z: ring.maxZ }, ...plazas.flatMap((z) => z.area), ...tracks.flatMap((t) => t.area), ...(milBase?.area ?? []), ...(costco?.area ?? []), ...lab.area];
+  const corners = [{ x: ring.minX, z: ring.minZ }, { x: ring.maxX, z: ring.maxZ }, ...plazas.flatMap((z) => z.area), ...tracks.flatMap((t) => t.area), ...(milBase?.area ?? []), ...(costco?.area ?? []), ...(lab?.area ?? [])];
   const xs = corners.map((p) => p.x);
   const zs = corners.map((p) => p.z);
   const bounds = { minX: Math.min(...xs) - ZONE_MARGIN, maxX: Math.max(...xs) + ZONE_MARGIN, minZ: Math.min(...zs) - ZONE_MARGIN, maxZ: Math.max(...zs) + ZONE_MARGIN };

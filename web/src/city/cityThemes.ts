@@ -16,12 +16,13 @@ export interface CityTheme {
   rain: number; // 至少下多大的雨 0～1（不下雪）
   sky: string | null; // 天空、霧往這個顏色混
   green: number; // 草地、樹、街區地面留多少飽和度（1 原樣；賽博龐克 0.12，2077 夜城幾乎沒有綠）
+  attractions: boolean; // 郊區景點：聖地、八卦山、好市多、實驗室、賽道、海邊與軍港（false 只留外環、機場、軍事基地；suburbs.ts 的 bare）
   neon: boolean; // 只蓋大樓與摩天樓，外牆掛霓虹燈條、招牌、全息看板，天上有飛行車（cyberpunk.ts）
 }
 
 export const CITY_THEMES: Record<TeamTheme, CityTheme> = {
-  default: { wall: 1, windowHomes: 0.75, windowLit: 0.55, windowGain: 1.1, lamps: [[1, 0.72, 0.38], [0.85, 0.9, 1]], night: false, clock: null, rain: 0, sky: null, green: 1, neon: false },
-  cyberpunk: { wall: 0.32, windowHomes: 1, windowLit: 0.85, windowGain: 2.2, lamps: [[1, 0.86, 0.2], [0.05, 0.92, 1]], night: true, clock: 90, rain: 0.45, sky: '#10303a', green: 0.12, neon: true }
+  default: { wall: 1, windowHomes: 0.75, windowLit: 0.55, windowGain: 1.1, lamps: [[1, 0.72, 0.38], [0.85, 0.9, 1]], night: false, clock: null, rain: 0, sky: null, green: 1, attractions: true, neon: false },
+  cyberpunk: { wall: 0.32, windowHomes: 1, windowLit: 0.85, windowGain: 2.2, lamps: [[1, 0.86, 0.2], [0.05, 0.92, 1]], night: true, clock: 90, rain: 0.45, sky: '#10303a', green: 0.12, attractions: false, neon: true }
 };
 
 export const themeOf = (name: string | undefined): CityTheme => CITY_THEMES[name as TeamTheme] ?? CITY_THEMES.default;

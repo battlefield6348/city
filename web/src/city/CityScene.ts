@@ -4478,12 +4478,15 @@ export class CityScene {
       this.highway.pillars = this.highway.pillars.filter((p) => !p.city || !(inTrench(this.unders, p) || inUnderNode(this.unders, p)));
       // 環狀線要避開郊區公路，所以郊區在這裡先算（遊玩模式才有高架）；草地要挖掉引道，addHighway 前就要有
       const hw = this.highway;
-      const sub = (this.suburbs = suburbsFor(layout, hw));
+      const sub = (this.suburbs = suburbsFor(layout, hw, !THEME.attractions));
       const onBlock = (p: Point) => !!hw.airport?.blocks.some(({ box: q }) => p.x > q.minX - 0.5 && p.x < q.maxX + 0.5 && p.z > q.minZ - 0.5 && p.z < q.maxZ + 0.5);
       // 八卦山（S122）：接外環的平面道路併進郊區公路（畫法、路面高度、能不能下車都照郊區），要在其他郊區查詢之前
-      this.leisure = leisureFor(sub.bounds, sub.plazas.find(p => p.kind === 'shrine'), hw.airport?.side, sub);
-      addBeach(sub, [this.leisure.mountain, ...this.leisure.sites.map((x) => x.box)]); // 沙灘與海（S132）：在八卦山外面
-      sub.roads.push(this.leisure.hill.connector);
+      // 景點（八卦山、海邊）照城市主題（S225 賽博龐克沒有）
+      this.leisure = THEME.attractions ? leisureFor(sub.bounds, sub.plazas.find(p => p.kind === 'shrine'), hw.airport?.side, sub) : null;
+      if (this.leisure) {
+        addBeach(sub, [this.leisure.mountain, ...this.leisure.sites.map((x) => x.box)]); // 沙灘與海（S132）：在八卦山外面
+        sub.roads.push(this.leisure.hill.connector);
+      }
       const clear = (p: Point) => highwayHeight(hw, p) === null && !onBlock(p) && sub.roads.every((r) => roadDist(r.pts, p) > r.w / 2 + 0.4);
       this.rail = railFor(hw, clear);
       // 支線高架從上面過：郊區園區（廟、鳥居、樹）、機場建物不能有軌道（S125，使用者回報穿模）
@@ -4493,9 +4496,9 @@ export class CityScene {
         return p.x > Math.min(...xs) - 2 && p.x < Math.max(...xs) + 2 && p.z > Math.min(...zs) - 2 && p.z < Math.max(...zs) + 2;
       });
       // 支線的柱子另外避開八卦山的山路、山腳停車場（它們不在 sub.roads 裡；使用者截圖看到柱子立在山路正中間）
-      const hill = this.leisure.hill;
-      const branchClear = (p: Point) => clear(p) && mountainRoadDistance(this.leisure!, p) > hill.road.w / 2 + 0.6 && !insideBox(hill.lot, p);
-      this.branch = this.rail ? mountainBranch(this.rail, hill.branchStop, hill.gondolaBase, branchClear, (p) => !inArea(p) && !onBlock(p)) : null;
+      const L = this.leisure;
+      const branchClear = (p: Point) => !!L && clear(p) && mountainRoadDistance(L, p) > L.hill.road.w / 2 + 0.6 && !insideBox(L.hill.lot, p);
+      this.branch = this.rail && L ? mountainBranch(this.rail, L.hill.branchStop, L.hill.gondolaBase, branchClear, (p) => !inArea(p) && !onBlock(p)) : null;
       this.addHighway(this.highway);
       for (const r of this.railways) {
         const cars = this.addRail(r);
@@ -4522,7 +4525,7 @@ export class CityScene {
       return this.fitOrbit(fitCamera);
     }
     if (!this.highway) {
-      this.suburbs = suburbsFor(layout, null);
+      this.suburbs = suburbsFor(layout, null, !THEME.attractions);
       this.rail = null;
       this.branch = null;
       this.branchTrains = [];
@@ -4531,13 +4534,15 @@ export class CityScene {
     }
     const suburbs = this.suburbs!;
     if (!this.highway) {
-      this.leisure = leisureFor(suburbs.bounds, suburbs.plazas.find(p => p.kind === 'shrine'), undefined, suburbs);
-      addBeach(suburbs, [this.leisure.mountain, ...this.leisure.sites.map((x) => x.box)]);
-      suburbs.roads.push(this.leisure.hill.connector);
+      this.leisure = THEME.attractions ? leisureFor(suburbs.bounds, suburbs.plazas.find(p => p.kind === 'shrine'), undefined, suburbs) : null;
+      if (this.leisure) {
+        addBeach(suburbs, [this.leisure.mountain, ...this.leisure.sites.map((x) => x.box)]);
+        suburbs.roads.push(this.leisure.hill.connector);
+      }
     }
-    const leisure = this.leisure!;
-    const sb = leisure.bounds;
+    const leisure = this.leisure;
     const zb = suburbs.bounds; // addBeach 往海那邊延伸過（S132），八卦山的範圍沒含到
+    const sb = leisure?.bounds ?? zb;
     const pb = portOf(suburbs)?.box ?? zb; // 軍艦停在淺水區外（S140），甲板也要走得到
     const wa = this.walkArea;
     this.walkArea = { minX: Math.min(wa.minX, sb.minX, zb.minX, pb.minX), maxX: Math.max(wa.maxX, sb.maxX, zb.maxX, pb.maxX), minZ: Math.min(wa.minZ, sb.minZ, zb.minZ, pb.minZ), maxZ: Math.max(wa.maxZ, sb.maxZ, zb.maxZ, pb.maxZ) };
@@ -4554,8 +4559,9 @@ export class CityScene {
     this.cyber?.addSkyline(skylineTowers({ minX: Math.min(sb.minX, zb.minX), maxX: Math.max(sb.maxX, zb.maxX), minZ: Math.min(sb.minZ, zb.minZ), maxZ: Math.max(sb.maxZ, zb.maxZ) }, suburbs.beach));
     this.propBoxes.push(...siteBoxes(suburbs, PLAYER_RADIUS), ...homeBoxes(this.home, PLAYER_RADIUS, 'camera', true));
     // 景觀咖啡廳（S133）的牆：擋人、擋車（鏡頭見 updateWalkBoxes 的 camBoxes）
-    this.propBoxes.push(...grow(leisure.cafe.walls, { x: PLAYER_RADIUS, z: PLAYER_RADIUS }));
-    this.driveBoxes.push(...leisure.cafe.walls);
+    const cafeWalls = leisure?.cafe.walls ?? [];
+    this.propBoxes.push(...grow(cafeWalls, { x: PLAYER_RADIUS, z: PLAYER_RADIUS }));
+    this.driveBoxes.push(...cafeWalls);
     this.driveBoxes.push(...siteBoxes(suburbs, 0, 'drive'), ...homeBoxes(this.home, 0, 'drive'));
     this.driveBoxes.push(...deckBoxes(suburbs.bikeway)); // 觀海平台（S158）擋車，人走得上去
     this.parkTrackBikes(suburbs);
