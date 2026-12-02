@@ -2871,6 +2871,27 @@ export function makeHomeView(home: Home, arcades = new HomeArcades()): HomeView 
         }
       }
     }
+    // 二樓書房大書櫃中發光的書《出社會要注意的大小事》（稍微抽出、金邊暖亮微光）
+    const glowBook = new THREE.Group();
+    glowBook.name = 'study-life-book';
+    const bookCover = new THREE.Mesh(
+      new THREE.BoxGeometry(0.11, 0.095, 0.028),
+      new THREE.MeshStandardMaterial({ color: '#fef08a', emissive: '#f59e0b', emissiveIntensity: 0.95, roughness: 0.32, metalness: 0.25 })
+    );
+    const bookPages = new THREE.Mesh(
+      new THREE.BoxGeometry(0.104, 0.088, 0.022),
+      new THREE.MeshBasicMaterial({ color: '#fffbeb' })
+    );
+    bookPages.position.x = 0.005;
+    const bookHalo = new THREE.Mesh(
+      new THREE.SphereGeometry(0.075, 12, 10),
+      new THREE.MeshBasicMaterial({ color: '#fde047', transparent: true, opacity: 0.28, depthWrite: false })
+    );
+    bookHalo.position.x = 0.03;
+    glowBook.add(bookCover, bookPages, bookHalo);
+    glowBook.position.set(-2.90, story + 0.30, -1.58);
+    glowBook.rotation.y = 0.14;
+    interior.add(glowBook);
   });
 
   const tvX = sofaX;

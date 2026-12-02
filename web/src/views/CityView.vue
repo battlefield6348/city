@@ -22,6 +22,7 @@ import { packKill, parseKill, type Kill } from '@/city/kills';
 import { packDeathNote, parseDeathNote, REAP_DELAY } from '@/city/deathNote';
 import CityNotebook from '@/city/CityNotebook.vue';
 import CityOffboardingScroll from '@/city/CityOffboardingScroll.vue';
+import CityLifeBook from '@/city/CityLifeBook.vue';
 
 import CityQuitCalc from '@/city/CityQuitCalc.vue';
 import { MAX_COLLAPSES, parseCollapses } from '@/city/collapse';
@@ -81,7 +82,7 @@ import CityCookingHud from '@/city/CityCookingHud.vue';
 import { cookingHud, type CookingHudData } from '@/city/homeCooking';
 import { canListenTab, listenTab, type TabBeat } from '@/city/tabBeat';
 import { BLACKOUT_AT, STAGGER_FROM, SWAY_FROM } from '@/city/drink';
-import { packDisco, packScreen, packTv, parseDisco, parseScreen, parseTv, tvPause, tvPlay, tvResume, tvStop, TV_OFF, type HomeTvState, type TvSource } from '@/city/homeTv';
+import { packDisco, packHomeEnv, packScreen, packTv, parseDisco, parseHomeEnv, parseScreen, parseTv, tvPause, tvPlay, tvResume, tvSeek, tvStop, TV_OFF, type HomeTvState, type TvSource } from '@/city/homeTv';
 import { loadMyVehicle, saveMyVehicle, type MyVehicle } from '@/city/myVehicle';
 import type { TrackKind } from '@/city/raceTrack';
 import { useCityRace } from '@/city/useCityRace';
@@ -134,6 +135,7 @@ function setTv(next: HomeTvState) {
 const tvPlaySrc = (src: TvSource) => setTv(tvPlay(src, Date.now()));
 const tvPauseNow = () => setTv(tvPause(homeTv.value, Date.now()));
 const tvResumeNow = () => setTv(tvResume(homeTv.value, Date.now()));
+const tvSeekNow = (sec: number) => setTv(tvSeek(homeTv.value, sec, Date.now()));
 const tvStopNow = () => setTv(tvStop(Date.now()));
 const studyTv = ref<HomeTvState>(TV_OFF);
 const studyDockOpen = ref(false);
@@ -175,7 +177,12 @@ function setStudyTv(next: HomeTvState) {
 const studyPlaySrc = (src: TvSource) => setStudyTv(tvPlay(src, Date.now()));
 const studyPauseNow = () => setStudyTv(tvPause(studyTv.value, Date.now()));
 const studyResumeNow = () => setStudyTv(tvResume(studyTv.value, Date.now()));
+const studySeekNow = (sec: number) => setStudyTv(tvSeek(studyTv.value, sec, Date.now()));
 const studyStopNow = () => setStudyTv(tvStop(Date.now()));
+function openLabFromStudy() {
+  studyDockOpen.value = false;
+  labOpen.value = true;
+}
 // 夜店點歌（S185，2026-11-24 使用者：跟住家一樣）：人在夜店裡手機才有「夜店點歌」，狀態放進城市狀態 ck 廣播；銀幕開關 cs
 const clubTv = ref<HomeTvState>(TV_OFF);
 const clubScreenOn = ref(true);
@@ -645,6 +652,7 @@ onMounted(async () => {
     work: () => { workOpen.value = true; },
     arcade: session => { arcadeSession.value = session; },
     studyPc: () => { studyDockOpen.value = true; },
+    lifeBook: () => { lifeBookOpen.value = true; },
     pigReact: (reaction, msg) => {
       if (reaction === 'angry') message.warning(msg, { duration: 3200 });
       else if (reaction === 'flee') message.info(msg, { duration: 2600 });
@@ -935,6 +943,7 @@ const arcadeSession = shallowRef<ArcadeSession | null>(null); // 住家遊戲室
 const notebookOpen = ref(false); // 住家餐桌的筆記本（S171）
 const offboardingScrollItem = ref(false); // 住家連續打家豬三次獲得的神秘卷軸（不永久儲存）
 const offboardingScrollOpen = ref(false);
+const lifeBookOpen = ref(false); // 二樓書房大書櫃發光的書《出社會要注意的大小事》
 function openOffboardingScroll() {
   if (document.pointerLockElement) document.exitPointerLock?.();
   offboardingScrollOpen.value = true;
@@ -1365,7 +1374,7 @@ function sendChat(text: string) {
   scene.value?.say(null, text);
 }
 // 聖地面板不暫停（使用者要參拜時也能走動）：WASD 照走，走離聖地面板自動收起（場景的 templeAway）
-watch([cityHelpOpen, openKey, phoneOpen, mapOpen, chatOpen, gossipOpen, springBoardOpen, springScanning, springCloseup, civicOpen, guildOpen, ps6Open, workOpen, studyDockOpen, notebookOpen, offboardingScrollOpen, labOpen, flightOpen, ageGateOpen, arcadeSession, carModOpen, quitCalcOpen], ([help, key, phone, map, chat, gossip, board, scanning, closeup, civic, guild, ps6, work, studyDock, notebook, offboardScroll, lab, flight, age, arcade, carMod, quitCalc]) => scene.value?.setPaused(help || !!key || phone || map || chat || gossip || board || scanning || closeup || civic || guild || ps6 || work || studyDock || notebook || offboardScroll || lab || flight || age || !!arcade || !!carMod || quitCalc));
+watch([cityHelpOpen, openKey, phoneOpen, mapOpen, chatOpen, gossipOpen, springBoardOpen, springScanning, springCloseup, civicOpen, guildOpen, ps6Open, workOpen, studyDockOpen, notebookOpen, offboardingScrollOpen, lifeBookOpen, labOpen, flightOpen, ageGateOpen, arcadeSession, carModOpen, quitCalcOpen], ([help, key, phone, map, chat, gossip, board, scanning, closeup, civic, guild, ps6, work, studyDock, notebook, offboardScroll, lifeBook, lab, flight, age, arcade, carMod, quitCalc]) => scene.value?.setPaused(help || !!key || phone || map || chat || gossip || board || scanning || closeup || civic || guild || ps6 || work || studyDock || notebook || offboardScroll || lifeBook || lab || flight || age || !!arcade || !!carMod || quitCalc));
 // 打開那一刻人站的位置（手機開著人不會動）
 const phoneFrom = ref<Point | null>(null);
 const phoneTasks = computed(() => myTasks(issues.value, auth.user?.id ?? null, phoneFrom.value, layout.value.buildings));
@@ -1406,7 +1415,7 @@ function setMap(open: boolean) {
 }
 function onPhoneKey(e: KeyboardEvent) {
   if (isEditable(e.target) || e.ctrlKey || e.metaKey || e.altKey || e.repeat) return;
-  if (civicOpen.value || guildOpen.value || notebookOpen.value || offboardingScrollOpen.value) return; // 選單（naive-ui 自己處理 Esc）與公會自己收按鍵
+  if (civicOpen.value || guildOpen.value || notebookOpen.value || offboardingScrollOpen.value || lifeBookOpen.value) return; // 選單（naive-ui 自己處理 Esc）與公會自己收按鍵
   if (rebuildHud.value) return; // 擺盪重蓋中（S189）按鍵都給場景
   if (flightOpen.value) { if (e.code === 'Escape' && !document.pointerLockElement) flightOpen.value = false; return; } // 景點航線（S205）：鎖著滑鼠時 Esc 是放開滑鼠，再按一次才下飛機
   if (labOpen.value) { if (e.code === 'Escape') labOpen.value = false; return; } // 實驗室課程（S193）：← → 由 LabCourse 自己收
@@ -1585,6 +1594,8 @@ const offCity = !PLAY ? () => {} : onCity((e) => {
   scene.value?.setPeerSea(e.from, (e.data as {sm?:unknown}).sm);
   const dc = parseDisco((e.data as { dc?: unknown }).dc);
   if (dc) scene.value?.setHomeDisco(dc); // 舞廳燈開關：取比較新的，燈光各自算
+  const he = parseHomeEnv((e.data as { he?: unknown }).he);
+  if (he) scene.value?.setHomeEnv(he); // 住家室內燈與窗簾：全部人同步看到開關效果
   const tv = parseTv((e.data as { tv?: unknown }).tv);
   if (tv && tv.t > homeTv.value.t) {
     homeTv.value = tv;
@@ -1752,6 +1763,8 @@ const presence = !PLAY ? undefined : setInterval(() => {
   if (homeTv.value.t) (state as { tv?: unknown }).tv = packTv(homeTv.value); // 知道電視狀態的人都帶著，晚進來的人收得到
   const disco = sc.discoState();
   if (disco.t) (state as { dc?: unknown }).dc = packDisco(disco); // 舞廳燈開關同理
+  const homeEnv = sc.homeEnvState();
+  if (homeEnv.t) (state as { he?: unknown }).he = packHomeEnv(homeEnv); // 住家室內燈與窗簾同步給所有人
   if (clubTv.value.t) (state as { ck?: unknown }).ck = packTv(clubTv.value); // 夜店點歌、銀幕開關同理（S185）
   const screen = sc.clubScreenState();
   if (screen.t) (state as { cs?: unknown }).cs = packScreen(screen);
@@ -2056,13 +2069,16 @@ onBeforeUnmount(offChange);
           @play="studyPlaySrc"
           @pause="studyPauseNow"
           @resume="studyResumeNow"
+          @seek="studySeekNow"
           @stop="studyStopNow"
+          @open-lab="openLabFromStudy"
           @close="studyDockOpen = false"
         />
         <CityCarMod v-if="carModOpen" :mods="carModOpen.mods" :vehicle="carModOpen.vehicle" @preview="(v, m) => scene?.setCarModDraft(v, m)" @save="saveCarModNow" @close="closeCarMod" />
         <CityQuitCalc v-if="quitCalcOpen" @close="quitCalcOpen = false" />
         <CityNotebook v-if="notebookOpen" :players="notebookPlayers" @close="notebookOpen = false" @write="writeDeathNote" />
         <CityOffboardingScroll v-if="offboardingScrollOpen" @close="closeOffboardingScroll" />
+        <CityLifeBook v-if="lifeBookOpen" @close="lifeBookOpen = false" />
         <CityGossip v-if="gossipOpen" @close="gossipOpen = false" @count="scene?.setGossipCount($event)" @read="markGossipRead" />
         <CitySansa
           v-if="templeOpen === 'sansa'"
@@ -2190,7 +2206,7 @@ onBeforeUnmount(offChange);
           <template #gossip><CityGossipReader @count="scene?.setGossipCount($event)" @read="markGossipRead" /></template>
           <template v-if="PLAY" #garage><city-garage-app :selected="myVehicle" @pick="pickVehicle" /></template>
           <template v-if="PLAY && inOffice" #club><city-tv-app club :in-home="inOffice" :state="clubTv" :screen-on="clubScreenOn" @screen="toggleClubScreen" @play="clubPlaySrc" @pause="clubPauseNow" @resume="clubResumeNow" @stop="clubStopNow" /></template>
-          <template v-if="PLAY" #tv><city-tv-app :in-home="tvInHome" :state="homeTv" :beat-on="beatOn" @beat="toggleBeat" @play="tvPlaySrc" @pause="tvPauseNow" @resume="tvResumeNow" @stop="tvStopNow" /></template>
+          <template v-if="PLAY" #tv><city-tv-app :in-home="tvInHome" :state="homeTv" :beat-on="beatOn" @beat="toggleBeat" @play="tvPlaySrc" @pause="tvPauseNow" @resume="tvResumeNow" @seek="tvSeekNow" @stop="tvStopNow" /></template>
           <template v-if="PLAY && auth.canEdit" #messages>
             <MessagesApp :account="auth.user?.id ?? null" :minute="peachMinute" :game-day="peachDay" />
           </template>

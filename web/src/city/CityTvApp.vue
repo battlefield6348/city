@@ -2,20 +2,40 @@
 // 手機的「電視」分頁（2026-11-20 使用者：用手機控制客廳電視投影、放 YouTube 連結、多人一起看）：
 // 只有人在住家裡才能操作（inHome）；貼連結播放、暫停／繼續、關掉。狀態由 CityView 交給場景並同步給大家。
 // 夜店點歌（S185，club）共用這個畫面。二樓書房電腦（S193）由書桌底部工作列獨立控制，不走手機遙控。
-import { computed, ref, watch } from 'vue';
-import { fetchMediaTitle, mediaTitleFallback, mediaUrl, parseMedia, tvOn, type HomeTvState, type TvSource } from './homeTv';
+import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue';
+import { fetchMediaTitle, formatTimestamp, mediaTitleFallback, mediaUrl, parseMedia, parseTimestamp, tvOn, tvPosition, type HomeTvState, type TvSource } from './homeTv';
 import { canListenTab } from './tabBeat';
 import { copyText } from '@/clipboard';
 
 const beatSupported = canListenTab();
 
 const props = defineProps<{ inHome: boolean; state: HomeTvState; beatOn?: boolean; club?: boolean; screenOn?: boolean }>();
-const emit = defineEmits<{ play: [src: TvSource]; pause: []; resume: []; stop: []; beat: []; screen: [] }>();
+const emit = defineEmits<{ play: [src: TvSource]; pause: []; resume: []; seek: [sec: number]; stop: []; beat: []; screen: [] }>();
 
 const link = ref('');
+const seekInput = ref('');
 const error = ref('');
 const fetchedTitle = ref<string | null>(null);
 const copied = ref(false);
+const nowMs = ref(Date.now());
+let tickTimer: number | null = null;
+onMounted(() => { tickTimer = window.setInterval(() => { nowMs.value = Date.now(); }, 500); });
+onBeforeUnmount(() => { if (tickTimer !== null) clearInterval(tickTimer); });
+
+const currentSec = computed(() => tvPosition(props.state, nowMs.value));
+function skip(delta: number) {
+  emit('seek', Math.max(0, currentSec.value + delta));
+}
+function jumpTo() {
+  const sec = parseTimestamp(seekInput.value);
+  if (sec === null) {
+    error.value = '時間格式請輸入如 1:30、12:00 或秒數 90';
+    return;
+  }
+  error.value = '';
+  seekInput.value = '';
+  emit('seek', sec);
+}
 
 const currentUrl = computed(() => (tvOn(props.state) ? mediaUrl(props.state) : null));
 const currentTitle = computed(() => {
@@ -68,13 +88,24 @@ function play() {
     <p v-if="error" class="tv-error" role="alert">{{ error }}</p>
     <div v-if="tvOn(props.state)" class="tv-now-card">
       <div class="tv-now">
-        <span class="tv-status">{{ props.state.playing ? '▶ 播放中' : '⏸ 已暫停' }}<template v-if="props.state.list"> · 歌單{{ props.state.idx >= 0 ? `第 ${props.state.idx + 1} 首` : '' }}</template></span>
+        <span class="tv-status">{{ props.state.playing ? '▶ 播放中' : '⏸ 已暫停' }} · {{ formatTimestamp(currentSec) }}<template v-if="props.state.list"> · 歌單{{ props.state.idx >= 0 ? `第 ${props.state.idx + 1} 首` : '' }}</template></span>
         <div class="tv-actions">
           <button v-if="props.state.playing" type="button" class="tv-btn" :disabled="!props.inHome" data-testid="tv-pause" @click="emit('pause')">暫停</button>
           <button v-else type="button" class="tv-btn" :disabled="!props.inHome" data-testid="tv-resume" @click="emit('resume')">繼續</button>
           <button type="button" class="tv-btn" :disabled="!props.inHome" data-testid="tv-stop" @click="emit('stop')">關掉</button>
         </div>
       </div>
+      <div class="tv-seek-row">
+        <button type="button" class="tv-seek-btn" :disabled="!props.inHome" @click="skip(-30)">⏪ 30s</button>
+        <button type="button" class="tv-seek-btn" :disabled="!props.inHome" @click="skip(-10)">-10s</button>
+        <button type="button" class="tv-seek-btn" :disabled="!props.inHome" @click="skip(10)">+10s</button>
+        <button type="button" class="tv-seek-btn" :disabled="!props.inHome" @click="skip(30)">30s ⏩</button>
+        <button type="button" class="tv-seek-btn" :disabled="!props.inHome" @click="skip(60)">+1分</button>
+      </div>
+      <form class="tv-jump-form" @submit.prevent="jumpTo">
+        <input v-model="seekInput" class="tv-input tv-jump-input" type="text" placeholder="跳到指定時間（如 02:30 或 90）" :disabled="!props.inHome" @keydown.stop />
+        <button type="submit" class="tv-seek-btn" :disabled="!props.inHome || !seekInput.trim()">跳轉</button>
+      </form>
       <div v-if="currentUrl" class="tv-meta" data-testid="tv-meta">
         <div class="tv-title" :title="currentTitle">🎵 {{ currentTitle }}</div>
         <div class="tv-url-row">
@@ -137,6 +168,15 @@ function play() {
   background: transparent; color: inherit; cursor: pointer; white-space: nowrap;
 }
 .tv-copy:hover { border-color: var(--iini-accent); color: var(--iini-accent); }
+.tv-seek-row { display: flex; flex-wrap: wrap; gap: 4px; margin-top: 8px; }
+.tv-seek-btn {
+  padding: 4px 8px; font-size: 11.5px; border: 1px solid var(--iini-border); border-radius: 6px;
+  background: transparent; color: inherit; cursor: pointer; white-space: nowrap;
+}
+.tv-seek-btn:hover:not(:disabled) { border-color: var(--iini-accent); color: var(--iini-accent); }
+.tv-seek-btn:disabled { opacity: 0.45; cursor: not-allowed; }
+.tv-jump-form { display: flex; gap: 6px; margin-top: 6px; }
+.tv-jump-input { padding: 4px 8px; font-size: 12px; }
 .tv-beat { margin-top: 14px; }
 .tv-beat .tv-btn { width: 100%; }
 </style>

@@ -45,6 +45,7 @@ export interface TvSource {
   list: string | null;
   idx: number;
   title?: string;
+  start?: number;
 }
 
 /** 將 HomeTvState / TvSource 還原成可開啟與複製的原始網址。 */
@@ -150,7 +151,14 @@ export function parseMedia(input: string): TvSource | null {
   const withTitle = (src: TvSource | null): TvSource | null => (src && extractedTitle ? { ...src, title: extractedTitle } : src);
 
   const yt = parseYouTube(target);
-  if (yt) return withTitle(yt);
+  if (yt) {
+    let start: number | undefined;
+    try {
+      const u = new URL(target.startsWith('http') ? target : `https://${target}`);
+      start = parseTimestamp(u.searchParams.get('t') ?? u.searchParams.get('start') ?? '') ?? undefined;
+    } catch { /* ignore */ }
+    return withTitle(start ? { ...yt, start } : yt);
+  }
   const s = target.trim();
   if (!s) return null;
   // 直接貼 BV 號或 av 號
@@ -185,6 +193,36 @@ export function parseMedia(input: string): TvSource | null {
   return null;
 }
 
+/** 解析時間字串為秒數：支援 "90"、"1:30"、"1:02:15"、"2m30s"、"1h2m3s"。 */
+export function parseTimestamp(raw: string): number | null {
+  const s = raw.trim();
+  if (!s) return null;
+  if (/^\d+$/.test(s)) return Math.min(86400, Number(s));
+  const colon = s.match(/^(\d+):(\d{1,2})(?::(\d{1,2}))?$/);
+  if (colon) {
+    const a = Number(colon[1]);
+    const b = Number(colon[2]);
+    const c = colon[3] !== undefined ? Number(colon[3]) : null;
+    if (c !== null) return Math.min(86400, a * 3600 + b * 60 + c);
+    return Math.min(86400, a * 60 + b);
+  }
+  const hms = s.match(/^(?:(\d+)h)?(?:(\d+)m)?(?:(\d+)s?)?$/i);
+  if (hms && (hms[1] || hms[2] || hms[3])) {
+    return Math.min(86400, Number(hms[1] ?? 0) * 3600 + Number(hms[2] ?? 0) * 60 + Number(hms[3] ?? 0));
+  }
+  return null;
+}
+
+/** 將秒數格式化為 MM:SS 或 H:MM:SS。 */
+export function formatTimestamp(sec: number): string {
+  const s = Math.max(0, Math.floor(sec));
+  const h = Math.floor(s / 3600);
+  const m = Math.floor((s % 3600) / 60);
+  const r = s % 60;
+  const pad = (n: number) => String(n).padStart(2, '0');
+  return h > 0 ? `${h}:${pad(m)}:${pad(r)}` : `${pad(m)}:${pad(r)}`;
+}
+
 /** 現在播到這一首的第幾秒。 */
 export function tvPosition(s: HomeTvState, nowMs: number): number {
   if (!tvOn(s)) return 0;
@@ -192,7 +230,15 @@ export function tvPosition(s: HomeTvState, nowMs: number): number {
 }
 
 export function tvPlay(src: TvSource, nowMs: number): HomeTvState {
-  return { id: src.id, list: src.list, idx: src.list ? src.idx : -1, playing: true, base: nowMs, pos: 0, t: nowMs, ...(src.title ? { title: src.title.slice(0, 120) } : {}) };
+  const start = src.start && src.start > 0 ? Math.floor(src.start) : 0;
+  return { id: src.id, list: src.list, idx: src.list ? src.idx : -1, playing: true, base: nowMs - start * 1000, pos: start, t: nowMs, ...(src.title ? { title: src.title.slice(0, 120) } : {}) };
+}
+export function tvSeek(s: HomeTvState, sec: number, nowMs: number): HomeTvState {
+  if (!tvOn(s)) return s;
+  const clamped = Math.max(0, Math.floor(sec));
+  return s.playing
+    ? { ...s, base: nowMs - clamped * 1000, pos: clamped, t: nowMs }
+    : { ...s, pos: clamped, t: nowMs };
 }
 export function tvPause(s: HomeTvState, nowMs: number): HomeTvState {
   if (!tvOn(s) || !s.playing) return s;
@@ -272,4 +318,24 @@ export function parseScreen(data: unknown): ScreenState | null {
   const [on, t] = data as unknown[];
   if ((on !== 0 && on !== 1) || typeof t !== 'number' || !Number.isFinite(t) || t <= 0) return null;
   return { on: on === 1, t };
+}
+
+// 住家室內燈與窗簾同步（全部人同步看到開關窗簾與切換室內燈）：同舞廳燈，取時間比較新的
+export const HOME_LIGHT_MODES = ['off', 'warm', 'bright'] as const;
+export type HomeLightKind = (typeof HOME_LIGHT_MODES)[number];
+export type HomeEnvWire = [number, 0 | 1, number];
+export interface HomeEnvState {
+  light: HomeLightKind;
+  curtains: boolean;
+  t: number;
+}
+export const HOME_ENV_DEFAULT: HomeEnvState = { light: 'warm', curtains: false, t: 0 };
+export const packHomeEnv = (s: HomeEnvState): HomeEnvWire => [HOME_LIGHT_MODES.indexOf(s.light), s.curtains ? 1 : 0, Math.round(s.t)];
+export function parseHomeEnv(data: unknown): HomeEnvState | null {
+  if (!Array.isArray(data) || data.length !== 3) return null;
+  const [l, c, t] = data as unknown[];
+  if (typeof l !== 'number' || !Number.isInteger(l) || l < 0 || l >= HOME_LIGHT_MODES.length) return null;
+  if (c !== 0 && c !== 1) return null;
+  if (typeof t !== 'number' || !Number.isFinite(t) || t <= 0) return null;
+  return { light: HOME_LIGHT_MODES[l]!, curtains: c === 1, t };
 }

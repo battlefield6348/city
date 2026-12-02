@@ -92,6 +92,7 @@ import {
   nearHomeDesk,
   nearHomeStudyChair,
   nearHomeStudyDesk,
+  nearHomeLifeBook,
   nearHomeNotebook,
   nearHomeCalc,
   anyoneNear,
@@ -131,7 +132,7 @@ import { sunnySpot, sunPatches } from './homeSun';
 import { makeHomeSunView, type HomeSunView } from './homeSunModel';
 
 import type { BeatLevel } from './tabBeat';
-import type { DiscoState } from './homeTv';
+import type { DiscoState, HomeEnvState } from './homeTv';
 import { markShrine, shrineMeshes } from './pixel/ShrinePixel';
 import { airportMeshes, markAirport } from './pixel/airportPixel';
 import { markSite, siteMeshes } from './pixel/SitePixel';
@@ -1658,6 +1659,7 @@ export interface CitySceneEvents {
   work?: () => void; // 一樓遊戲室電腦：快逃.jpg
   arcade?: (session: ArcadeSession | null) => void;
   studyPc?: () => void; // 二樓書房電腦底部控制列（S193）
+  lifeBook?: () => void; // 二樓書房大書櫃發光的書《出社會要注意的大小事》
   pigReact?: (reaction: 'happy' | 'flee' | 'angry' | 'feed', message: string) => void; // 住家一樓寵物豬互動反應（S199）
   offboardingScroll?: () => void; // 住家連續攻擊家豬三次掉落神秘卷軸（不永久儲存）
   catReact?: (message: string) => void; // 住家窗邊 OIIA 貓咪互動反應（S199）
@@ -2490,6 +2492,7 @@ export class CityScene {
   private playerPigView: PlayerPigView | null = null;
   private pigFormHeading = 0;
   private oiiaAudio: HTMLAudioElement | null = null;
+  private homeEnvAt = 0; // 住家室內燈／窗簾最後同步時間（毫秒）
   private homeLightMode: HomeLightMode = (() => {
     try {
       if (typeof localStorage === 'undefined') return 'off';
@@ -13391,6 +13394,7 @@ export class CityScene {
     if (nearHomeCalc(this.home, this.eye, feet)) return 'home-calc';
     if (nearHomeDesk(this.home, this.eye, feet)) return 'home-desk';
     if (nearHomeStudyChair(this.home, this.eye, feet)) return 'home-study-chair';
+    if (nearHomeLifeBook(this.home, this.eye, feet)) return 'home-life-book';
     if (nearHomeStudyDesk(this.home, this.eye, feet)) return 'home-study-desk';
     if (nearHomeCat(this.home, this.homeCat, this.eye, feet)) return 'home-cat';
     if (this.pigForm && nearHomePigMat(this.home, this.eye, feet)) return 'home-pig-bowl';
@@ -13439,6 +13443,7 @@ export class CityScene {
     if (nearHomeStudyChair(this.home, this.eye, feet)) {
       return this.homeSeated() === 'study-chair' ? '書房電腦 · 按 E 操作電腦（WASD 起身）' : '書房椅子 · 按 E 坐下';
     }
+    if (nearHomeLifeBook(this.home, this.eye, feet)) return '✨ 發光的書《出社會要注意的大小事》 · 按 E 翻開閱讀';
     if (nearHomeStudyDesk(this.home, this.eye, feet)) return '書房電腦 · 按 E 操作電腦';
     if (nearHomeCat(this.home, this.homeCat, this.eye, feet)) {
       return this.homeCat?.oiiaLeft ? '🐱 O-I-I-A-I 瘋狂旋轉中！！' : '窗邊的貓 · 按 E 觸發 OIIA';
@@ -13948,6 +13953,7 @@ export class CityScene {
     }
     if (nearHomeDesk(this.home, this.eye, feet)) return this.openHomeComputer();
     if (nearHomeStudyChair(this.home, this.eye, feet)) return this.sitOnStudyChair();
+    if (nearHomeLifeBook(this.home, this.eye, feet)) { this.look.unlock(); this.events.lifeBook?.(); return true; }
     if (nearHomeStudyDesk(this.home, this.eye, feet)) return this.openStudyComputer();
     if (nearHomeCat(this.home, this.homeCat, this.eye, feet) && this.homeCat) {
       const res = tapHomeCat(this.homeCat);
@@ -17856,6 +17862,7 @@ export class CityScene {
   cycleHomeLightMode(): HomeLightMode {
     const next: Record<HomeLightMode, HomeLightMode> = { off: 'warm', warm: 'bright', bright: 'off' };
     this.homeLightMode = next[this.homeLightMode];
+    this.homeEnvAt = Date.now();
     this.homeView?.setIndoorLight(this.homeLightMode);
     try {
       if (typeof localStorage !== 'undefined') localStorage.setItem('iini-city-home-light', this.homeLightMode);
@@ -17870,12 +17877,33 @@ export class CityScene {
 
   toggleHomeCurtains(): boolean {
     this.homeCurtains = !this.homeCurtains;
+    this.homeEnvAt = Date.now();
     this.homeView?.setCurtains(this.homeCurtains);
     try {
       if (typeof localStorage !== 'undefined') localStorage.setItem('iini-city-home-curtains', this.homeCurtains ? '1' : '0');
     } catch { /* ignore */ }
     this.events.homeCurtains?.(this.homeCurtains);
     return this.homeCurtains;
+  }
+
+  /** 住家室內燈與窗簾同步：自己切或別人送來較新的狀態（CityView 收 he），讓屋內所有人同步看到效果。 */
+  setHomeEnv(s: HomeEnvState) {
+    if (s.t <= this.homeEnvAt) return;
+    this.homeEnvAt = s.t;
+    if (s.light !== this.homeLightMode) {
+      this.homeLightMode = s.light;
+      this.homeView?.setIndoorLight(this.homeLightMode);
+      this.events.homeLight?.(this.homeLightMode);
+    }
+    if (s.curtains !== this.homeCurtains) {
+      this.homeCurtains = s.curtains;
+      this.homeView?.setCurtains(this.homeCurtains);
+      this.events.homeCurtains?.(this.homeCurtains);
+    }
+  }
+
+  homeEnvState(): HomeEnvState {
+    return { light: this.homeLightMode, curtains: this.homeCurtains, t: this.homeEnvAt };
   }
 
   /** 舞廳燈開關：自己切的、或別人送來比較新的（CityView 收狀態 dc）。 */
@@ -17963,6 +17991,9 @@ export class CityScene {
       return;
     }
     if (this.tvAudio) {
+      if (s.base !== prev.base || s.pos !== prev.pos) {
+        try { this.tvAudio.currentTime = tvPosition(s, Date.now()); } catch { /* ignore */ }
+      }
       if (s.playing !== prev.playing) {
         if (s.playing) void this.tvAudio.play().catch(() => {});
         else this.tvAudio.pause();

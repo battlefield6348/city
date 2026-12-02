@@ -154,6 +154,7 @@ export interface Home {
   studyDeskSpot: Point; // 二樓西北書房書桌（S193）
   studyChairSpot: Point; // 二樓西北書房椅子（S193）
   studyChairHeading: number;
+  lifeBookSpot: Point; // 二樓書房西牆大書櫃發光的書《出社會要注意的大小事》
   pigBowlSpot: Point; // 一樓寵物豬飼料盆與水碗（S199）
   pigTvSpot: Point; // 一樓客廳電視旁寵物豬專屬小墊子（S199）
   catSpot: Point; // 一樓客廳沙發旁固定坐著的貓（OIIA CAT）
@@ -1142,6 +1143,7 @@ export function homeAt(districts: District[]): Home | null {
     studyDeskSpot: { x: center.x - 1.75, z: center.z - 1.45 }, // S193：二樓西北書房書桌與螢幕
     studyChairSpot: { x: center.x - 1.75, z: center.z - 1.94 }, // 二樓書房椅子（面朝 +z 看向電腦螢幕）
     studyChairHeading: 0,
+    lifeBookSpot: { x: center.x - 2.66, z: center.z - 1.58 }, // 二樓書房大書櫃前發光的書
     pigBowlSpot: { x: center.x - 2.78, z: center.z + 1.75 }, // 一樓西牆南側邊緣的寵物豬飼料盆與水碗
     pigTvSpot: { x: center.x + 1.78, z: center.z + 1.45 }, // 一樓電視旁寵物豬專屬小圓墊（面向 160 吋電視）
     catSpot: { x: center.x + hw + HOME_EAST - 0.48, z: center.z + 0.93 }, // 家中左側窗邊咖啡色地墊上的貓（OIIA CAT）
@@ -1423,4 +1425,10 @@ export function nearHomeStudyDesk(home: Home | null, p: Point, feetY = 0): boole
   if (!home || feetY < HOME_STORY * 0.5) return false;
   if (nearHomeStudyChair(home, p, feetY)) return false;
   return Math.hypot(p.x - home.studyDeskSpot.x, p.z - home.studyDeskSpot.z) <= 0.52;
+}
+
+/** 二樓書房西牆大書櫃發光的書前，按 E 翻開《出社會要注意的大小事》。 */
+export function nearHomeLifeBook(home: Home | null, p: Point, feetY = 0): boolean {
+  if (!home || feetY < HOME_STORY * 0.5) return false;
+  return Math.hypot(p.x - home.lifeBookSpot.x, p.z - home.lifeBookSpot.z) <= 0.62;
 }
