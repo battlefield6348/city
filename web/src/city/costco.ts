@@ -1216,7 +1216,8 @@ export function homeCatPattern(nowMs: number): number {
 }
 
 /** 遊戲室西牆通往車庫的門（本地 z 範圍，約 1.1 公尺寬；車庫模型自己的側門在 z ≈ −1.85，對齊它）。 */
-export const HOME_GARAGE_DOOR = { z0: -0.45, z1: 0.08 };
+// 主屋通車庫的門（樓梯底下）：2026-12-02 使用者：門太小、不像門——往北加寬到遊戲室南牆西段（−0.53）、加高，做成雙開門（costcoModel）
+export const HOME_GARAGE_DOOR = { z0: -0.52, z1: 0.08, h: 0.62 };
 /** 車庫寬（東西向，S201 從 1.9 加寬一倍） */
 export const HOME_GARAGE_W = 3.8;
 export const HOME_GARAGE_H = 1.3; // 車庫挑高（2026-12-01 使用者；原本跟一樓一樣 HOME_STORY + 0.04）

@@ -64,6 +64,7 @@ import {
   homeAt,
   HOME_STORY,
   HOME_GARAGE_H,
+  HOME_GARAGE_DOOR,
   HOME_CHAIR_SEAT_Y,
   homeCeiling,
   HOME_D,
@@ -3133,6 +3134,7 @@ export class CityScene {
   private lift: { dir: LiftDir; t: number; car: Car | null } | null = null;
   private liftDY = 0;
   private liftHint: LiftDir | null = null;
+  private homeInnerDoor = 0; // 主屋通車庫的雙開門開多少（2026-12-02）
   private strollers: StrollerView | null = null; // 自行車道上散步的人（S159）
   private exclaim: ExclaimMarks | null = null; // 頭上的驚嘆號（S159）
   private bellTimes = new Map<number, number[]>(); // 誰（自己 −1）最近幾下按鈴的時間（秒，performance.now）
@@ -12710,6 +12712,15 @@ export class CityScene {
       let liftDy = this.lift && liftAt(this.lift.dir, this.lift.t)?.side === 'ground' ? this.liftDY : 0;
       if (!liftDy) for (const p of this.peers.values()) if (p.state.mode === 'drive' && p.lift < -0.02 && p.lift > -1.5 && onGarageLift(home, p.shown)) liftDy = Math.min(liftDy, p.lift);
       this.homeView?.setLift(liftDy);
+      // 主屋通車庫的雙開門（2026-12-02）：自己或走路的別人在門兩側 0.7 內就打開，走開就關（只是畫面，門洞本來就走得過去）
+      {
+        const dz = (HOME_GARAGE_DOOR.z0 + HOME_GARAGE_DOOR.z1) / 2 + home.center.z;
+        const dx = home.box.minX;
+        const near = (x: number, z: number, y: number) => y < 0.4 && Math.abs(x - dx) < 0.7 && Math.abs(z - dz) < 0.6;
+        const want = (this.mode === 'walk' && this.dead === null && near(this.eye.x, this.eye.z, this.feet())) || [...this.peers.values()].some((q) => (q.state.mode === 'walk' || q.state.mode === 'drive') && near(q.shown.x, q.shown.z, q.state.level ?? 0)) ? 1 : 0;
+        this.homeInnerDoor += Math.sign(want - this.homeInnerDoor) * Math.min(Math.abs(want - this.homeInnerDoor), dt * 2.5);
+        this.homeView?.setInnerDoor(this.homeInnerDoor);
+      }
       const c = this.camera.position;
       const b = this.home.box;
       const g = this.home.garage;

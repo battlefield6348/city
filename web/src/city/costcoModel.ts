@@ -45,6 +45,7 @@ import {
   HOME_GARAGE_H,
   GARAGE_DOOR_TOP,
 } from './costco';
+import { hazard } from './garageHallModel';
 
 function makeSignTexture(
   title: string,
@@ -882,6 +883,7 @@ export interface HomeView {
   setCat: (lounger: number | null, pattern: number) => void;
   setGarage: (open: number) => void;
   setLift: (dy: number) => void; // S222 車庫升降平台往下沉多少（負的）
+  setInnerDoor: (open: number) => void; // 主屋通車庫的雙開門開多少 0～1（2026-12-02）
   setPoolDoor: (open: boolean) => void;
   setHomeUse: (state: HomeUseState) => void;
   setCookingCarry: (avatar: THREE.Object3D, model: string | null) => void;
@@ -1305,7 +1307,7 @@ export function makeHomeView(home: Home, arcades = new HomeArcades()): HomeView 
     // 西牆：樓梯底下留車庫門（HOME_GARAGE_DOOR，2026-11-20 使用者指定），門洞上方是牆
     addBox(T, H, HOME_GARAGE_DOOR.z0 + D / 2, '#ecebe7', -W / 2, 0, (-D / 2 + HOME_GARAGE_DOOR.z0) / 2),
     addBox(T, H, D / 2 - HOME_GARAGE_DOOR.z1, '#ecebe7', -W / 2, 0, (HOME_GARAGE_DOOR.z1 + D / 2) / 2),
-    addBox(T, H - 0.5, HOME_GARAGE_DOOR.z1 - HOME_GARAGE_DOOR.z0, '#ecebe7', -W / 2, 0.5, (HOME_GARAGE_DOOR.z0 + HOME_GARAGE_DOOR.z1) / 2), // 車庫門在樓梯底下，門洞約 1.9 公尺高
+    addBox(T, H - HOME_GARAGE_DOOR.h, HOME_GARAGE_DOOR.z1 - HOME_GARAGE_DOOR.z0, '#ecebe7', -W / 2, HOME_GARAGE_DOOR.h, (HOME_GARAGE_DOOR.z0 + HOME_GARAGE_DOOR.z1) / 2), // 車庫門在樓梯底下，門洞約 2.3 公尺高
     addBox(T, story, D/2+0.2, '#ecebe7', R, 0, (-D/2+0.2)/2),
     addBox(T, HOME_H - story, 0.4, '#ecebe7', R, story, -2.2),
     addBox(T, HOME_H - story, 1.04, '#ecebe7', R, story, -0.32),
@@ -1765,6 +1767,39 @@ export function makeHomeView(home: Home, arcades = new HomeArcades()): HomeView 
   // 東北角一道木紋直條外牆（參考照片的木格柵，跟白牆對比）
   ext(0.012, H - 0.02, 0.38, '#8a6a4c', R + T / 2 + 0.006, 0, -2.21); // 只留窗戶北邊的牆角：原本 1.1 寬（z −2.4～−1.3）從外面蓋住半扇主浴落地窗（z −2.0～−0.84）
 
+  // 主屋通車庫的雙開門（2026-12-02 使用者：門太小、不像門）：深色門框加兩扇木紋門板與門把，有人走近往車庫那側打開（setInnerDoor）
+  const innerLeaves: THREE.Group[] = [];
+  {
+    const { z0: dz0, z1: dz1, h: dh } = HOME_GARAGE_DOOR;
+    const x = -W / 2;
+    for (const z of [dz0, dz1]) ext(T + 0.03, dh + 0.03, 0.03, '#2b2420', x, 0, z);
+    ext(T + 0.03, 0.035, dz1 - dz0 + 0.06, '#2b2420', x, dh, (dz0 + dz1) / 2);
+    const leafW = (dz1 - dz0) / 2 - 0.006;
+    const wood = mat('#7a5534');
+    const inset = mat('#6a4a2e');
+    const knob = new THREE.MeshLambertMaterial({ color: '#c9b37a' });
+    for (const side of [-1, 1] as const) {
+      // 門軸在兩側門框：北扇繞 dz0、南扇繞 dz1
+      const pivot = new THREE.Group();
+      pivot.position.set(x - T / 2 - 0.01, 0.005, side < 0 ? dz0 + 0.006 : dz1 - 0.006);
+      pivot.userData.side = side;
+      exterior.add(pivot);
+      const leaf = new THREE.Mesh(new THREE.BoxGeometry(0.03, dh - 0.01, leafW), wood);
+      leaf.position.set(0, (dh - 0.01) / 2, -side * leafW / 2);
+      leaf.castShadow = true;
+      pivot.add(leaf);
+      for (const y of [0.18, 0.44]) {
+        // 門板上下兩塊凹框（兩面都有）
+        const p = new THREE.Mesh(new THREE.BoxGeometry(0.034, 0.2, leafW - 0.06), inset);
+        p.position.set(0, y, -side * leafW / 2);
+        pivot.add(p);
+      }
+      const k = new THREE.Mesh(new THREE.BoxGeometry(0.05, 0.012, 0.03), knob);
+      k.position.set(0, 0.3, -side * (leafW - 0.04));
+      pivot.add(k);
+      innerLeaves.push(pivot);
+    }
+  }
   // 車庫門門檻：主屋地板只鋪到 −W/2、車庫地坪從牆外開始，門洞底下有一條縫看得到草地（2026-11-20 使用者截圖）
   ext(T + 0.02, 0.04, HOME_GARAGE_DOOR.z1 - HOME_GARAGE_DOOR.z0, '#cfccc6', -W / 2, 0, (HOME_GARAGE_DOOR.z0 + HOME_GARAGE_DOOR.z1) / 2);
   // 四個外牆角補實（北、南牆只做到西 −W/2、東 R，東西牆在中線上，牆角缺一塊 T/2 × T/2，從車庫看得到外面的細縫）
@@ -1836,11 +1871,6 @@ export function makeHomeView(home: Home, arcades = new HomeArcades()): HomeView 
   exterior.add(liftDeck);
   {
     const bw = lx1 - lx0, bd = lz1 - lz0, bcx = (lx0 + lx1) / 2, bcz = (lz0 + lz1) / 2;
-    const Y = '#f2c230';
-    ext(bw + 0.06, 0.022, 0.03, Y, bcx, 0, lz0 - 0.015);
-    ext(bw + 0.06, 0.022, 0.03, Y, bcx, 0, lz1 + 0.015);
-    ext(0.03, 0.022, bd, Y, lx0 - 0.015, 0, bcz);
-    ext(0.03, 0.022, bd, Y, lx1 + 0.015, 0, bcz);
     const pit = mat('#16181b');
     const wallBox = (w: number, d: number, x: number, z: number) => {
       const m = new THREE.Mesh(new THREE.BoxGeometry(w, 1.2, d), pit);
@@ -1854,17 +1884,15 @@ export function makeHomeView(home: Home, arcades = new HomeArcades()): HomeView 
     const floor = new THREE.Mesh(new THREE.BoxGeometry(bw, 0.02, bd), pit);
     floor.position.set(bcx, -1.2, bcz);
     exterior.add(floor);
-    const plate = new THREE.Mesh(new THREE.BoxGeometry(bw - 0.01, 0.04, bd - 0.01), mat('#6b7076'));
+    // 跟展廳那座同一個樣子（2026-12-02 使用者）：花紋鋼板加黃黑警示邊（貼圖是直的，這座長邊東西向，轉 90 度）；不加導軌柱（使用者）
+    const tex = hazard();
+    tex.center.set(0.5, 0.5);
+    tex.rotation = bw > bd ? Math.PI / 2 : 0;
+    const edge = mat('#3d4146');
+    const plate = new THREE.Mesh(new THREE.BoxGeometry(bw - 0.01, 0.04, bd - 0.01), [edge, edge, new THREE.MeshLambertMaterial({ map: tex }), edge, edge, edge]);
     plate.position.set(bcx, 0.004, bcz); // 頂面 0.024，高過地面挖洞的範圍（−0.03～0.02，見 weatherSurface）
     plate.receiveShadow = true;
     liftDeck.add(plate);
-    // 鋼板上的止滑紋（細長淺條），看得出是平台不是地板
-    const rib = mat('#868b91');
-    for (let k = 0; k < 7; k++) {
-      const r = new THREE.Mesh(new THREE.BoxGeometry(bw - 0.12, 0.004, 0.02), rib);
-      r.position.set(bcx, 0.026, lz0 + ((k + 1) * bd) / 8);
-      liftDeck.add(r);
-    }
   }
 
   // 南側後院（2026-11-20 使用者：泳池進得去、跳進去有水花）：木平台架高 HOME_DECK_Y（繞著泳池鋪四塊），泳池池底就是地面、
@@ -3089,11 +3117,8 @@ export function makeHomeView(home: Home, arcades = new HomeArcades()): HomeView 
     rgbStrip(R.x1 - R.x0, 0.012, (R.x0 + R.x1) / 2, story - 0.1, R.z1 - 0.01);
     rgbStrip(0.012, R.z1 - R.z0, R.x0 + 0.01, story - 0.1, (R.z0 + R.z1) / 2);
     rgbStrip(0.012, R.z1 - R.z0, R.x1 - 0.01, story - 0.1, (R.z0 + R.z1) / 2);
-    // 車庫門（樓梯底下）的深色門框
-    const trim = mat('#22252c');
-    for (const z of [gz0, gz1]) addBox(0.06, 0.5, 0.025, '#22252c', R.x0 + 0.01, 0, z);
-    addBox(0.06, 0.025, gz1 - gz0 + 0.025, '#22252c', R.x0 + 0.01, 0.49, (gz0 + gz1) / 2);
-    void trim;
+    void gz0;
+    void gz1; // 門框、門板改在外面那段畫（innerDoor，兩邊都看得到）
   }
   // 電競桌上的超寬曲面主螢幕（快逃.jpg 那台）、副螢幕、主機與桌緣 RGB 燈條。
   // 桌子模型載好才照它真正的桌面高度與前後緣擺（先寫死高度時螢幕、燈條浮在半空，使用者：電腦桌解體了）
@@ -3200,6 +3225,10 @@ export function makeHomeView(home: Home, arcades = new HomeArcades()): HomeView 
     ps5Console,
     gta6Case,
     setDoor,
+    setInnerDoor(open: number) {
+      // 兩扇都往車庫那側（−x）打開：北扇繞門軸轉、南扇反方向
+      for (const p of innerLeaves) p.rotation.y = p.userData.side * (Math.PI / 2) * 0.92 * Math.max(0, Math.min(1, open));
+    },
     setLift(dy: number) {
       liftDeck.position.y = dy;
     },

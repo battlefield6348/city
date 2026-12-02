@@ -57,8 +57,8 @@ const tiles = () =>
     }
   }, [HALL.half.x, HALL.half.z]);
 
-// 升降平台：花紋鋼板加一圈黃黑警示斜紋
-const hazard = () =>
+// 升降平台：花紋鋼板加一圈黃黑警示斜紋（地面車庫那座也用，2026-12-02 使用者：兩頭要同一個樣子）
+export const hazard = () =>
   canvasTexture(128, 192, (g) => {
     g.fillStyle = '#5b6066';
     g.fillRect(0, 0, 128, 192);
