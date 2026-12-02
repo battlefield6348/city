@@ -203,7 +203,8 @@ import { mediaKind, SCREEN_DEFAULT, tvAdvance, tvKey, tvOn, tvPosition, TV_OFF, 
 
 import type { IssueStatus, IssueType } from '@/api/issues';
 import { DECOR_MODELS, decorSpots, type DecorKind } from './decor';
-import { DOOR_DIR, FLOOR_HEIGHT, MODELS, STACKS, doorSide, pickModel, type Kit as ModelKit, type ModelPlacement, type Side } from './model';
+import { CYBER_KIT_URL, cyberKit, disposeCyberKit, makeCyberCity, type CyberCity, type CyberKit } from './cyberpunkModel';
+import { DOOR_DIR, FLOOR_HEIGHT, MODELS, STACKS, doorSide, pickModel, setUrbanOnly, type Kit as ModelKit, type ModelPlacement, type Side } from './model';
 import { cumulative, isGrand, MIN_FLOORS, relative, type Offset, type Rebuild } from './rebuild';
 import { HANG, release, startGame, stepGame, type RebuildGame } from './rebuildGame';
 import { makeCarpet, makeHook, makePlaque, makeSearchlights, makeSpire } from './rebuildModel';
@@ -902,6 +903,8 @@ async function loadMeshes(loader: GLTFLoader, url: string): Promise<KitMesh[]> {
     const src = o.material as THREE.MeshStandardMaterial;
     meshes.push({
       name: o.name,
+      node: o.parent && o.parent !== gltf.scene ? o.parent.name : o.name,
+      glow: src.emissiveMap ?? undefined,
       mat: src.name,
       geo: o.geometry.clone().applyMatrix4(o.matrixWorld),
       map: src.map,
@@ -1783,6 +1786,8 @@ function geoArea(geo: THREE.BufferGeometry) {
 // 模型的一個 mesh：節點位移已烘進幾何
 interface KitMesh {
   name?: string; // glTF 節點名稱（槍的彈匣用）
+  node?: string; // 多材質的節點 three 拆成好幾個子網格，這是原本節點的名稱（S225 賽博龐克套件分組用）
+  glow?: THREE.Texture; // 只有發光貼圖、沒有顏色貼圖的材質（S225 賽博龐克套件的招牌）
   mat?: string; // 材質名稱（S222 展廳新車指定車身用）
   geo: THREE.BufferGeometry;
   map: THREE.Texture | null;
@@ -2351,6 +2356,7 @@ function dimInShader(mat: THREE.MeshLambertMaterial, sky: THREE.Color, accent?: 
 let THEME: CityTheme = CITY_THEMES.default;
 export function setCityTheme(t: CityTheme) {
   THEME = t;
+  setUrbanOnly(t.neon);
 }
 const WINDOW_NIGHT = { value: 0 }; // 所有建築材質共用的夜色 uniform，場景照 nightShown 更新
 
@@ -2388,6 +2394,9 @@ export class CityScene {
   private models: ModelSet | null = null;
   // 街景裝飾（樹、花台）：跟房子零件一起載入，載入前不畫
   private decorKit: DecorKit | null = null;
+  // 賽博龐克主題（S225）：套件模型與整城的霓虹、招牌、飛行車（掛 scene 不在 city 群組，自己釋放）
+  private cyberKit: CyberKit | null = null;
+  private cyber: CyberCity | null = null;
   private snackKit: SnackKit | null = null;
   private vendKit: KitMesh[] | null = null;
   private suburbs: Suburbs | null = null;
@@ -3449,6 +3458,11 @@ export class CityScene {
     this.track(Promise.all(tiles.map((k) => loadMeshes(loader, `${ROAD_URL}${ROAD_TILES[k]}.glb`)))
       .then((all) => this.useKit(Object.fromEntries(tiles.map((k, i) => [k, all[i]!])) as RoadKit, disposeKit, (k) => (this.roadKit = k)))
       .catch((err) => console.error('街道零件載入失敗，照舊畫標線', err)));
+    if (THEME.neon) {
+      this.track(loadMeshes(loader, CYBER_KIT_URL)
+        .then((m) => this.useKit(cyberKit(m), disposeCyberKit, (k) => (this.cyberKit = k)))
+        .catch((err) => console.error('賽博龐克套件載入失敗，只畫霓虹', err)));
+    }
     // 遊玩模式關閉（S52）：城市只畫靜態街景，車、飛機、零食、販賣機的模型都不載（沒有 carKit 就不建車流）
     if (!PLAY) return;
     // 摩托車載入失敗只是沒有摩托車（停車點照樣有，但看不到），不拖累汽車
@@ -4425,8 +4439,13 @@ export class CityScene {
     this.addStreets(layout);
     if (this.decorKit) this.addTrees(this.decorKit, layout);
     if (this.carKit) this.addCars(this.carKit, layout);
-    this.addBuildings(this.rebuildHide.size ? layout.buildings.filter((b) => !this.rebuildHide.has(b.key)) : layout.buildings, layout.districts);
+    const shown = this.rebuildHide.size ? layout.buildings.filter((b) => !this.rebuildHide.has(b.key)) : layout.buildings;
+    this.addBuildings(shown, layout.districts);
     this.paint();
+    // 賽博龐克（S225）：霓虹、招牌、全息看板、飛行車。shortcut: 不跟著倒塌、不進 layers（點不到、打不到、篩選不變淡），2D 不畫；要互動再併進建築
+    this.cyber?.dispose();
+    this.cyber = THEME.neon ? makeCyberCity({ ...layout, buildings: shown }, this.cyberKit, PLATE_TOP) : null;
+    if (this.cyber) this.scene.add(this.cyber.root);
 
     this.buildingBoxes = blockers(layout);
     // 路燈桿、紅綠燈桿、樹、花台也擋（S33）；buildingBoxes 只給鏡頭拉近用，細的東西不拉
@@ -20811,6 +20830,8 @@ export class CityScene {
   }
 
   dispose() {
+    this.cyber?.dispose();
+    if (this.cyberKit) disposeCyberKit(this.cyberKit);
     this.lowRes?.dispose();
     this.culler?.dispose();
     this.dropCombinerView();
@@ -24549,6 +24570,7 @@ export class CityScene {
     if (PLAY) {
       this.updateSignals(wall);
     }
+    this.cyber?.update(wall % 100000); // 照電腦時間，大家看到的飛行車在同一個位置
     // 車照跑：俯瞰、行走、詳細面板開著都一樣（環境，不是單）
     if (this.traffic && this.carGroups.length) {
       stepTraffic(this.traffic.state, world, wall, this.obstacles());

@@ -1,0 +1,186 @@
+// 賽博龐克城市的外觀（S225 第 6、7 項，純函式，不碰 Three.js）：
+// 每棟蓋好的大樓外牆掛霓虹燈條、直立招牌、全息看板與 Quaternius Cyberpunk Game Kit 的招牌／冷氣／電視／天線，天上沿街道飛的飛行車。
+// 只算位置，畫法在 cyberpunkModel.ts；主題的 neon 開著才用（cityThemes.ts）。
+import type { Building, CityLayout, RoadSegment } from './layout';
+import { DOOR_DIR, FLOOR_HEIGHT, MODELS, doorSide, pickModel, stackedSize, type Side } from './model';
+
+/** cyberpunk-kit.glb 裡的節點名稱（License.txt 有清單） */
+export const KIT_SIGNS = ['Sign_1', 'Sign_2', 'Sign_3', 'Sign_4', 'Sign_Small_1', 'Sign_Small_2', 'Sign_Small_3'] as const;
+export const KIT_CORNERS = ['Sign_Corner_1', 'Sign_Corner_2', 'Sign_Corner_3'] as const;
+export const KIT_ACS = ['AC', 'AC_Side', 'AC_Stacked'] as const;
+export const KIT_ROOF = ['Antenna_1', 'Antenna_2', 'TV_1', 'TV_2'] as const;
+export type KitName = (typeof KIT_SIGNS)[number] | (typeof KIT_CORNERS)[number] | (typeof KIT_ACS)[number] | (typeof KIT_ROOF)[number];
+
+/** 直立招牌上的字（cyberpunkModel.ts 照索引畫） */
+export const BLADE_TEXTS = ['拉麵', '網咖', '夜市', '義體', '電腦', '當舖', '旅館', '卡拉OK', '藥局', '電子', '修理', '酒吧', '24H', 'AI'] as const;
+export const NEON_COLORS = 3; // 洋紅、青、紫（cyberpunkModel.ts 的 NEON）
+
+/** 霓虹燈條：方塊中心與尺寸（y 從街區面算） */
+export interface Neon { x: number; y: number; z: number; w: number; h: number; d: number; color: number }
+/** 直立招牌：垂直於外牆伸出去的一片，ry 照 three 的 rotateY（平面原本朝 +z） */
+export interface Blade { x: number; y: number; z: number; ry: number; w: number; h: number; text: number; color: number }
+/** 全息看板：貼在外牆前面一片，會閃、會捲 */
+export interface Holo { x: number; y: number; z: number; ry: number; w: number; h: number; seed: number }
+/** 套件模型：原點擺在 (x, y, z)，ry 讓模型正面朝外，s 等比縮放 */
+export interface KitProp { kind: KitName; x: number; y: number; z: number; ry: number; s: number }
+
+export interface CyberDecor { neons: Neon[]; blades: Blade[]; holos: Holo[]; props: KitProp[] }
+
+/** 每棟固定的亂數（照單號），城市重建、別人電腦算出來都一樣 */
+function rng(key: string) {
+  let h = 2166136261;
+  for (let i = 0; i < key.length; i++) h = Math.imul(h ^ key.charCodeAt(i), 16777619);
+  return () => {
+    h = Math.imul(h ^ (h >>> 15), 2246822507);
+    h = Math.imul(h ^ (h >>> 13), 3266489909);
+    return ((h ^= h >>> 16) >>> 0) / 4294967296;
+  };
+}
+
+const SIDES: Side[] = ['n', 'e', 's', 'w'];
+const NEON_T = 0.025; // 燈條粗細
+const BLADE_W = 0.24;
+const KIT_SCALE = { sign: 0.55, ac: 0.36, roof: 0.6, corner: 0.5 };
+
+/** 模型實際的外牆：半寬（x、z，已照轉向換過）、模型頂、屋頂面 */
+export function footprint(b: Building, side: Side) {
+  const p = pickModel(b, side);
+  if (!p) return null;
+  const m = MODELS[p.model]!;
+  const turned = Math.abs(Math.sin(p.rotY)) > 0.5;
+  const hx = (turned ? m.halfZ : m.halfX) * p.sx;
+  const hz = (turned ? m.halfX : m.halfZ) * p.sz;
+  return { hx, hz, top: b.builtFloors * FLOOR_HEIGHT, roof: stackedSize(p).roof * p.sy };
+}
+
+export function cyberDecor(layout: CityLayout): CyberDecor {
+  const out: CyberDecor = { neons: [], blades: [], holos: [], props: [] };
+  const byKey = new Map(layout.districts.map((d) => [d.key, d]));
+  for (const b of layout.buildings) {
+    const d = byKey.get(b.districtKey);
+    const door = d ? doorSide(b, d) : 's';
+    const f = footprint(b, door);
+    if (!f) continue;
+    const r = rng(b.key);
+    const floors = b.builtFloors;
+    // 每一面：往外的方向 n、沿牆的方向 t、牆離中心多遠、半寬
+    const face = (s: Side) => {
+      const n = DOOR_DIR[s];
+      const off = n.x ? f.hx : f.hz;
+      return { s, n, t: { x: -n.z, z: n.x }, off, half: n.x ? f.hz : f.hx };
+    };
+    const at = (fc: ReturnType<typeof face>, u: number, gap: number) => ({ x: b.x + fc.n.x * (fc.off + gap) + fc.t.x * u, z: b.z + fc.n.z * (fc.off + gap) + fc.t.z * u });
+    const faceRy = (fc: ReturnType<typeof face>) => Math.atan2(fc.n.x, fc.n.z);
+    const color = Math.floor(r() * NEON_COLORS);
+
+    // 屋頂邊一圈燈條：在屋頂面（模型頂含屋頂上的機房，照它放會浮在半空）
+    if (floors >= 2) {
+      for (const s of SIDES) {
+        const fc = face(s);
+        const c = at(fc, 0, NEON_T / 2);
+        const along = 2 * fc.half + NEON_T;
+        out.neons.push({ x: c.x, y: f.roof - NEON_T / 2, z: c.z, w: fc.n.x ? NEON_T : along, h: NEON_T, d: fc.n.x ? along : NEON_T, color });
+      }
+    }
+    // 正面兩個角一條直的燈條
+    if (floors >= 4 && r() < 0.6) {
+      const fc = face(door);
+      for (const u of [-fc.half, fc.half]) {
+        const c = at(fc, u, NEON_T / 2);
+        out.neons.push({ x: c.x, y: f.roof / 2 + 0.1, z: c.z, w: NEON_T, h: f.roof - 0.2, d: NEON_T, color: (color + 1) % NEON_COLORS });
+      }
+    }
+    // 直立招牌：垂直於外牆伸出去，貼著牆角
+    if (floors >= 2) {
+      const n = Math.min(3, 1 + Math.floor(floors / 4));
+      for (let i = 0; i < n; i++) {
+        const fc = face(i === 0 ? door : SIDES[Math.floor(r() * 4)]!);
+        const h = Math.min(f.top - 0.5, 0.5 + r() * 0.5);
+        if (h < 0.35) continue;
+        const u = (r() < 0.5 ? -1 : 1) * Math.max(0, fc.half - 0.12);
+        const c = at(fc, u, BLADE_W / 2 + 0.02);
+        out.blades.push({ x: c.x, y: 0.4 + h / 2 + r() * Math.max(0, f.top - h - 0.6), z: c.z, ry: Math.atan2(fc.t.x, fc.t.z), w: BLADE_W, h, text: Math.floor(r() * BLADE_TEXTS.length), color: Math.floor(r() * NEON_COLORS) });
+      }
+    }
+    // 全息看板：高樓的一面（不在門那面）
+    if (floors >= 7 && r() < 0.75) {
+      const fc = face(SIDES.filter((s) => s !== door)[Math.floor(r() * 3)]!);
+      const w = 2 * fc.half * 0.8;
+      const h = Math.min(w * 0.75, f.top * 0.3);
+      const c = at(fc, 0, 0.04);
+      out.holos.push({ x: c.x, y: f.top * (0.45 + r() * 0.25), z: c.z, ry: faceRy(fc), w, h, seed: Math.floor(r() * 1000) });
+    }
+    // 套件：門旁邊的招牌（門在正面中間，放中間會擋住門口）
+    {
+      const fc = face(door);
+      const c = at(fc, (r() < 0.5 ? -1 : 1) * fc.half * (0.6 + r() * 0.2), 0.02);
+      out.props.push({ kind: KIT_SIGNS[Math.floor(r() * KIT_SIGNS.length)]!, x: c.x, y: Math.min(0.62, f.top - 0.15), z: c.z, ry: faceRy(fc), s: KIT_SCALE.sign });
+    }
+    // 側面、背面每幾層一台冷氣
+    for (let fl = 1; fl < Math.min(floors, 16); fl++) {
+      if (r() > 0.3) continue;
+      const fc = face(SIDES.filter((s) => s !== door)[Math.floor(r() * 3)]!);
+      const c = at(fc, (r() - 0.5) * 1.4 * fc.half, 0.06);
+      out.props.push({ kind: KIT_ACS[Math.floor(r() * KIT_ACS.length)]!, x: c.x, y: fl * FLOOR_HEIGHT + 0.15, z: c.z, ry: faceRy(fc), s: KIT_SCALE.ac });
+    }
+    // 轉角招牌
+    if (floors >= 3 && r() < 0.5) {
+      const fc = face(door);
+      const sgn = r() < 0.5 ? -1 : 1;
+      const c = at(fc, sgn * fc.half, 0);
+      out.props.push({ kind: KIT_CORNERS[Math.floor(r() * KIT_CORNERS.length)]!, x: c.x, y: f.top * (0.4 + r() * 0.3), z: c.z, ry: faceRy(fc) + (sgn > 0 ? 0 : Math.PI / 2), s: KIT_SCALE.corner });
+    }
+    // 屋頂：天線、電視
+    if (floors >= 2 && r() < 0.7) {
+      const fc = face(door);
+      const c = at(fc, (r() - 0.5) * fc.half, -fc.off * 0.5);
+      out.props.push({ kind: KIT_ROOF[Math.floor(r() * KIT_ROOF.length)]!, x: c.x, y: f.roof, z: c.z, ry: faceRy(fc), s: KIT_SCALE.roof });
+    }
+  }
+  return out;
+}
+
+/** 飛行車的航道：沿一整條街（同一直線的路段併起來）的正上方，兩端伸出城外 */
+export interface SkyLane { x1: number; z1: number; x2: number; z2: number; y: number }
+export const SKY_MARGIN = 12; // 兩端伸出去多遠（車從城外飛進來）
+export const FLYER_SPEED = 5;
+const MIN_LANE = 12;
+
+export function skyLanes(roads: RoadSegment[], max = 12): SkyLane[] {
+  const lines = new Map<string, { h: boolean; c: number; lo: number; hi: number }>();
+  for (const r of roads) {
+    const h = Math.abs(r.z1 - r.z2) < 1e-6;
+    const c = h ? r.z1 : r.x1;
+    const k = `${h ? 'h' : 'v'}${c.toFixed(2)}`;
+    const [a, b] = h ? [r.x1, r.x2] : [r.z1, r.z2];
+    const l = lines.get(k) ?? { h, c, lo: Infinity, hi: -Infinity };
+    l.lo = Math.min(l.lo, a, b);
+    l.hi = Math.max(l.hi, a, b);
+    lines.set(k, l);
+  }
+  const long = [...lines.values()].filter((l) => l.hi - l.lo >= MIN_LANE).sort((a, b) => b.hi - b.lo - (a.hi - a.lo) || a.c - b.c);
+  return long.slice(0, max).map((l, i) => {
+    const y = 4.5 + (i % 4) * 1.1; // 交叉的航道錯開高度
+    const lo = l.lo - SKY_MARGIN;
+    const hi = l.hi + SKY_MARGIN;
+    return l.h ? { x1: lo, z1: l.c, x2: hi, z2: l.c, y } : { x1: l.c, z1: lo, x2: l.c, z2: hi, y };
+  });
+}
+
+/** 第 i 台車在航道上的位置：dir 1 從 1 往 2 飛、−1 反過來，各自靠右 0.45；飛到盡頭從另一頭再進來 */
+export function flyerPose(lane: SkyLane, dir: 1 | -1, phase: number, t: number) {
+  const dx = lane.x2 - lane.x1;
+  const dz = lane.z2 - lane.z1;
+  const len = Math.hypot(dx, dz);
+  const s = (((t * FLYER_SPEED + phase * len) % len) + len) % len;
+  const k = dir > 0 ? s / len : 1 - s / len;
+  const ux = dx / len;
+  const uz = dz / len;
+  const side = 0.45 * dir; // 往行進方向的右邊（右手邊是 (−uz, ux) 乘方向）
+  return {
+    x: lane.x1 + dx * k - uz * side,
+    z: lane.z1 + dz * k + ux * side,
+    y: lane.y + Math.sin(t * 1.7 + phase * 20) * 0.08,
+    heading: Math.atan2(ux * dir, uz * dir)
+  };
+}

@@ -497,6 +497,21 @@
       "classic": "使用中",
       "retro": "沿用",
       "check": "通過"
+    },
+    {
+      "id": "quaternius-cyberpunk-kit",
+      "name": "Cyberpunk Game Kit（招牌、冷氣、天線、電視）",
+      "author": "Quaternius",
+      "source": "https://quaternius.com/packs/cyberpunkgamekit.html",
+      "license": "CC0",
+      "version": "2022-07",
+      "path": "models/cyberpunk-kit",
+      "licenseFile": "models/cyberpunk-kit/License.txt",
+      "use": "賽博龐克主題城市（S225）大樓外牆的霓虹招牌、冷氣、電視與屋頂天線",
+      "classic": "使用中",
+      "retro": "沿用",
+      "check": "通過",
+      "notes": "17 個 glTF 合成一個 cyberpunk-kit.glb，清單在授權檔"
     }
   ]
 }

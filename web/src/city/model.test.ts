@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 
 import type { Building, District } from './layout';
-import { FLOOR_HEIGHT, MODELS, STACKS, doorSide, pickModel, stackedSize } from './model';
+import { FLOOR_HEIGHT, MODELS, STACKS, doorSide, pickModel, setUrbanOnly, stackedSize } from './model';
 
 function building(key: string, floors: number, builtFloors: number, size = 2): Building {
   return {
@@ -23,6 +23,18 @@ function building(key: string, floors: number, builtFloors: number, size = 2): B
 const keys = Array.from({ length: 40 }, (_, i) => `IINI-${i + 1}`);
 
 describe('pickModel', () => {
+  it('只用大樓（S225 賽博龐克）：1、2 層也挑商業大樓，高度照樣等於蓋好層數', () => {
+    setUrbanOnly(true);
+    try {
+      for (const key of keys) for (const f of [1, 2, 5]) {
+        const p = pickModel(building(key, f, f), 's')!;
+        expect(MODELS[p.model]!.kit).toBe('commercial');
+        expect(stackedSize(p).height * p.sy).toBeCloseTo(f * FLOOR_HEIGHT);
+      }
+    } finally {
+      setUrbanOnly(false);
+    }
+  });
   it('依蓋好的層數挑對應區間的模型：1 層是住宅、3 層以上是大樓、很高的是摩天樓', () => {
     for (const key of keys) {
       expect(MODELS[pickModel(building(key, 1, 1), 's')!.model]!.kit).toBe('suburban');

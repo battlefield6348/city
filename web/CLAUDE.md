@@ -80,3 +80,4 @@ Vue 3 前端（Vite + TypeScript + naive-ui + pinia + vue-router）。結構與�
 - S202：`public/models/poly-pizza/sprayer.glb`（milanesa0639）、`hose-reel.glb`（J-Toastie），CC-BY 3.0，後院幫寵物豬洗澡的噴壺與水管捲盤，作者寫在同層 `License.txt`
 - S205：`public/flight/<航線>/`（`photo.jpg`、`height.bin`、`meta.json`）是景點航線地標一帶的航空照片與標高：`fuji/` 國土地理院、`yushan/` 內政部國土測繪中心照片＋USGS SRTM 地形（出典要標示，見各自的 `License.txt`），由 `tools/fetch-flight-terrain.cjs` 產生，`src/city/flight/terrain.ts` 讀
 - S222／S224：`public/models/poly-pizza/` 加展廳六台車（classic-super、muscle-modern、muscle-classic、jdm-gt、jdm-rotary、luxury-sedan，CC-BY 3.0，作者在同層 `License.txt`）；`public/models/car-kit/`（Kenney Car Kit 3.1，CC0）四種輪子與兩種尾翼給改裝用；`public/models/home/` 加計算機（smallbigsquare，CC0）與衛生紙盒（CreativeTrio，CC0）
+- S225：`public/models/cyberpunk-kit/cyberpunk-kit.glb`（Quaternius Cyberpunk Game Kit，CC0，只合併用到的 17 個招牌、冷氣、天線、電視，清單在同層 `License.txt`），賽博龐克城市的外牆裝飾，`src/city/cyberpunkModel.ts` 用

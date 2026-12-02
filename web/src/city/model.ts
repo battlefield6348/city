@@ -89,15 +89,22 @@ export function stackedSize(p: ModelPlacement): { height: number; roof: number }
 }
 
 const NAMES = Object.keys(MODELS);
+const URBAN = NAMES.filter((n) => MODELS[n]!.kit === 'commercial');
+// 只用大樓與摩天樓（S225 賽博龐克主題：斜屋頂的住宅不像未來都市）。場景建城前由 setCityTheme 設，換城市整頁重新載入
+let urbanOnly = false;
+export function setUrbanOnly(on: boolean) {
+  urbanOnly = on;
+}
 const keyNumber = (key: string) => Number(key.slice(key.indexOf('-') + 1)) || 0;
 
 // 還沒蓋好任何一層回 null（空地、鷹架、純藍圖）
 export function pickModel(b: Building, door: Side): ModelPlacement | null {
   if (b.builtFloors <= 0) return null;
   // 層數最接近的那幾款，依單號輪流；比最高那款還高就從能疊的幾款輪流，差的層數疊標準層
+  const names = urbanOnly ? URBAN : NAMES;
   const dist = (n: string) => Math.abs(MODELS[n]!.floors - b.builtFloors);
-  const best = Math.min(...NAMES.map(dist));
-  const candidates = b.builtFloors > MAX_FLOORS ? Object.keys(STACKS) : NAMES.filter((n) => dist(n) === best);
+  const best = Math.min(...names.map(dist));
+  const candidates = b.builtFloors > MAX_FLOORS ? Object.keys(STACKS) : names.filter((n) => dist(n) === best);
   const model = candidates[keyNumber(b.key) % candidates.length]!;
   const m = MODELS[model]!;
   const s = b.size / (2 * Math.max(m.halfX, m.halfZ));

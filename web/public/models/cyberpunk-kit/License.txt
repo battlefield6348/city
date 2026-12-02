@@ -1,0 +1,8 @@
+Cyberpunk Game Kit by Quaternius
+https://quaternius.com/packs/cyberpunkgamekit.html
+License: CC0 1.0 Universal (Public Domain) — https://creativecommons.org/publicdomain/zero/1.0/
+
+cyberpunk-kit.glb 由下面這些 glTF 合成一個檔（S225，共用一張招牌貼圖）：
+Sign_1、Sign_2、Sign_3、Sign_4、Sign_Small_1、Sign_Small_2、Sign_Small_3、
+Sign_Corner_1、Sign_Corner_2、Sign_Corner_3、AC、AC_Side、AC_Stacked、
+Antenna_1、Antenna_2、TV_1、TV_2

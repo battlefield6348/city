@@ -14,11 +14,12 @@ export interface CityTheme {
   clock: number | null; // 遊玩模式固定的遊戲分鐘（null 照真實時間）；避開 20:00～23:30 的海上煙火
   rain: number; // 至少下多大的雨 0～1（不下雪）
   sky: string | null; // 天空、霧往這個顏色混
+  neon: boolean; // 只蓋大樓與摩天樓，外牆掛霓虹燈條、招牌、全息看板，天上有飛行車（cyberpunk.ts）
 }
 
 export const CITY_THEMES: Record<TeamTheme, CityTheme> = {
-  default: { wall: 1, windowHomes: 0.75, windowLit: 0.55, windowGain: 1.1, lamps: [[1, 0.72, 0.38], [0.85, 0.9, 1]], night: false, clock: null, rain: 0, sky: null },
-  cyberpunk: { wall: 0.32, windowHomes: 1, windowLit: 0.85, windowGain: 2.2, lamps: [[1, 0.17, 0.84], [0.13, 0.9, 1]], night: true, clock: 90, rain: 0.45, sky: '#2a0f45' }
+  default: { wall: 1, windowHomes: 0.75, windowLit: 0.55, windowGain: 1.1, lamps: [[1, 0.72, 0.38], [0.85, 0.9, 1]], night: false, clock: null, rain: 0, sky: null, neon: false },
+  cyberpunk: { wall: 0.32, windowHomes: 1, windowLit: 0.85, windowGain: 2.2, lamps: [[1, 0.17, 0.84], [0.13, 0.9, 1]], night: true, clock: 90, rain: 0.45, sky: '#2a0f45', neon: true }
 };
 
 export const themeOf = (name: string | undefined): CityTheme => CITY_THEMES[name as TeamTheme] ?? CITY_THEMES.default;
