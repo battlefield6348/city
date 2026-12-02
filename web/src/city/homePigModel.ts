@@ -1307,11 +1307,11 @@ export function makePlayerPigView(initialKind: PigFormKind = 'pink'): PlayerPigV
       m.opacity = kind === 'ghost' ? 0.52 : 1;
       m.depthWrite = kind !== 'ghost';
       if (roastedLeft > 0) {
-        m.color.set('#3b2a22');
-        m.emissive.set('#7c2d12');
-        m.emissiveIntensity = 0.28;
+        m.color.set('#141210');
+        m.emissive.set('#451a03');
+        m.emissiveIntensity = 0.22;
         m.metalness = 0;
-        m.roughness = 0.85;
+        m.roughness = 0.95;
       } else if (kind === 'gold') {
         m.color.set('#ffdf6b');
         m.emissive.set('#f5b82e');

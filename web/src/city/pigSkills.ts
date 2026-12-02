@@ -17,8 +17,21 @@ interface SkillParticle {
   vz: number;
   age: number;
   life: number;
-  kind: 'fire' | 'water' | 'haunt' | 'venom' | 'standpunch';
+  kind: 'fire' | 'water' | 'haunt' | 'venom' | 'standpunch' | 'fairy';
   baseScale: number;
+}
+
+interface MistCloud {
+  mesh: THREE.Mesh;
+  x: number;
+  z: number;
+  vx: number;
+  vy: number;
+  vz: number;
+  age: number;
+  life: number;
+  baseScale: number;
+  fromPeer: boolean;
 }
 
 interface CashBill {
@@ -46,8 +59,22 @@ export interface LeafProjectile {
   mine: boolean;
 }
 
+interface CharChunk {
+  mesh: THREE.Mesh;
+  vx: number;
+  vy: number;
+  vz: number;
+  rx: number;
+  ry: number;
+  floorY: number;
+  age: number;
+  life: number;
+}
+
 const MAX_VENOM = 48;
 const MAX_CASH = 140;
+const MAX_MIST = 96;
+const MAX_CHUNKS = 90;
 
 let cachedCashTex: THREE.CanvasTexture | null = null;
 function getCashTexture(): THREE.CanvasTexture | null {
@@ -92,10 +119,13 @@ export class PigSkillFx {
   private particles: SkillParticle[] = [];
   private leaves: LeafProjectile[] = [];
   private bills: CashBill[] = [];
+  private mists: MistCloud[] = [];
+  private chunks: CharChunk[] = [];
 
   private readonly venomGeo = new THREE.CircleGeometry(0.16, 12);
   private readonly sphereGeo = new THREE.SphereGeometry(1, 7, 6);
   private readonly cashGeo = new THREE.PlaneGeometry(0.17, 0.09);
+  private readonly chunkGeo = new THREE.BoxGeometry(0.085, 0.075, 0.085);
   private readonly leafGeo = (() => {
     const s = new THREE.Shape();
     s.moveTo(0, -0.09);
@@ -138,6 +168,86 @@ export class PigSkillFx {
   /** 檢查座標是否踩在別隻毒豬留下的毒液上。 */
   inPeerVenom(x: number, z: number): boolean {
     return this.venoms.some((v) => v.fromPeer && Math.hypot(v.x - x, v.z - z) < 0.28);
+  }
+
+  /** 妖精豬白色毒霧（自己與被感染的小妖精豬都可散發）：飄浮擴散約 3.2 秒，走進去持續扣血並中毒。 */
+  spawnWhiteMist(x: number, y: number, z: number, fromPeer = false) {
+    for (let i = 0; i < 2; i++) {
+      if (this.mists.length >= MAX_MIST) {
+        const old = this.mists.shift()!;
+        this.root.remove(old.mesh);
+        (old.mesh.material as THREE.Material).dispose();
+      }
+      const mat = new THREE.MeshBasicMaterial({
+        color: i === 0 ? '#f8fafc' : '#e2e8f0',
+        transparent: true,
+        opacity: 0.44,
+        depthWrite: false
+      });
+      const mesh = new THREE.Mesh(this.sphereGeo, mat);
+      const ox = x + (Math.random() - 0.5) * 0.9;
+      const oz = z + (Math.random() - 0.5) * 0.9;
+      const baseScale = 0.34 + Math.random() * 0.24;
+      mesh.position.set(ox, y + 0.24 + Math.random() * 0.26, oz);
+      mesh.scale.set(baseScale * 1.25, baseScale * 0.72, baseScale * 1.25);
+      mesh.renderOrder = 7;
+      this.root.add(mesh);
+      this.mists.push({
+        mesh,
+        x: ox,
+        z: oz,
+        vx: (Math.random() - 0.5) * 0.28,
+        vy: 0.06 + Math.random() * 0.08,
+        vz: (Math.random() - 0.5) * 0.28,
+        age: 0,
+        life: 2.8 + Math.random() * 0.9,
+        baseScale,
+        fromPeer
+      });
+    }
+  }
+
+  /** 檢查座標是否在別隻妖精豬（或其小妖精豬）散發的白色毒霧裡。 */
+  inPeerMist(x: number, z: number): boolean {
+    return this.mists.some((m) => m.fromPeer && Math.hypot(m.x - x, m.z - z) < 1.35);
+  }
+
+  /** 檢查座標是否在自己（或自己感染的小妖精豬）散發的白色毒霧裡（供傷害 NPC／警察用）。 */
+  inOwnMist(x: number, z: number): boolean {
+    return this.mists.some((m) => !m.fromPeer && Math.hypot(m.x - x, m.z - z) < 1.35);
+  }
+
+  /** 妖精豬感染波：往前灑出亮白淡粉妖精粉塵波，將居民與其他豬同化成妖精豬。 */
+  spawnFairyWave(origin: THREE.Vector3, heading: number) {
+    const fx = Math.sin(heading);
+    const fz = Math.cos(heading);
+    const colors = ['#ffffff', '#f5d0fe', '#fbcfe8', '#e0f2fe'];
+    for (let i = 0; i < 20; i++) {
+      const spread = (Math.random() - 0.5) * 0.45;
+      const a = heading + spread;
+      const spd = 2.8 + Math.random() * 2.4;
+      const mat = new THREE.MeshBasicMaterial({
+        color: colors[i % colors.length]!,
+        transparent: true,
+        opacity: 0.86,
+        depthWrite: false
+      });
+      const mesh = new THREE.Mesh(this.sphereGeo, mat);
+      const baseScale = 0.042 + Math.random() * 0.036;
+      mesh.position.set(origin.x + fx * 0.34, origin.y + 0.28 + (Math.random() - 0.5) * 0.1, origin.z + fz * 0.34);
+      mesh.scale.setScalar(baseScale);
+      this.root.add(mesh);
+      this.particles.push({
+        mesh,
+        vx: Math.sin(a) * spd,
+        vy: 0.18 + (Math.random() - 0.3) * 0.3,
+        vz: Math.cos(a) * spd,
+        age: 0,
+        life: 0.52 + Math.random() * 0.25,
+        kind: 'fairy',
+        baseScale
+      });
+    }
   }
 
   /** 幽靈豬索命波：往前噴出一股詭異紫青幽魂波動。 */
@@ -314,6 +424,45 @@ export class PigSkillFx {
         life: 0.24 + Math.random() * 0.14,
         kind: 'standpunch',
         baseScale
+      });
+    }
+  }
+
+  /** 火焰豬連續烤焦超過 5 秒：全身焦黑分崩離析成炭塊碎片炸裂四散！ */
+  spawnCharredCrumble(origin: THREE.Vector3) {
+    const colors = ['#0c0a09', '#1c1917', '#292524', '#18181b', '#7c2d12'];
+    for (let i = 0; i < 28; i++) {
+      if (this.chunks.length >= MAX_CHUNKS) {
+        const old = this.chunks.shift()!;
+        this.root.remove(old.mesh);
+        (old.mesh.material as THREE.Material).dispose();
+      }
+      const mat = new THREE.MeshBasicMaterial({
+        color: colors[i % colors.length]!,
+        transparent: true,
+        opacity: 0.98
+      });
+      const mesh = new THREE.Mesh(this.chunkGeo, mat);
+      const a = Math.random() * Math.PI * 2;
+      const spd = 1.0 + Math.random() * 2.6;
+      const sc = 0.65 + Math.random() * 0.9;
+      mesh.position.set(
+        origin.x + (Math.random() - 0.5) * 0.28,
+        origin.y + 0.18 + Math.random() * 0.45,
+        origin.z + (Math.random() - 0.5) * 0.28
+      );
+      mesh.scale.set(sc, sc * (0.7 + Math.random() * 0.5), sc);
+      this.root.add(mesh);
+      this.chunks.push({
+        mesh,
+        vx: Math.cos(a) * spd,
+        vy: 1.4 + Math.random() * 2.2,
+        vz: Math.sin(a) * spd,
+        rx: (Math.random() - 0.5) * 14,
+        ry: (Math.random() - 0.5) * 14,
+        floorY: origin.y + 0.035,
+        age: 0,
+        life: 3.2 + Math.random() * 1.4
       });
     }
   }
@@ -498,6 +647,56 @@ export class PigSkillFx {
         (b.mesh.material as THREE.MeshBasicMaterial).opacity = 0.96 * fade;
       }
     }
+
+    for (let i = this.mists.length - 1; i >= 0; i--) {
+      const m = this.mists[i]!;
+      m.age += step;
+      if (m.age >= m.life) {
+        this.root.remove(m.mesh);
+        (m.mesh.material as THREE.Material).dispose();
+        this.mists.splice(i, 1);
+        continue;
+      }
+      const t = m.age / m.life;
+      m.x += m.vx * step;
+      m.z += m.vz * step;
+      m.mesh.position.x = m.x;
+      m.mesh.position.y += m.vy * step;
+      m.mesh.position.z = m.z;
+      const grow = 1 + t * 1.45;
+      m.mesh.scale.set(m.baseScale * 1.25 * grow, m.baseScale * 0.72 * grow, m.baseScale * 1.25 * grow);
+      const fadeIn = Math.min(1, t * 4);
+      const fadeOut = 1 - t;
+      (m.mesh.material as THREE.MeshBasicMaterial).opacity = 0.42 * fadeIn * fadeOut;
+    }
+
+    for (let i = this.chunks.length - 1; i >= 0; i--) {
+      const c = this.chunks[i]!;
+      c.age += step;
+      if (c.age >= c.life) {
+        this.root.remove(c.mesh);
+        (c.mesh.material as THREE.Material).dispose();
+        this.chunks.splice(i, 1);
+        continue;
+      }
+      c.vy -= 7.2 * step;
+      c.mesh.position.x += c.vx * step;
+      c.mesh.position.y += c.vy * step;
+      c.mesh.position.z += c.vz * step;
+      if (c.mesh.position.y <= c.floorY) {
+        c.mesh.position.y = c.floorY;
+        c.vy = -c.vy * 0.25;
+        c.vx *= 0.65;
+        c.vz *= 0.65;
+        c.rx *= 0.5;
+        c.ry *= 0.5;
+      }
+      c.mesh.rotation.x += c.rx * step;
+      c.mesh.rotation.y += c.ry * step;
+      if (c.age > c.life - 1.0) {
+        (c.mesh.material as THREE.MeshBasicMaterial).opacity = Math.max(0, (c.life - c.age) / 1.0);
+      }
+    }
   }
 
   dispose() {
@@ -505,14 +704,19 @@ export class PigSkillFx {
     for (const p of this.particles) (p.mesh.material as THREE.Material).dispose();
     for (const l of this.leaves) (l.mesh.material as THREE.Material).dispose();
     for (const b of this.bills) (b.mesh.material as THREE.Material).dispose();
+    for (const m of this.mists) (m.mesh.material as THREE.Material).dispose();
+    for (const c of this.chunks) (c.mesh.material as THREE.Material).dispose();
     this.venoms = [];
     this.particles = [];
     this.leaves = [];
     this.bills = [];
+    this.mists = [];
+    this.chunks = [];
     this.venomGeo.dispose();
     this.sphereGeo.dispose();
     this.leafGeo.dispose();
     this.cashGeo.dispose();
+    this.chunkGeo.dispose();
     this.root.removeFromParent();
   }
 }

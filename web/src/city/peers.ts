@@ -106,8 +106,8 @@ export interface PeerWire {
   cb?: number[]; // 合體機器人報到（S207）：[角色 0 頭胸／1 手／2 腳, 出擊時間毫秒]
   pg?: PigWireCode; // /pig 變身大豬（1~13 種款式）
   ih?: number[]; // 病毒豬感染的居民編號（最多 MAX_HORDE）
-  pp?: 1 | 2 | 3 | 4 | 5 | 6 | 7; // 豬特殊姿勢（1 水窪、2 木頭坐下、3 懶豬趴枕、4 天使念佛、5 火焰怒火、6 黑豬髒話、7 格鬥JOJO替身）
-  pa?: [1 | 2 | 3 | 4 | 5 | 6 | 7, number]; // 豬主動技能：[1 噴火／2 水槍／3 飛葉快刀／4 幽靈索命／5 毒液噴射／6 黃金噴鈔／7 替身豬腳連打, 序號]
+  pp?: 1 | 2 | 3 | 4 | 5 | 6 | 7 | 8; // 豬特殊姿勢（1 水窪、2 木頭坐下、3 懶豬趴枕、4 天使念佛、5 火焰怒火、6 黑豬髒話、7 格鬥JOJO替身、8 妖精白色毒霧）
+  pa?: [1 | 2 | 3 | 4 | 5 | 6 | 7 | 8, number]; // 豬主動技能：[1 噴火／2 水槍／3 飛葉快刀／4 幽靈索命／5 毒液噴射／6 黃金噴鈔／7 替身豬腳連打／8 妖精感染波, 序號]
   og?: 1 | 2; // 鉤索飛行噴瓦斯（別人照他的位置畫白煙）
   oa?: [number, number, number]; // 鉤索釘點（世界座標）
   lv?: 1; // 鉤索旋轉斬中（比巨人高時出刀，leviSpin.ts）
@@ -205,11 +205,11 @@ export function parsePeer(data: unknown, variants: number): PeerState | null {
     avatar,
     ...(d.sc === 1 ? { scout: true } : {}),
     ...(d.m === 'walk' && parsePigKind(d.pg) ? { pig: parsePigKind(d.pg) } : {}),
-    ...(d.m === 'walk' && typeof d.pp === 'number' && d.pp >= 1 && d.pp <= 7 && Number.isInteger(d.pp)
-      ? { pigPose: (['puddle', 'woodsit', 'lazysleep', 'chant', 'rage', 'swear', 'stand'] as const)[d.pp - 1] }
+    ...(d.m === 'walk' && typeof d.pp === 'number' && d.pp >= 1 && d.pp <= 8 && Number.isInteger(d.pp)
+      ? { pigPose: (['puddle', 'woodsit', 'lazysleep', 'chant', 'rage', 'swear', 'stand', 'mist'] as const)[d.pp - 1] }
       : {}),
-    ...(d.m === 'walk' && Array.isArray(d.pa) && d.pa.length === 2 && typeof d.pa[0] === 'number' && d.pa[0] >= 1 && d.pa[0] <= 7 && Number.isInteger(d.pa[0]) && typeof d.pa[1] === 'number' && Number.isInteger(d.pa[1]) && d.pa[1] > 0
-      ? { pigAct: { kind: (['fire', 'water', 'leaf', 'haunt', 'venom', 'cash', 'standpunch'] as const)[d.pa[0] - 1]!, seq: d.pa[1] } }
+    ...(d.m === 'walk' && Array.isArray(d.pa) && d.pa.length === 2 && typeof d.pa[0] === 'number' && d.pa[0] >= 1 && d.pa[0] <= 8 && Number.isInteger(d.pa[0]) && typeof d.pa[1] === 'number' && Number.isInteger(d.pa[1]) && d.pa[1] > 0
+      ? { pigAct: { kind: (['fire', 'water', 'leaf', 'haunt', 'venom', 'cash', 'standpunch', 'fairy'] as const)[d.pa[0] - 1]!, seq: d.pa[1] } }
       : {}),
     ...(d.m === 'walk' && d.pg !== undefined && Array.isArray(d.ih) && d.ih.length <= MAX_HORDE && d.ih.every((n) => Number.isInteger(n) && n >= 0) ? { horde: d.ih as number[] } : {}),
     ...(d.m === 'walk' && (d.og === 1 || d.og === 2) ? { gas: d.og } : {}),

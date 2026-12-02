@@ -14,8 +14,8 @@ export type PigFormKind =
   | 'ghost'
   | 'gold';
 
-export type PigSkillKind = 'fire' | 'water' | 'leaf' | 'haunt' | 'venom' | 'cash' | 'standpunch';
-export type PigPostureKind = 'puddle' | 'woodsit' | 'lazysleep' | 'chant' | 'rage' | 'swear' | 'stand';
+export type PigSkillKind = 'fire' | 'water' | 'leaf' | 'haunt' | 'venom' | 'cash' | 'standpunch' | 'fairy';
+export type PigPostureKind = 'puddle' | 'woodsit' | 'lazysleep' | 'chant' | 'rage' | 'swear' | 'stand' | 'mist';
 export type PigWireCode = 1 | 2 | 3 | 4 | 5 | 6 | 7 | 8 | 9 | 10 | 11 | 12 | 13;
 
 const KIND_TO_WIRE: Record<PigFormKind, PigWireCode> = {
@@ -106,7 +106,7 @@ export const PIG_SKILL_HINT: Record<PigFormKind, string> = {
   wood: '🌿 木頭豬 · 長按 X 飛葉快刀 · 按 Z 原地坐下長葉子',
   fighter: '🥊 格鬥豬 · 按 Z 召喚 JOJO 替身酷豬 · 按 X 替身豬腳連打攻擊',
   angel: '😇 天使豬 · 按 X 開關念佛經（旁人聽滿 5 秒直接超度）',
-  fairy: '🧚 妖精豬（白色翅膀）· 輸入 /pig 重抽 · /people 變回人類',
+  fairy: '🧚 妖精豬 · 按 X 感染居民與其他豬變妖精豬 · 按 Z 開關白色毒霧（自己與小豬一起發霧中毒）',
   lazy: '😴 懶豬 · 按 Z 趴上枕頭睡覺（移動起身）· /people 變回人類',
   chubby: '🐷 肥豬（肉嘟嘟）· 輸入 /pig 重抽 · /people 變回人類',
   ghost: '👻 幽靈豬 · 空白鍵飛升 / D 下降 · 按 X 索命變幽靈豬（穿牆免傷）',
