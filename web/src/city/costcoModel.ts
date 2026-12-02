@@ -905,8 +905,39 @@ export interface HomeView {
   setPeek: (on: boolean) => void;
   /** S199：同步一樓沙發旁貓咪（含 OIIA CAT 迷因旋轉）。 */
   syncCat: (cat: HomeCat) => void;
+  /** S223：筆記本、計算機有人靠近時微微發光，amount 0～1（場景每格照距離平滑後給，只是畫面不同步）。 */
+  setGlow: (kind: HomeGlowKind, amount: number) => void;
   update: (bag: LootBag, owned: OwnedLoot) => void;
 }
+
+export type HomeGlowKind = 'notebook' | 'calc';
+/** S223 靠近發光的顏色與最大強度（輕微，不是霓虹）。 */
+const GLOW_COLOR = new THREE.Color('#ffd58a');
+const GLOW_MAX = 0.14; // 筆記本、計算機底色很深：0.3 整塊變土黃；本身只微微亮，看得出來靠底下那圈光暈（2026-12-01 使用者：計算機沒發光）
+const HALO_MAX = 0.6; // 底下光暈最亮的不透明度
+// 光暈貼圖：中間暖黃、往外淡掉（疊加）
+let haloTex: THREE.CanvasTexture | null = null;
+function haloMap() {
+  if (haloTex) return haloTex;
+  const c = document.createElement('canvas');
+  c.width = c.height = 64;
+  const g = c.getContext('2d')!;
+  const grad = g.createRadialGradient(32, 32, 0, 32, 32, 32);
+  grad.addColorStop(0, 'rgba(255,214,140,1)');
+  grad.addColorStop(0.5, 'rgba(255,200,120,0.45)');
+  grad.addColorStop(1, 'rgba(255,200,120,0)');
+  g.fillStyle = grad;
+  g.fillRect(0, 0, 64, 64);
+  return (haloTex = new THREE.CanvasTexture(c));
+}
+function makeHalo(size: number) {
+  const m = new THREE.Mesh(new THREE.PlaneGeometry(size, size), new THREE.MeshBasicMaterial({ map: haloMap(), transparent: true, opacity: 0, depthWrite: false, blending: THREE.AdditiveBlending }));
+  m.rotation.x = -Math.PI / 2;
+  m.renderOrder = 2;
+  m.visible = false;
+  return m;
+}
+const GLOW_TMP = new THREE.Color();
 
 export type DiscoMode = DiscoState['mode']; // 開關的線上格式在 homeTv.ts
 
@@ -1002,6 +1033,8 @@ const HOME_FILES: Record<string, { url: string; fit: HomeFit; yaw?: number }> = 
   bathVanity: { url: 'home/wardrobe.glb', fit: { len: 0.7, height: 0.16 } },
   monitor: { url: 'home/monitor.glb', fit: { len: 0.29 }, yaw: Math.PI }, // 約 34 吋（2026-11-20 使用者：螢幕還是太小） // 約 27 吋螢幕（原本用方塊當螢幕框，2026-11-19 使用者：電競室物品像色塊）
   keyboard: { url: 'home/keyboard.glb', fit: { len: 0.12 }, yaw: Math.PI },
+  tissueBox: { url: 'home/tissue-box.glb', fit: { len: 0.065 } }, // 二樓書桌上的一盒衛生紙（2026-12-01 使用者；CreativeTrio，CC0），約 24 公分長
+  calculator: { url: 'home/calculator.glb', fit: { len: 0.065 } }, // S223 二樓書房書桌上的計算機（smallbigsquare，CC0），約 24 公分（再小在桌上看不出來）
   gameTv: { url: 'home/monitor.glb', fit: { len: 0.46 }, yaw: Math.PI }, // Kenney 螢幕正面原本朝 −z，轉過來 // 遊戲室大電視（約 75 吋）
   bookcaseOpen: { url: 'home/bookcase-open.glb', fit: { height: 0.5 } }, // 遊戲片牆的開放書櫃
   switchConsole: { url: 'home/switch.glb', fit: { len: 0.065 } },
@@ -1189,6 +1222,9 @@ export function makeHomeView(home: Home, arcades = new HomeArcades()): HomeView 
   root.position.set(home.center.x, 0, home.center.z);
 
   const mats = new Map<string, THREE.MeshLambertMaterial>();
+  // S223 靠近發光的材質：emissive 原值記在 userData.glowBase
+  const glowMats: Record<HomeGlowKind, (THREE.MeshLambertMaterial | THREE.MeshStandardMaterial)[]> = { notebook: [], calc: [] };
+  const halos: Record<HomeGlowKind, THREE.Mesh[]> = { notebook: [], calc: [] };
   // 室內白牆、天花板、地板在屋裡照不太到光，看起來灰灰的（2026-11-19 使用者：配色）：亮色加一點自發光
   const BRIGHT = new Set(['#f2f1ee', '#ecebe7', '#f7f1e6', '#f7f7f5', '#e4e1db', '#e7d7c3']);
   const mat = (color: string) => {
@@ -2535,8 +2571,18 @@ export function makeHomeView(home: Home, arcades = new HomeArcades()): HomeView 
   {
     const nx = home.notebookSpot.x - home.center.x;
     const nz = home.notebookSpot.z - home.center.z;
-    addBox(0.09, 0.012, 0.12, '#111111', nx, 0.2, nz, false);
-    addBox(0.05, 0.002, 0.018, '#e7e5e4', nx, 0.212, nz - 0.03, false);
+    // S223：靠近發光要改 emissive，不能用 mat() 共用的材質（同色的其他方塊會一起亮）
+    for (const m of [addBox(0.09, 0.012, 0.12, '#111111', nx, 0.2, nz, false), addBox(0.05, 0.002, 0.018, '#e7e5e4', nx, 0.212, nz - 0.03, false)]) {
+      const own = (m.material as THREE.MeshLambertMaterial).clone();
+      m.material = own;
+      glowMats.notebook.push(own);
+    }
+    {
+      const h = makeHalo(0.26);
+      h.position.set(nx, 0.2015, nz);
+      interior.add(h);
+      halos.notebook.push(h);
+    }
   }
   hangLight(1.15, H - 0.11, -1.2); // 二樓臥室
 
@@ -2730,13 +2776,33 @@ export function makeHomeView(home: Home, arcades = new HomeArcades()): HomeView 
         const standFoot = new THREE.Mesh(new THREE.BoxGeometry(0.12, 0.008, 0.07), mat('#1e293b'));
         standFoot.position.set(it.x, top + 0.004, it.z + 0.065);
         interior.add(standFoot);
-        for (const [key, x, z] of [['keyboard', it.x, it.z - 0.08], ['mouse', it.x - 0.12, it.z - 0.08], ['tableLamp', it.x - 0.25, it.z + 0.06], ['mug', it.x + 0.17, it.z - 0.07], ['smallPlant', it.x + 0.27, it.z + 0.06], ['books', it.x + 0.24, it.z - 0.07]] as const) {
+        for (const [key, x, z] of [['keyboard', it.x, it.z - 0.08], ['mouse', it.x - 0.12, it.z - 0.08], ['tableLamp', it.x - 0.25, it.z + 0.06], ['smallPlant', it.x + 0.27, it.z + 0.06], ['tissueBox', it.x + 0.24, it.z - 0.06]] as const) { // 2026-12-01 使用者：書桌上不放書跟馬克杯（換成 50嵐 手搖杯）
           const device = kit.get(key)?.clone();
           if (!device) continue;
           device.position.set(x, top + 0.002, z);
           device.rotation.y = Math.PI;
           interior.add(device);
         }
+        // S223 計算機（2026-12-01 使用者：放二樓書房）：書桌左前角（人坐的那側是 −z），材質各自複製一份給靠近發光用
+        const calc = kit.get('calculator')?.clone();
+        if (calc) {
+          calc.position.set(it.x - 0.27, top + 0.001, it.z - 0.09);
+          calc.rotation.y = Math.PI - 0.25;
+          calc.traverse((m) => {
+            if (!(m instanceof THREE.Mesh)) return;
+            const own = (m.material as THREE.MeshStandardMaterial).clone();
+            m.material = own;
+            glowMats.calc.push(own);
+          });
+          interior.add(calc);
+          const h = makeHalo(0.2);
+          h.position.set(it.x - 0.27, top + 0.0015, it.z - 0.09);
+          interior.add(h);
+          halos.calc.push(h);
+        }
+        // 手搖杯（2026-12-01 使用者：書桌上放一杯 50嵐、要像 50嵐）：Poly Pizza 沒有珍奶模型（只有咖啡杯、整塊灰的果昔杯），
+        // 使用者要的樣子拼得出來就用簡單幾何（同溫泉毛巾的例外）：透明塑膠杯、奶茶、杯底黑珍珠、封膜、粗吸管、杯身店名貼紙
+        interior.add(bubbleTea(it.x + 0.1, top + 0.001, it.z + 0.02));
       }
       if (it.file === 'bookcaseOpen') gameShelves.push(o);
       if (it.file === 'studyShelf' && it.x < -2.9 && it.z < -0.7) studyShelves.push(o);
@@ -3366,6 +3432,17 @@ export function makeHomeView(home: Home, arcades = new HomeArcades()): HomeView 
       applyInside();
     },
     syncCat: catView.sync,
+    setGlow(kind: HomeGlowKind, amount: number) {
+      const a = Math.max(0, Math.min(1, amount)) * GLOW_MAX;
+      for (const m of glowMats[kind]) {
+        const base = ((m.userData.glowBase as THREE.Color | undefined) ??= m.emissive.clone());
+        m.emissive.copy(base).add(GLOW_TMP.copy(GLOW_COLOR).multiplyScalar(a));
+      }
+      for (const h of halos[kind]) {
+        (h.material as THREE.MeshBasicMaterial).opacity = Math.max(0, Math.min(1, amount)) * HALO_MAX;
+        h.visible = amount > 0.01;
+      }
+    },
     update(bag: LootBag, owned: OwnedLoot) {
       const hasPs5 = bag.ps5 || owned.ps5;
       const hasGta = bag.gta6 || owned.gta6;
@@ -3373,4 +3450,78 @@ export function makeHomeView(home: Home, arcades = new HomeArcades()): HomeView 
       gta6Case.visible = hasGta;
     }
   };
+}
+
+// 50嵐 的杯子（2026-12-01 使用者附照片）：不透明黃色杯身、白色圓點、正面藍色圓角標誌寫白字店名、杯口白邊、透明吸管。
+// 杯身一張 canvas 貼圖繞一圈（CylinderGeometry 的 u = 0.5 在 −z，標誌朝書桌坐人那側）；約 19 公分高，原點在杯底中心
+function cupWrap() {
+  const c = document.createElement('canvas');
+  c.width = 512;
+  c.height = 320;
+  const g = c.getContext('2d')!;
+  g.fillStyle = '#f7d83a';
+  g.fillRect(0, 0, 512, 320);
+  g.fillStyle = 'rgba(255,255,255,0.95)';
+  for (let k = 0; k < 22; k++) {
+    const x = (k * 97 + 30) % 512, y = 18 + ((k * 61) % 290);
+    if (Math.abs(x - 256) < 82 && y > 60 && y < 190) continue; // 標誌框裡不放圓點
+    g.beginPath();
+    g.arc(x, y, 5 + (k % 3) * 2, 0, Math.PI * 2);
+    g.fill();
+  }
+  // 白色斜線紋塊
+  g.strokeStyle = 'rgba(255,255,255,0.9)';
+  g.lineWidth = 2;
+  for (const [x0, y0] of [[60, 40], [400, 210], [300, 250], [140, 230]] as const)
+    for (let k = 0; k < 7; k++) {
+      g.beginPath();
+      g.moveTo(x0 + k * 7, y0);
+      g.lineTo(x0 + k * 7 + 22, y0 + 28);
+      g.stroke();
+    }
+  // 標誌：細白線正方形框、裡面藍色橢圓、白字店名
+  g.strokeStyle = '#ffffff';
+  g.lineWidth = 3;
+  g.strokeRect(186, 66, 140, 120);
+  g.fillStyle = '#1f5fbf';
+  g.beginPath();
+  g.ellipse(256, 128, 54, 30, 0, 0, Math.PI * 2);
+  g.fill();
+  g.fillStyle = '#ffffff';
+  g.font = 'bold 36px "Microsoft JhengHei", sans-serif';
+  g.textAlign = 'center';
+  g.textBaseline = 'middle';
+  g.fillText('50嵐', 256, 129);
+  g.fillStyle = '#1f3f7a';
+  g.font = 'bold 14px sans-serif';
+  g.fillText('SINCE 1994', 256, 236);
+  const t = new THREE.CanvasTexture(c);
+  t.colorSpace = THREE.SRGBColorSpace;
+  return t;
+}
+
+function bubbleTea(x: number, y: number, z: number) {
+  const g = new THREE.Group();
+  g.name = 'bubble-tea';
+  g.position.set(x, y, z);
+  const H = 0.056, RT = 0.0135, RB = 0.0102;
+  const body = new THREE.Mesh(new THREE.CylinderGeometry(RT, RB, H, 28, 1, true).translate(0, H / 2, 0), new THREE.MeshLambertMaterial({ map: cupWrap(), side: THREE.DoubleSide }));
+  g.add(body);
+  const bottom = new THREE.Mesh(new THREE.CircleGeometry(RB, 20), new THREE.MeshLambertMaterial({ color: '#e9c22f' }));
+  bottom.rotation.x = Math.PI / 2;
+  bottom.position.y = 0.0004;
+  g.add(bottom);
+  const rim = new THREE.Mesh(new THREE.TorusGeometry(RT, 0.0011, 6, 28), new THREE.MeshLambertMaterial({ color: '#ffffff' }));
+  rim.rotation.x = Math.PI / 2;
+  rim.position.y = H;
+  g.add(rim);
+  const film = new THREE.Mesh(new THREE.CircleGeometry(RT, 24), new THREE.MeshLambertMaterial({ color: '#f4f4f1' }));
+  film.rotation.x = -Math.PI / 2;
+  film.position.y = H - 0.0008;
+  g.add(film);
+  const straw = new THREE.Mesh(new THREE.CylinderGeometry(0.0022, 0.0022, 0.075, 10, 1, true).translate(0, 0.0375, 0), new THREE.MeshLambertMaterial({ color: '#e8eef2', transparent: true, opacity: 0.55, depthWrite: false, side: THREE.DoubleSide }));
+  straw.position.set(0.003, H - 0.03, 0.002);
+  straw.rotation.z = -0.12;
+  g.add(straw);
+  return g;
 }

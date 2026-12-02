@@ -1,5 +1,7 @@
 # web/src/views/
 
+- S223：`CityView` 接 `quitCalc` 事件開 `CityQuitCalc`（`quitCalcOpen`），納入城市暫停與 `closeOverlays`；`onPhoneKey` 的 Esc 關它（輸入框裡的 Esc 由面板自己收）；提示文字 `home-calc`。
+
 - S222：`CityView` 收 `garageLift` 事件，升降平台上顯示「升降平台 · 按 E 下到地下車庫／回到地面車庫」（`garage-lift-hint`）
 
 - S204：`CityView` 接 `CitySceneEvents.arcade` 保存 `ArcadeSession`，交給 `CityArcade` 顯示；session 存在時納入城市暫停，鍵盤事件全部留給遊戲，關閉一定呼叫 `scene.closeHomeArcade()` 還原鏡頭與 pointer lock。

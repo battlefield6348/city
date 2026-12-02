@@ -91,6 +91,8 @@ import {
   nearHomeStudyChair,
   nearHomeStudyDesk,
   nearHomeNotebook,
+  nearHomeCalc,
+  anyoneNear,
   nearHomeDoor,
   nearHomeUse,
   HOME_EAST,
@@ -1659,6 +1661,7 @@ export interface CitySceneEvents {
   homeCurtains?: (closed: boolean) => void; // 住家手動窗簾開關狀態
   pigForm?: (kind: PigFormKind | null) => void; // 目前變身大豬款式（顯示專屬按鍵提示）
   notebook?: () => void; // 一樓餐桌的筆記本（S171）
+  quitCalc?: () => void; // 電競桌上的計算機：離職投資報酬率（S223）
   rebuild?: (hud: RebuildHud | null) => void; // 擺盪重蓋（S189）進行中：第幾層、剛剛完美或太歪；null 是結束
   rebuilt?: (key: string, offsets: Offset[]) => void; // 擺盪重蓋蓋完：每層相對下一層的錯開量
   resetRebuild?: (key: string) => void; // 準心對到重蓋過的大樓按 L（管理員重置，CityView 判斷權限與確認）
@@ -1691,7 +1694,7 @@ export interface RushHud {
 export interface RebuildHud { floor: number; total: number; flash: 'perfect' | 'miss' | null }
 /** 駕駛中的 HUD（S207 第 3 段）：機器人血、必殺技能量、三人狀態燈（有人駕駛、按了 F）、自己管哪些部位、剩幾秒。 */
 export interface PilotHud { hp: number; maxHp: number; foe: { hp: number; max: number; name: string } | null; energy: number; lights: { role: Role; name: string | null; f: boolean; online: boolean }[]; mine: Role[]; left: number }
-export type CarHint = 'hop' | 'warship-aa' | 'aa-gun' | 'warship-helm' | 'warship-steer' | 'warship-load' | 'room' | 'room-exit' | 'room-helm' | 'room-sight' | 'room-rack' | 'room-breech' | 'room-carry' | 'cannon' | 'gunnery' | 'sea-monster' | 'civic' | 'lab' | 'terminal' | 'combiner-pad' | 'combiner-wait' | 'combiner-run' | 'combiner-pilot' | 'home-door' | 'home-console' | 'home-bed' | 'home-desk' | 'home-arcade' | 'home-notebook' | 'home-chair' | 'home-study-chair' | 'home-study-desk' | 'home-pig' | 'home-pig-bowl' | 'home-cat' | 'home-use' | 'costco-door' | 'costco-lift' | 'rush-bell' | 'costco-ps5' | 'costco-gta6' | 'costco-snatch' | 'costco-checkout' | 'costco-hotdog' | 'army-drive' | 'army-fly' | 'gondola-board' | 'gondola-wait' | 'gondola-ride' | 'gondola-exit' | 'spring-board' | 'gossip' | 'enter' | 'drive' | 'heli' | 'pilot' | 'ride' | 'carride' | 'plane' | 'flying' | 'boat' | 'boating' | 'station' | 'platform' | 'transfer' | 'board' | 'train-stop' | 'temple' | `rite-${SpotId}` | 'tool' | 'sweep' | 'lounge' | 'cafe-seat' | 'lying' | 'office-door' | 'office-exit' | 'office-seat' | 'office-screen' | 'office-bar' | 'chair' | null;
+export type CarHint = 'hop' | 'warship-aa' | 'aa-gun' | 'warship-helm' | 'warship-steer' | 'warship-load' | 'room' | 'room-exit' | 'room-helm' | 'room-sight' | 'room-rack' | 'room-breech' | 'room-carry' | 'cannon' | 'gunnery' | 'sea-monster' | 'civic' | 'lab' | 'terminal' | 'combiner-pad' | 'combiner-wait' | 'combiner-run' | 'combiner-pilot' | 'home-door' | 'home-console' | 'home-bed' | 'home-desk' | 'home-calc' | 'home-arcade' | 'home-notebook' | 'home-chair' | 'home-study-chair' | 'home-study-desk' | 'home-pig' | 'home-pig-bowl' | 'home-cat' | 'home-use' | 'costco-door' | 'costco-lift' | 'rush-bell' | 'costco-ps5' | 'costco-gta6' | 'costco-snatch' | 'costco-checkout' | 'costco-hotdog' | 'army-drive' | 'army-fly' | 'gondola-board' | 'gondola-wait' | 'gondola-ride' | 'gondola-exit' | 'spring-board' | 'gossip' | 'enter' | 'drive' | 'heli' | 'pilot' | 'ride' | 'carride' | 'plane' | 'flying' | 'boat' | 'boating' | 'station' | 'platform' | 'transfer' | 'board' | 'train-stop' | 'temple' | `rite-${SpotId}` | 'tool' | 'sweep' | 'lounge' | 'cafe-seat' | 'lying' | 'office-door' | 'office-exit' | 'office-seat' | 'office-screen' | 'office-bar' | 'chair' | null;
 // hit：被車撞、被打倒（S35 的朗讀都是「你倒下了」）；fall：跳傘摔死（S36）
 export type DeathCause = 'hit' | 'fall' | 'drown';
 // door 站在能上頂樓的門口、up／down 搭電梯中、roof 在頂樓、fall 自由落體、chute 開傘了；floors 是那棟蓋好的層數（空中是 0）
@@ -12705,6 +12708,7 @@ export class CityScene {
       stepHomeCat(this.homeCat, dt);
       this.homeView.syncCat(this.homeCat);
     }
+    this.updateHomeGlow(dt);
     this.checkPigFormState();
     this.updatePigHazards(dt);
     if (this.pigSkillFx.root.parent) {
@@ -13201,6 +13205,7 @@ export class CityScene {
     if (this.homeUseAt(feet)) return 'home-use';
     if (nearHomeBed(this.home, this.eye, feet)) return 'home-bed';
     if (nearHomeChair(this.home, this.eye, feet)) return 'home-chair';
+    if (nearHomeCalc(this.home, this.eye, feet)) return 'home-calc';
     if (nearHomeDesk(this.home, this.eye, feet)) return 'home-desk';
     if (nearHomeStudyChair(this.home, this.eye, feet)) return 'home-study-chair';
     if (nearHomeStudyDesk(this.home, this.eye, feet)) return 'home-study-desk';
@@ -13246,6 +13251,7 @@ export class CityScene {
       const sitting = this.rite?.kind === 'pew' && !riteOver(this.rite, Date.now() / 1000);
       return sitting ? '正坐在電腦前 · 按 E 打開電腦 · WASD 起身' : '椅子 · 按 E 坐下';
     }
+    if (nearHomeCalc(this.home, this.eye, feet)) return '計算機 · 按 E 算算離職的投資報酬率';
     if (nearHomeDesk(this.home, this.eye, feet)) return '書桌 · 按 E 打開電腦';
     if (nearHomeStudyChair(this.home, this.eye, feet)) {
       return this.homeSeated() === 'study-chair' ? '書房電腦 · 按 E 操作電腦（WASD 起身）' : '書房椅子 · 按 E 坐下';
@@ -13679,6 +13685,23 @@ export class CityScene {
     return pig?.state === 'washed' ? '小豬洗乾淨了！· E 放回噴壺' : '噴壺 · 左鍵噴水、右鍵噴肥皂 · E 放回';
   }
   /** 每格：豬在後院的地面高、手上的噴壺、噴到豬就洗；洗完說謝謝。離開後院或上車就把噴壺放回去。 */
+  /** S223：筆記本、計算機在自己或同層走路的別人 1.2 內時 emissive 慢慢亮起、離開慢慢暗下（只是畫面）。 */
+  private homeGlow = { notebook: 0, calc: 0 };
+  private updateHomeGlow(dt: number) {
+    if (!this.home || !this.homeView) return;
+    const people: { x: number; z: number; feetY: number }[] = [];
+    if (this.mode === 'walk' && this.dead === null) people.push({ x: this.eye.x, z: this.eye.z, feetY: this.feet() });
+    for (const p of this.peers.values()) if (p.state.mode === 'walk' && !p.state.hidden) people.push({ x: p.shown.x, z: p.shown.z, feetY: (p.state.level ?? 0) + p.lift }); // 在哪一層看他送的腳下高度 l
+    for (const kind of ['notebook', 'calc'] as const) {
+      const target = (kind === 'notebook' ? anyoneNear(this.home.notebookSpot, people) : anyoneNear(this.home.calcSpot, people, true)) ? 1 : 0;
+      const cur = this.homeGlow[kind];
+      const next = cur + Math.sign(target - cur) * Math.min(Math.abs(target - cur), dt * 1.2); // 約 0.8 秒亮起／暗下
+      if (next === cur) continue;
+      this.homeGlow[kind] = next;
+      this.homeView.setGlow(kind, next);
+    }
+  }
+
   private updatePigWash(dt: number) {
     const home = this.home;
     const pig = this.homePig;
@@ -13735,6 +13758,11 @@ export class CityScene {
     if (homeUse) return this.interactHomeUse(homeUse);
     if (nearHomeBed(this.home, this.eye, feet)) return this.lieOnBed();
     if (nearHomeChair(this.home, this.eye, feet)) return this.sitOnChair();
+    if (nearHomeCalc(this.home, this.eye, feet)) {
+      this.look.unlock();
+      this.events.quitCalc?.();
+      return true;
+    }
     if (nearHomeDesk(this.home, this.eye, feet)) return this.openHomeComputer();
     if (nearHomeStudyChair(this.home, this.eye, feet)) return this.sitOnStudyChair();
     if (nearHomeStudyDesk(this.home, this.eye, feet)) return this.openStudyComputer();

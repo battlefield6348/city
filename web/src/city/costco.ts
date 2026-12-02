@@ -148,6 +148,7 @@ export interface Home {
   bedHeading: number;
   deskSpot: Point;
   notebookSpot: Point; // 一樓餐桌上的筆記本（S171）
+  calcSpot: Point; // 二樓書房書桌左前角的計算機（S223；2026-12-01 使用者改放二樓書房）：站在椅子左邊按 E
   chairSpot: Point;
   chairHeading: number;
   studyDeskSpot: Point; // 二樓西北書房書桌（S193）
@@ -1132,6 +1133,7 @@ export function homeAt(districts: District[]): Home | null {
     bedHeading: 0,
     deskSpot: { x: center.x - 2.2, z: center.z - 1.97 }, // 電競桌中心（靠北牆西段，東邊留給電視角）
     notebookSpot: { x: center.x + 2.25, z: center.z + 0.1 }, // 跟 costcoModel 的長餐桌中心同一點
+    calcSpot: { x: center.x - 2.12, z: center.z - 1.8 }, // 書房書桌（studyDeskSpot）左前角的計算機前、椅子左邊
     chairSpot: { x: center.x - 2.2, z: center.z - 1.47 }, // 離桌子中心要超過 nearHomeChair 的半徑，不然站桌前會被當成坐椅子
     chairHeading: Math.PI,
     studyDeskSpot: { x: center.x - 1.75, z: center.z - 1.45 }, // S193：二樓西北書房書桌與螢幕
@@ -1370,6 +1372,17 @@ export function nearHomeConsole(home: Home | null, p: Point, feetY = 0): boolean
 export function nearHomeNotebook(home: Home | null, p: Point, feetY = 0): boolean {
   if (!home || feetY > HOME_STORY * 0.4) return false;
   return Math.hypot(p.x - home.notebookSpot.x, p.z - home.notebookSpot.z) <= 0.45;
+}
+
+/** 二樓書房書桌的計算機旁，按 E 算離職投資報酬率（S223）；範圍小、場景先判斷，不搶書房椅子與電腦的 E。 */
+export function nearHomeCalc(home: Home | null, p: Point, feetY = 0): boolean {
+  if (!home || feetY < HOME_STORY * 0.5) return false;
+  return Math.hypot(p.x - home.calcSpot.x, p.z - home.calcSpot.z) <= 0.28;
+}
+
+/** 有沒有人站在點旁 r 內（S223 筆記本〔一樓〕、計算機〔二樓〕靠近發光用；只看同一層）。 */
+export function anyoneNear(spot: Point, people: { x: number; z: number; feetY: number }[], upstairs = false, r = 0.6): boolean { // 0.6 約站到桌邊（2026-12-01 使用者：要人接近才亮；原本 1.2 幾乎整個房間都算）
+  return people.some((q) => (upstairs ? q.feetY >= HOME_STORY * 0.5 : q.feetY <= HOME_STORY * 0.4) && Math.hypot(q.x - spot.x, q.z - spot.z) <= r);
 }
 
 /** 二樓床邊，按 E 平躺。 */
