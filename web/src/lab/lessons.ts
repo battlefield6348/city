@@ -717,7 +717,7 @@ const sql: Lesson = {
 // 團隊實際流程（使用者提供）：一個 Sprint 兩週，開案 → 每天早上站會 5–10 分鐘 → Review 會議 → 回顧會議（Retro）→ 再開案。
 // 點數規則「1 點約 1 小時、1 天約 6 點」照團隊開單 skill（iini-story）；IINI City 上的對應畫面照 sprints/、views/ 現有功能（開始／結束 Sprint 限管理員，結束時沒做完的移回 Backlog 或下一個 Sprint）。
 
-// 一圈四個會議用循環圖（第 1、11、12 步，CycleScene）；回顧會議的三格（第 10 步）用斜角方塊
+// 一圈四個會議用循環圖（第 1、11、16 步，CycleScene）；回顧會議的三格（第 10 步）用斜角方塊
 const meet = (id: string, x: number, y: number, label: string, name: string, tone: Block['tone'] = 'plain') => blk(id, x, y, { label, name, tone });
 
 // 看板：一張單固定一欄（x），狀態換一列（y），換狀態就是往下一列走
@@ -743,16 +743,21 @@ const TEAMS: Zone[] = [
   { id: 'team-ops', x: -0.6, y: -0.6, w: 4.2, d: 1.2, label: '維運團隊' },
   { id: 'team-ai', x: -0.6, y: 1.8, w: 4.2, d: 1.2, label: 'AI 團隊' },
 ];
-const teamTickets = (more: Block[] = []) => [
-  meet('sprint', -2.2, 1.2, '兩週', '同一個 Sprint', 'accent'),
-  blk('o1', 0, 0, { small: true, label: '3', name: 'IINI-31', tone: 'accent' }),
-  blk('o2', 1, 0, { small: true, label: '5', name: 'IINI-32', tone: 'accent' }),
-  blk('a1', 0, 2.4, { small: true, label: '5', name: 'IINI-41', tone: 'accent' }),
-  blk('a2', 1, 2.4, { small: true, label: '8', name: 'IINI-42', tone: 'accent' }),
-  blk('a3', 2, 2.4, { small: true, label: '3', name: 'IINI-43', tone: 'accent' }),
-  ...more,
-];
-const TEAM_LINKS = [lnk('sprint', 'o1', { dashed: true }), lnk('sprint', 'a1', { dashed: true })];
+/** 兩隊共用的場景；more 是額外加上的單（例如插單）。 */
+const teamScene = (tags: Tag[], more: Block[] = []) => ({
+  zones: TEAMS,
+  blocks: [
+    meet('sprint', -2.2, 1.2, '兩週', '同一個 Sprint', 'accent'),
+    blk('o1', 0, 0, { small: true, label: '3', name: 'IINI-31', tone: 'accent' }),
+    blk('o2', 1, 0, { small: true, label: '5', name: 'IINI-32', tone: 'accent' }),
+    blk('a1', 0, 2.4, { small: true, label: '5', name: 'IINI-41', tone: 'accent' }),
+    blk('a2', 1, 2.4, { small: true, label: '8', name: 'IINI-42', tone: 'accent' }),
+    blk('a3', 2, 2.4, { small: true, label: '3', name: 'IINI-43', tone: 'accent' }),
+    ...more,
+  ],
+  links: [lnk('sprint', 'o1', { dashed: true }), lnk('sprint', 'a1', { dashed: true })],
+  tags,
+});
 
 const scrum: Lesson = {
   id: 'scrum',
@@ -771,6 +776,7 @@ const scrum: Lesson = {
     '# 多個團隊',
     '同一個 Sprint  一起開始、一起結束',
     '各隊自己開    站會、Review、Retro',
+    '維運          少排一點，留給插單',
     '聯合回顧      偶爾開，只談跨隊的事',
   ],
   statsTitle: '這個 Sprint',
@@ -870,7 +876,7 @@ const scrum: Lesson = {
       title: '多個團隊：共用同一個 Sprint',
       kind: 'concept',
       text: ['團隊變多（例如**維運**一隊、**AI** 一隊）時，不用各開一個 Sprint：大家放在**同一個 Sprint**，同一天開始、同一天結束。', '節奏一樣，跨隊要對時間、要一起回顧都好排；各隊的單在看板上還是分得開。'],
-      scene: { zones: TEAMS, blocks: teamTickets(), links: TEAM_LINKS, tags: [tag('sprint', '同一天開始、結束')] },
+      scene: teamScene([tag('sprint', '同一天開始、結束')]),
       hl: [7, 8],
       stats: [['Sprint', '1 個'], ['團隊', '2 隊']],
     },
@@ -878,7 +884,7 @@ const scrum: Lesson = {
       title: '站會、Review、回顧：各隊自己開',
       kind: 'step',
       text: ['Sprint 共用，**會議各隊自己開**：站會、Review、Retro 只講自己隊的單，人少、10 分鐘守得住。', '看板用「**負責人**」篩選勾自己隊的人，就只看到自家的單；Backlog 還能用**標籤**（例如 `維運`、`AI`）篩。'],
-      scene: { zones: TEAMS, blocks: teamTickets(), links: TEAM_LINKS, tags: [tag('o2', '維運自己的站會'), tag('a3', 'AI 自己的站會')] },
+      scene: teamScene([tag('o2', '維運自己的站會'), tag('a3', 'AI 自己的站會')]),
       hl: [9],
       stats: [['站會', '各隊各一場'], ['看板篩選', '負責人']],
     },
@@ -886,8 +892,8 @@ const scrum: Lesson = {
       title: '維運：留一點空間給插單',
       kind: 'tip',
       text: ['維運常有**臨時事件**（主機掛了、緊急上線），開案時先**少排一些**（例如只排八成），留空間給插單。', '插單一樣**開單、排進這個 Sprint**，Retro 時才看得出插單吃掉多少時間。'],
-      scene: { zones: TEAMS, blocks: teamTickets([blk('o3', 2, 0, { small: true, label: '2', name: 'IINI-33', tone: 'dark' })]), links: TEAM_LINKS, tags: [tag('o3', '臨時插單')] },
-      hl: [9],
+      scene: teamScene([tag('o3', '臨時插單')], [blk('o3', 2, 0, { small: true, label: '2', name: 'IINI-33', tone: 'dark' })]),
+      hl: [10],
       stats: [['維運開案只排', '約 80%'], ['插單', '1 張']],
     },
     {
@@ -904,7 +910,7 @@ const scrum: Lesson = {
         links: [lnk('retro-ops', 'joint', { flow: true }), lnk('retro-ai', 'joint', { flow: true }), lnk('joint', 'act')],
         tags: [tag('joint', '只談跨隊的事'), tag('act', '下次開案照排', { tone: 'plain' })],
       },
-      hl: [10],
+      hl: [11],
       stats: [['聯合回顧', '每 2–3 個 Sprint'], ['談什麼', '跨隊的事']],
     },
     {
