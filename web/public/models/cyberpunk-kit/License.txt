@@ -6,3 +6,11 @@ cyberpunk-kit.glb 由下面這些 glTF 合成一個檔（S225，共用一張招�
 Sign_1、Sign_2、Sign_3、Sign_4、Sign_Small_1、Sign_Small_2、Sign_Small_3、
 Sign_Corner_1、Sign_Corner_2、Sign_Corner_3、AC、AC_Side、AC_Stacked、
 Antenna_1、Antenna_2、TV_1、TV_2、Light_Street_1（路燈）
+
+賽博龐克城市的車款與飛行車（Poly Pizza，2026-12-02 下載；用 gltf-transform 轉成車頭朝 +z，飛行車另外縮放置中、懸浮車拿掉砲塔）：
+- cyber-wedge.glb：「80s Car」by Nick Ladd，CC-BY 3.0（https://poly.pizza/m/7tPSW5UYD20）
+- cyber-armored.glb：「Sports Car Armored」by Quaternius，CC0（https://poly.pizza/m/bG0hEKshdv）
+- cyber-truck.glb：「Cybertruck」by Mobolaji，CC-BY 3.0（https://poly.pizza/m/Jpar3f32mt）
+- cyber-racer.glb：「Dominus Body v2」by Max M83，CC-BY 3.0（https://poly.pizza/m/1Gvsbc72Alm）
+- flyer-car.glb：「Hover Tank 2049」by Aaron Clifford，CC-BY 3.0（https://poly.pizza/m/aU53_s3KlI9）
+- flyer-truck.glb：「Flying Truck」by Ray Fields，CC-BY 3.0（https://poly.pizza/m/fen74B0RcSH）
