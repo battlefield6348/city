@@ -891,7 +891,7 @@ const scrumTeams: Lesson = {
     '各隊自己開    站會、Review、Retro',
     '維運          少排一點，留給插單',
     '聯合回顧      偶爾開，只談跨隊的事',
-    '對照 LeSS     簡化版，見第 14 課',
+    '對照 LeSS     不是 LeSS，見第 14 課',
   ],
   statsTitle: '這個 Sprint',
   steps: [
@@ -939,10 +939,10 @@ const scrumTeams: Lesson = {
     {
       title: '跟 LeSS 差在哪',
       kind: 'tip',
-      text: ['下一課的 **LeSS**（大規模 Scrum）也是多隊**共用一個 Sprint**、站會各隊自己開；但它的前提是**一個產品、一位 PO、一份 Backlog**，每隊都能把功能從頭做到尾。', '所以 LeSS 的 **Review 全產品只開一場**，各隊回顧完還有一場**整體回顧**。我們兩隊做的是不同的事，先用這個簡化版；哪天變成一起做同一個產品，再往 LeSS 靠。'],
-      scene: teamScene([tag('sprint', '這點跟 LeSS 一樣'), tag('a3', 'LeSS：同一個產品', { tone: 'plain' })]),
+      text: ['下一課的 **LeSS**（大規模 Scrum）也是多隊**共用一個 Sprint**、站會各隊自己開；但它的前提是**一個產品、一位 PO、一份 Backlog**，每隊都能把功能從頭做到尾。', '所以 LeSS 的 **Review 全產品只開一場**，各隊回顧完還有一場**整體回顧**。我們兩隊做的是不同的事，嚴格說**不算 LeSS**；哪天變成一起做同一個產品，再往 LeSS 靠。'],
+      scene: teamScene([tag('sprint', '這點跟 LeSS 一樣')]),
       hl: [5],
-      stats: [['一樣', '共用 Sprint、站會'], ['不一樣', 'Review、整體回顧']],
+      stats: [['一樣', '共用 Sprint、站會'], ['不一樣', 'PO、Backlog、Review、回顧']],
     },
   ],
 };
@@ -974,13 +974,14 @@ const largeScale: Lesson = {
     'Refinement  最好多隊一起',
     'Review      全產品一場',
     'Retro       各隊 ＋ 整體回顧',
+    '團隊        功能團隊；SM 1 位帶 1–3 隊',
   ],
   statsTitle: '這個產品',
   steps: [
     {
       title: 'LeSS：多隊做同一個產品',
       kind: 'concept',
-      text: ['**LeSS**（Large-Scale Scrum，大規模 Scrum）是讓 **2–8 隊**一起做**同一個產品**的 Scrum；超過 8 隊另有 LeSS Huge。', '它不是在 Scrum 上多加一層管理，而是盡量維持 Scrum 原本的樣子，只把多隊必須對齊的地方講清楚。'],
+      text: ['**LeSS**（Large-Scale Scrum，大規模 Scrum）是讓 **2–8 隊**一起做**同一個產品**的 Scrum；超過 8 隊另有 LeSS Huge。', '它是把**一隊的 Scrum 放大到多隊**，大部分做法照舊，多隊要對齊的地方另外講清楚。'],
       scene: { blocks: [...lessTeams(), LESS_PROD], links: intoProduct(), tags: [tag('prod', '同一個產品')] },
       hl: [1],
       stats: [['LeSS', '2–8 隊'], ['8 隊以上', 'LeSS Huge']],
@@ -1056,9 +1057,9 @@ const largeScale: Lesson = {
     {
       title: '團隊與角色',
       kind: 'tip',
-      text: ['LeSS 的每一隊都是**面向客戶的功能團隊**：自己管理、跨職能、坐在一起、長期不拆，**不設只有單一專長的團隊**（例如只做 DB 的隊）。', '**Scrum Master 是全職角色**，一位帶 1–3 隊，關注的是整個組織怎麼運作；主管不是必要的，有的話重心會改成改善團隊的開發方式。'],
+      text: ['LeSS 的每一隊都是**面向客戶的功能團隊**：自己管理、跨職能、坐在一起、長期不拆，**不設只有單一專長的團隊**（例如只做 DB 的隊）。', '**Scrum Master 是全職角色**，一位帶 1–3 隊，關注的是整個組織怎麼運作；主管不是必要的，有的話重心會改成改善**整個產品開發系統**。'],
       scene: { blocks: [...lessTeams(), LESS_PROD], links: intoProduct(), tags: [tag('ta', '功能團隊：從頭做到尾')] },
-      hl: [1],
+      hl: [10],
       stats: [['Scrum Master', '1 位帶 1–3 隊'], ['團隊', '跨職能、長期']],
     },
   ],
