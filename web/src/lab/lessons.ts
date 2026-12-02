@@ -717,7 +717,7 @@ const sql: Lesson = {
 // 團隊實際流程（使用者提供）：一個 Sprint 兩週，開案 → 每天早上站會 5–10 分鐘 → Review 會議 → 回顧會議（Retro）→ 再開案。
 // 點數規則「1 點約 1 小時、1 天約 6 點」照團隊開單 skill（iini-story）；IINI City 上的對應畫面照 sprints/、views/ 現有功能（開始／結束 Sprint 限管理員，結束時沒做完的移回 Backlog 或下一個 Sprint）。
 
-// 一圈四個會議用循環圖（第 1、11、16 步，CycleScene）；回顧會議的三格（第 10 步）用斜角方塊
+// 一圈四個會議用循環圖（第 1、11、12 步，CycleScene）；回顧會議的三格（第 10 步）用斜角方塊
 const meet = (id: string, x: number, y: number, label: string, name: string, tone: Block['tone'] = 'plain') => blk(id, x, y, { label, name, tone });
 
 // 看板：一張單固定一欄（x），狀態換一列（y），換狀態就是往下一列走
@@ -764,7 +764,7 @@ const scrum: Lesson = {
   no: 12,
   side: '全員',
   title: 'Scrum：兩週一個 Sprint，開案、站會、Review 與回顧',
-  summary: '團隊現在怎麼跑 Sprint：每個會議在做什麼、要準備什麼，多個團隊怎麼一起跑',
+  summary: '團隊現在怎麼跑 Sprint：每個會議在做什麼、要準備什麼',
   codeTitle: '一個 Sprint（兩週）',
   code: [
     '# 一個 Sprint = 兩週',
@@ -773,11 +773,6 @@ const scrum: Lesson = {
     'Review  展示做完的成果',
     'Retro   檢討做法、訂改進',
     '→ 下一個 Sprint 再開案',
-    '# 多個團隊',
-    '同一個 Sprint  一起開始、一起結束',
-    '各隊自己開    站會、Review、Retro',
-    '維運          少排一點，留給插單',
-    '聯合回顧      偶爾開，只談跨隊的事',
   ],
   statsTitle: '這個 Sprint',
   steps: [
@@ -873,11 +868,38 @@ const scrum: Lesson = {
       stats: [['下一個 Sprint', '再開案'], ['帶進來的改進', '1 件']],
     },
     {
+      title: '在 IINI City 上對應哪裡',
+      kind: 'tip',
+      text: ['開案在 **Backlog** 頁把單拖進 Sprint、估點，管理員按「開始 Sprint」選兩週期間；站會看 **看板**拖卡片。', 'Sprint 結束時管理員按「結束 Sprint」，沒做完的選擇移回 Backlog 或下一個 Sprint；導覽列的 **Sprint 紀錄**可以回頭查每個月做了哪些單。'],
+      scene: { kind: 'cycle', tags: { plan: 'Backlog 頁', daily: '看板', review: 'Sprint 紀錄' } },
+      hl: [2, 3, 4],
+      stats: [['開始／結束 Sprint', '管理員'], ['拖卡片、估點', '成員（檢視者唯讀）']],
+    },
+  ],
+};
+
+// 分享 13 多團隊 Scrum（使用者 2026-12-02：從 12 拆出來，怕一課太多團隊吸收不了）
+const scrumTeams: Lesson = {
+  id: 'scrum-teams',
+  no: 13,
+  side: '全員',
+  title: '多團隊 Scrum：共用 Sprint、會議各自開、偶爾聯合回顧',
+  summary: '團隊不只一個時怎麼一起跑 Sprint（先看完 12 Scrum）',
+  codeTitle: '多個團隊（例如維運、AI）',
+  code: [
+    '同一個 Sprint  一起開始、一起結束',
+    '各隊自己開    站會、Review、Retro',
+    '維運          少排一點，留給插單',
+    '聯合回顧      偶爾開，只談跨隊的事',
+  ],
+  statsTitle: '這個 Sprint',
+  steps: [
+    {
       title: '多個團隊：共用同一個 Sprint',
       kind: 'concept',
       text: ['團隊變多（例如**維運**一隊、**AI** 一隊）時，不用各開一個 Sprint：大家放在**同一個 Sprint**，同一天開始、同一天結束。', '節奏一樣，跨隊要對時間、要一起回顧都好排；各隊的單在看板上還是分得開。'],
       scene: teamScene([tag('sprint', '同一天開始、結束')]),
-      hl: [7, 8],
+      hl: [1],
       stats: [['Sprint', '1 個'], ['團隊', '2 隊']],
     },
     {
@@ -885,7 +907,7 @@ const scrum: Lesson = {
       kind: 'step',
       text: ['Sprint 共用，**會議各隊自己開**：站會、Review、Retro 只講自己隊的單，人少、10 分鐘守得住。', '看板用「**負責人**」篩選勾自己隊的人，就只看到自家的單；Backlog 還能用**標籤**（例如 `維運`、`AI`）篩。'],
       scene: teamScene([tag('o2', '維運自己的站會'), tag('a3', 'AI 自己的站會')]),
-      hl: [9],
+      hl: [2],
       stats: [['站會', '各隊各一場'], ['看板篩選', '負責人']],
     },
     {
@@ -893,7 +915,7 @@ const scrum: Lesson = {
       kind: 'tip',
       text: ['維運常有**臨時事件**（主機掛了、緊急上線），開案時先**少排一些**（例如只排八成），留空間給插單。', '插單一樣**開單、排進這個 Sprint**，Retro 時才看得出插單吃掉多少時間。'],
       scene: teamScene([tag('o3', '臨時插單')], [blk('o3', 2, 0, { small: true, label: '2', name: 'IINI-33', tone: 'dark' })]),
-      hl: [10],
+      hl: [3],
       stats: [['維運開案只排', '約 80%'], ['插單', '1 張']],
     },
     {
@@ -910,16 +932,8 @@ const scrum: Lesson = {
         links: [lnk('retro-ops', 'joint', { flow: true }), lnk('retro-ai', 'joint', { flow: true }), lnk('joint', 'act')],
         tags: [tag('joint', '只談跨隊的事'), tag('act', '下次開案照排', { tone: 'plain' })],
       },
-      hl: [11],
+      hl: [4],
       stats: [['聯合回顧', '每 2–3 個 Sprint'], ['談什麼', '跨隊的事']],
-    },
-    {
-      title: '在 IINI City 上對應哪裡',
-      kind: 'tip',
-      text: ['開案在 **Backlog** 頁把單拖進 Sprint、估點，管理員按「開始 Sprint」選兩週期間；站會看 **看板**拖卡片。', 'Sprint 結束時管理員按「結束 Sprint」，沒做完的選擇移回 Backlog 或下一個 Sprint；導覽列的 **Sprint 紀錄**可以回頭查每個月做了哪些單。'],
-      scene: { kind: 'cycle', tags: { plan: 'Backlog 頁', daily: '看板', review: 'Sprint 紀錄' } },
-      hl: [2, 3, 4],
-      stats: [['開始／結束 Sprint', '管理員'], ['拖卡片、估點', '成員（檢視者唯讀）']],
     },
   ],
 };
@@ -948,7 +962,7 @@ export const COURSE: Chapter[] = [
     soon('registry', 10, '後端+前端', '映像檔倉庫與部署流程：image 版本、ECR 與退版'),
     soon('auth', 11, '後端+前端', '認證與 API 安全：JWT 登入、API key 與常見坑'),
   ] },
-  { id: 'team', title: '團隊協作', lessons: [scrum] },
+  { id: 'team', title: '團隊協作', lessons: [scrum, scrumTeams] },
 ];
 
 export const LESSONS: Lesson[] = COURSE.flatMap((c) => c.lessons);

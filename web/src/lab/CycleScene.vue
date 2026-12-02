@@ -35,7 +35,7 @@ const CARRY_END = at(DEG.plan); // 不放動畫時小方塊直接停在開案上
 const reduce = typeof matchMedia === 'function' && matchMedia('(prefers-reduced-motion: reduce)').matches;
 const tags = computed(() => STOPS.flatMap((s) => { const text = props.scene.tags?.[s.id]; return text ? [{ ...s, text }] : []; }));
 const TAG_DX: Partial<Record<CycleStop, number>> = { retro: -40 }; // 回顧的標籤往左挪，不蓋住回顧→開案那段箭頭
-// 換步驟時元件會沿用（同一種場景），SVG 的動畫時間軸不會重來；carry 出現時歸零，從第 16 步跳回第 11 步才會再飛一次
+// 換步驟時元件會沿用（同一種場景），SVG 的動畫時間軸不會重來；carry 出現時歸零，從第 12 步按回第 11 步才會再飛一次
 const svg = ref<SVGSVGElement | null>(null);
 const restart = () => nextTick(() => { if (props.scene.carry) svg.value?.setCurrentTime?.(0); });
 onMounted(restart);
