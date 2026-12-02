@@ -39,7 +39,7 @@ export function cyberKit(meshes: KitPart[]): CyberKit {
 
 export function disposeCyberKit(kit: CyberKit) {
   for (const parts of kit.values()) for (const p of parts) p.geo.dispose();
-  kit.values().next().value?.find((p) => p.map)?.map?.dispose(); // 全部共用一張 Texture_Signs
+  for (const t of new Set([...kit.values()].flat().map((p) => p.map))) t?.dispose();
 }
 
 export interface CyberCity {
@@ -125,6 +125,18 @@ export function makeCyberCity(layout: CityLayout, kit: CyberKit | null, plate: n
   const pos = new THREE.Vector3();
   const scl = new THREE.Vector3();
   const add = <T extends THREE.Object3D>(o: T) => (root.add(o), o);
+  // 貼牆的平面（招牌、看板）各自擺好位置後合併成一塊
+  const planes = <T extends { x: number; y: number; z: number; ry: number; w: number; h: number }>(list: T[], each: (g: THREE.PlaneGeometry, it: T) => void) => {
+    const geos = list.map((it) => {
+      const g = new THREE.PlaneGeometry(it.w, it.h);
+      each(g, it);
+      return g.applyMatrix4(m4.compose(pos.set(it.x, it.y + plate, it.z), q.setFromAxisAngle(up, it.ry), scl.set(1, 1, 1)));
+    });
+    const geo = mergeGeometries(geos)!;
+    geos.forEach((g) => g.dispose());
+    owned.push(geo);
+    return geo;
+  };
 
   // 霓虹燈條：每種顏色一組
   const unit = new THREE.BoxGeometry(1, 1, 1);
@@ -143,15 +155,10 @@ export function makeCyberCity(layout: CityLayout, kit: CyberKit | null, plate: n
     const atlas = bladeAtlas();
     const mat = new THREE.MeshBasicMaterial({ map: atlas, side: THREE.DoubleSide, toneMapped: false });
     owned.push(atlas, mat);
-    const geos = decor.blades.map((b) => {
-      const g = new THREE.PlaneGeometry(b.w, b.h);
+    const geo = planes(decor.blades, (g, b) => {
       const uv = g.getAttribute('uv') as THREE.BufferAttribute;
       for (let i = 0; i < uv.count; i++) uv.setXY(i, (b.text + uv.getX(i)) / BLADE_TEXTS.length, (NEON.length - 1 - b.color + uv.getY(i)) / NEON.length);
-      return g.applyMatrix4(m4.compose(pos.set(b.x, b.y + plate, b.z), q.setFromAxisAngle(up, b.ry), scl.set(1, 1, 1)));
     });
-    const geo = mergeGeometries(geos)!;
-    geos.forEach((g) => g.dispose());
-    owned.push(geo);
     add(new THREE.Mesh(geo, mat));
   }
 
@@ -167,14 +174,7 @@ export function makeCyberCity(layout: CityLayout, kit: CyberKit | null, plate: n
   });
   owned.push(holoMat);
   if (decor.holos.length) {
-    const geos = decor.holos.map((h) => {
-      const g = new THREE.PlaneGeometry(h.w, h.h);
-      g.setAttribute('seed', new THREE.Float32BufferAttribute(new Array(g.getAttribute('position').count).fill(h.seed), 1));
-      return g.applyMatrix4(m4.compose(pos.set(h.x, h.y + plate, h.z), q.setFromAxisAngle(up, h.ry), scl.set(1, 1, 1)));
-    });
-    const geo = mergeGeometries(geos)!;
-    geos.forEach((g) => g.dispose());
-    owned.push(geo);
+    const geo = planes(decor.holos, (g, h) => g.setAttribute('seed', new THREE.Float32BufferAttribute(new Array(g.getAttribute('position').count).fill(h.seed), 1)));
     add(new THREE.Mesh(geo, holoMat)).renderOrder = 2;
   }
 
@@ -211,7 +211,7 @@ export function makeCyberCity(layout: CityLayout, kit: CyberKit | null, plate: n
 
   const tmp = new THREE.Matrix4();
   const update = (t: number) => {
-    holoMat.uniforms.time!.value = t;
+    holoMat.uniforms.time!.value = t % 1000; // 著色器裡乘 160 倍，時間太大 float 精度不夠、掃描線會跳
     flyers.forEach((f, i) => {
       const p = flyerPose(f.lane, f.dir, f.phase, t);
       m4.compose(pos.set(p.x, p.y, p.z), q.setFromAxisAngle(up, p.heading), scl.set(1, 1, 1));

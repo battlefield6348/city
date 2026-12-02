@@ -5,15 +5,15 @@ import type { Building, CityLayout, RoadSegment } from './layout';
 import { DOOR_DIR, FLOOR_HEIGHT, MODELS, doorSide, pickModel, stackedSize, type Side } from './model';
 
 /** cyberpunk-kit.glb 裡的節點名稱（License.txt 有清單） */
-export const KIT_SIGNS = ['Sign_1', 'Sign_2', 'Sign_3', 'Sign_4', 'Sign_Small_1', 'Sign_Small_2', 'Sign_Small_3'] as const;
-export const KIT_CORNERS = ['Sign_Corner_1', 'Sign_Corner_2', 'Sign_Corner_3'] as const;
-export const KIT_ACS = ['AC', 'AC_Side', 'AC_Stacked'] as const;
+const KIT_SIGNS = ['Sign_1', 'Sign_2', 'Sign_3', 'Sign_4', 'Sign_Small_1', 'Sign_Small_2', 'Sign_Small_3'] as const;
+const KIT_CORNERS = ['Sign_Corner_1', 'Sign_Corner_2', 'Sign_Corner_3'] as const;
+const KIT_ACS = ['AC', 'AC_Side', 'AC_Stacked'] as const;
 export const KIT_ROOF = ['Antenna_1', 'Antenna_2', 'TV_1', 'TV_2'] as const;
 export type KitName = (typeof KIT_SIGNS)[number] | (typeof KIT_CORNERS)[number] | (typeof KIT_ACS)[number] | (typeof KIT_ROOF)[number];
 
 /** 直立招牌上的字（cyberpunkModel.ts 照索引畫） */
 export const BLADE_TEXTS = ['拉麵', '網咖', '夜市', '義體', '電腦', '當舖', '旅館', '卡拉OK', '藥局', '電子', '修理', '酒吧', '24H', 'AI'] as const;
-export const NEON_COLORS = 3; // 洋紅、青、紫（cyberpunkModel.ts 的 NEON）
+const NEON_COLORS = 3; // 洋紅、青、紫（cyberpunkModel.ts 的 NEON）
 
 /** 霓虹燈條：方塊中心與尺寸（y 從街區面算） */
 export interface Neon { x: number; y: number; z: number; w: number; h: number; d: number; color: number }
@@ -67,10 +67,12 @@ export function cyberDecor(layout: CityLayout): CyberDecor {
     const face = (s: Side) => {
       const n = DOOR_DIR[s];
       const off = n.x ? f.hx : f.hz;
-      return { s, n, t: { x: -n.z, z: n.x }, off, half: n.x ? f.hz : f.hx };
+      return { n, t: { x: -n.z, z: n.x }, off, half: n.x ? f.hz : f.hx };
     };
     const at = (fc: ReturnType<typeof face>, u: number, gap: number) => ({ x: b.x + fc.n.x * (fc.off + gap) + fc.t.x * u, z: b.z + fc.n.z * (fc.off + gap) + fc.t.z * u });
     const faceRy = (fc: ReturnType<typeof face>) => Math.atan2(fc.n.x, fc.n.z);
+    const pick = <T>(list: readonly T[]) => list[Math.floor(r() * list.length)]!;
+    const others = SIDES.filter((s) => s !== door);
     const color = Math.floor(r() * NEON_COLORS);
 
     // 屋頂邊一圈燈條：在屋頂面（模型頂含屋頂上的機房，照它放會浮在半空）
@@ -94,7 +96,7 @@ export function cyberDecor(layout: CityLayout): CyberDecor {
     if (floors >= 2) {
       const n = Math.min(3, 1 + Math.floor(floors / 4));
       for (let i = 0; i < n; i++) {
-        const fc = face(i === 0 ? door : SIDES[Math.floor(r() * 4)]!);
+        const fc = face(i === 0 ? door : pick(SIDES));
         const h = Math.min(f.top - 0.5, 0.5 + r() * 0.5);
         if (h < 0.35) continue;
         const u = (r() < 0.5 ? -1 : 1) * Math.max(0, fc.half - 0.12);
@@ -104,7 +106,7 @@ export function cyberDecor(layout: CityLayout): CyberDecor {
     }
     // 全息看板：高樓的一面（不在門那面）
     if (floors >= 7 && r() < 0.75) {
-      const fc = face(SIDES.filter((s) => s !== door)[Math.floor(r() * 3)]!);
+      const fc = face(pick(others));
       const w = 2 * fc.half * 0.8;
       const h = Math.min(w * 0.75, f.top * 0.3);
       const c = at(fc, 0, 0.04);
@@ -114,27 +116,27 @@ export function cyberDecor(layout: CityLayout): CyberDecor {
     {
       const fc = face(door);
       const c = at(fc, (r() < 0.5 ? -1 : 1) * fc.half * (0.6 + r() * 0.2), 0.02);
-      out.props.push({ kind: KIT_SIGNS[Math.floor(r() * KIT_SIGNS.length)]!, x: c.x, y: Math.min(0.62, f.top - 0.15), z: c.z, ry: faceRy(fc), s: KIT_SCALE.sign });
+      out.props.push({ kind: pick(KIT_SIGNS), x: c.x, y: Math.min(0.62, f.top - 0.15), z: c.z, ry: faceRy(fc), s: KIT_SCALE.sign });
     }
     // 側面、背面每幾層一台冷氣
     for (let fl = 1; fl < Math.min(floors, 16); fl++) {
       if (r() > 0.3) continue;
-      const fc = face(SIDES.filter((s) => s !== door)[Math.floor(r() * 3)]!);
+      const fc = face(pick(others));
       const c = at(fc, (r() - 0.5) * 1.4 * fc.half, 0.06);
-      out.props.push({ kind: KIT_ACS[Math.floor(r() * KIT_ACS.length)]!, x: c.x, y: fl * FLOOR_HEIGHT + 0.15, z: c.z, ry: faceRy(fc), s: KIT_SCALE.ac });
+      out.props.push({ kind: pick(KIT_ACS), x: c.x, y: fl * FLOOR_HEIGHT + 0.15, z: c.z, ry: faceRy(fc), s: KIT_SCALE.ac });
     }
     // 轉角招牌
     if (floors >= 3 && r() < 0.5) {
       const fc = face(door);
       const sgn = r() < 0.5 ? -1 : 1;
       const c = at(fc, sgn * fc.half, 0);
-      out.props.push({ kind: KIT_CORNERS[Math.floor(r() * KIT_CORNERS.length)]!, x: c.x, y: f.top * (0.4 + r() * 0.3), z: c.z, ry: faceRy(fc) + (sgn > 0 ? 0 : Math.PI / 2), s: KIT_SCALE.corner });
+      out.props.push({ kind: pick(KIT_CORNERS), x: c.x, y: f.top * (0.4 + r() * 0.3), z: c.z, ry: faceRy(fc) + (sgn > 0 ? 0 : Math.PI / 2), s: KIT_SCALE.corner });
     }
     // 屋頂：天線、電視
     if (floors >= 2 && r() < 0.7) {
       const fc = face(door);
       const c = at(fc, (r() - 0.5) * fc.half, -fc.off * 0.5);
-      out.props.push({ kind: KIT_ROOF[Math.floor(r() * KIT_ROOF.length)]!, x: c.x, y: f.roof, z: c.z, ry: faceRy(fc), s: KIT_SCALE.roof });
+      out.props.push({ kind: pick(KIT_ROOF), x: c.x, y: f.roof, z: c.z, ry: faceRy(fc), s: KIT_SCALE.roof });
     }
   }
   return out;
@@ -143,10 +145,11 @@ export function cyberDecor(layout: CityLayout): CyberDecor {
 /** 飛行車的航道：沿一整條街（同一直線的路段併起來）的正上方，兩端伸出城外 */
 export interface SkyLane { x1: number; z1: number; x2: number; z2: number; y: number }
 export const SKY_MARGIN = 12; // 兩端伸出去多遠（車從城外飛進來）
-export const FLYER_SPEED = 5;
+const FLYER_SPEED = 5;
 const MIN_LANE = 12;
+const MAX_LANES = 12;
 
-export function skyLanes(roads: RoadSegment[], max = 12): SkyLane[] {
+export function skyLanes(roads: RoadSegment[]): SkyLane[] {
   const lines = new Map<string, { h: boolean; c: number; lo: number; hi: number }>();
   for (const r of roads) {
     const h = Math.abs(r.z1 - r.z2) < 1e-6;
@@ -159,7 +162,7 @@ export function skyLanes(roads: RoadSegment[], max = 12): SkyLane[] {
     lines.set(k, l);
   }
   const long = [...lines.values()].filter((l) => l.hi - l.lo >= MIN_LANE).sort((a, b) => b.hi - b.lo - (a.hi - a.lo) || a.c - b.c);
-  return long.slice(0, max).map((l, i) => {
+  return long.slice(0, MAX_LANES).map((l, i) => {
     const y = 4.5 + (i % 4) * 1.1; // 交叉的航道錯開高度
     const lo = l.lo - SKY_MARGIN;
     const hi = l.hi + SKY_MARGIN;

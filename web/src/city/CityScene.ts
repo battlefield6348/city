@@ -23524,7 +23524,7 @@ export class CityScene {
         }
         // 底層不畫：天上的（真實高度；AIR 層照壓縮後的高度另外畫，不然有兩架）、已經畫成像素的人車（城外會 2D、3D 疊在一起，使用者回報）、
         // 被像素城市整個蓋住的城裡建築街道、（有城外像素地面時）貼地的平面
-        const hide = [...aircraft, ...this.pixelDoubles(), ...(area ? this.coveredMeshes(area) : []), ...(world ? [...this.flatGround(), ...pixelGroundMeshes(this.suburbGroup, hill !== null), ...(mountain ? mountainMeshes(this.suburbGroup) : [])] : [])].filter((o) => o.visible);
+        const hide = [...aircraft, ...(this.cyber ? [this.cyber.root] : []), ...this.pixelDoubles(), ...(area ? this.coveredMeshes(area) : []), ...(world ? [...this.flatGround(), ...pixelGroundMeshes(this.suburbGroup, hill !== null), ...(mountain ? mountainMeshes(this.suburbGroup) : [])] : [])].filter((o) => o.visible);
         for (const o of hide) o.visible = false;
         hidden.push(...hide);
         this.renderer.render(this.scene, cam);

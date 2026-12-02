@@ -3,7 +3,10 @@ import { describe, expect, it } from 'vitest';
 import type { IssueSummary } from '@/api/issues';
 import { cyberDecor, flyerPose, footprint, skyLanes, SKY_MARGIN } from './cyberpunk';
 import { layoutCity } from './layout';
-import { doorSide } from './model';
+import { doorSide, setUrbanOnly } from './model';
+
+// 賽博龐克城市只蓋大樓（主題 neon），照實際跑的選模型方式測；describe 收集時就算佈局，所以在最外層設（vitest 每個檔各自隔離）
+setUrbanOnly(true);
 
 let n = 0;
 const issue = (type: IssueSummary['type'], status: IssueSummary['status'], parent: string | null, points: number | null = null): IssueSummary => ({
