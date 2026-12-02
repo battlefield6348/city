@@ -1474,7 +1474,7 @@ const SCREEN_CENTER = new THREE.Vector2(0, 0);
 const HOMING_ANGLE = 0.12; // 開火時準心離警用直升機多少弧度內（約 7°）火箭會追著它飛
 type CopClip = 'run' | 'aim' | 'idle' | 'down';
 const COP_CLIPS: Record<CopClip, string> = { run: 'sprint', aim: 'holding-right-shoot', idle: 'idle', down: 'die' };
-type CopKit = { scene: THREE.Object3D; clips: THREE.AnimationClip[]; scale: number }[];
+type CopKit = { scene: THREE.Object3D; clips: THREE.AnimationClip[]; scale: number; names?: Record<CopClip, string> }[]; // names：動作名稱（特警模型跟 Kenney 角色不一樣）
 interface CopRig {
   root: THREE.Object3D;
   mixer: THREE.AnimationMixer;
@@ -1567,13 +1567,36 @@ function makeCopTemplate(scene: THREE.Object3D, soldier = false) {
   }
 }
 
+// 賽博龐克城市的警察換成武裝特警（2026-12-02 使用者：要找像一點的模型）：Quaternius「SWAT」（CC0，有跑、持槍、開槍、倒地動作），
+// 模型沒有槍：右手腕（WristR）掛一把步槍，槍管原本朝 +x、轉到跟手腕骨頭一起朝前
+const SWAT_CLIPS: Record<CopClip, string> = { run: 'Run', aim: 'Idle_Gun_Shoot', idle: 'Idle_Gun', down: 'Death' };
+const SWAT_GUN_LEN = 0.75; // 槍長，模型座標（全身高約 2.6，截圖調的）
+function armSwat(scene: THREE.Object3D, clips: THREE.AnimationClip[]) {
+  const wrist = scene.getObjectByName('WristR'); // GLTFLoader 會拿掉節點名稱裡的「.」（Wrist.R → WristR）
+  if (!wrist) return;
+  // 先擺成瞄準的動作再算方向（綁定姿勢的手是垂下的，照它算的話瞄準時槍口朝天）
+  const aim = THREE.AnimationClip.findByName(clips, SWAT_CLIPS.aim);
+  const mixer = new THREE.AnimationMixer(scene);
+  if (aim) mixer.clipAction(aim).play();
+  mixer.update(0.3);
+  scene.updateMatrixWorld(true);
+  const gun = gunModel('rifle', 1);
+  const size = new THREE.Box3().setFromObject(gun).getSize(new THREE.Vector3());
+  gun.scale.setScalar(SWAT_GUN_LEN / Math.max(size.x, 1e-6) / wrist.getWorldScale(new THREE.Vector3()).x);
+  // 瞄準時槍管朝角色正面（+z），換到手腕的座標；跑步時跟著手擺
+  gun.quaternion.copy(wrist.getWorldQuaternion(new THREE.Quaternion()).invert()).multiply(new THREE.Quaternion().setFromAxisAngle(THREE.Object3D.DEFAULT_UP, -Math.PI / 2));
+  wrist.add(gun);
+  mixer.stopAllAction();
+  mixer.uncacheRoot(scene);
+}
+
 function makeCopRig(kit: CopKit[number]): CopRig {
   const root = cloneSkinned(kit.scene);
   root.scale.setScalar(kit.scale);
   root.traverse((o) => (o.castShadow = o instanceof THREE.Mesh));
   const mixer = new THREE.AnimationMixer(root);
   const actions = Object.fromEntries(
-    (Object.keys(COP_CLIPS) as CopClip[]).map((k) => [k, mixer.clipAction(THREE.AnimationClip.findByName(kit.clips, COP_CLIPS[k])!)])
+    (Object.keys(COP_CLIPS) as CopClip[]).map((k) => [k, mixer.clipAction(THREE.AnimationClip.findByName(kit.clips, (kit.names ?? COP_CLIPS)[k])!)])
   ) as Record<CopClip, THREE.AnimationAction>;
   actions.down.setLoop(THREE.LoopOnce, 1);
   actions.down.clampWhenFinished = true;
@@ -3787,13 +3810,14 @@ export class CityScene {
       })
       .catch((err) => console.error('零食模型載入失敗，改用基本幾何', err)));
     // 警察（S56-2）：模板載好就好（換制服色票、戴帽子），出動時才複製
-    this.track(Promise.all(COP_AVATARS.map((a) => loader.loadAsync(avatarModelUrl(a))))
+    this.track(Promise.all((THEME.neon ? [`${POLY_URL}swat.glb`] : COP_AVATARS.map(avatarModelUrl)).map((u) => loader.loadAsync(u)))
       .then((all) => {
         if (this.disposed) return all.forEach((g) => disposeObject(g.scene));
         this.copKit = all.map((g) => {
           const scale = AVATAR_HEIGHT / new THREE.Box3().setFromObject(g.scene).getSize(new THREE.Vector3()).y;
-          makeCopTemplate(g.scene);
-          return { scene: g.scene, clips: g.animations, scale };
+          if (THEME.neon) armSwat(g.scene, g.animations);
+          else makeCopTemplate(g.scene);
+          return { scene: g.scene, clips: g.animations, scale, ...(THEME.neon ? { names: SWAT_CLIPS } : {}) };
         });
       })
       .catch((err) => console.error('警察模型載入失敗', err)));
