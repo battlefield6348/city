@@ -1,0 +1,24 @@
+// 團隊城市主題（S225）：一個主題一組參數，CityScene 只讀這張表、不寫 if (cyberpunk)。
+// 鍵要跟後端 api/internal/user/team.go 的 Themes 一致，改一邊要改另一邊。
+import type { TeamTheme } from '@/api/types';
+
+type Rgb = [number, number, number];
+
+export interface CityTheme {
+  wall: number; // 牆（不是點綴、不是玻璃的色格）亮度倍率；1 是原樣
+  windowHomes: number; // 夜間有人在家的棟比例（原本 0.75）
+  windowLit: number; // 有人在家時每扇窗亮的機率（原本 0.55）
+  windowGain: number; // 窗戶發光強度（原本 1.1）
+  lamps: [Rgb, Rgb]; // 窗燈兩種顏色（大部分、少數），直接進著色器的數值
+  night: boolean; // 永遠是夜晚：俯瞰當深色、遊玩模式固定 clock
+  clock: number | null; // 遊玩模式固定的遊戲分鐘（null 照真實時間）；避開 20:00～23:30 的海上煙火
+  rain: number; // 至少下多大的雨 0～1（不下雪）
+  sky: string | null; // 天空、霧往這個顏色混
+}
+
+export const CITY_THEMES: Record<TeamTheme, CityTheme> = {
+  default: { wall: 1, windowHomes: 0.75, windowLit: 0.55, windowGain: 1.1, lamps: [[1, 0.72, 0.38], [0.85, 0.9, 1]], night: false, clock: null, rain: 0, sky: null },
+  cyberpunk: { wall: 0.32, windowHomes: 1, windowLit: 0.85, windowGain: 2.2, lamps: [[1, 0.17, 0.84], [0.13, 0.9, 1]], night: true, clock: 90, rain: 0.45, sky: '#2a0f45' }
+};
+
+export const themeOf = (name: string | undefined): CityTheme => CITY_THEMES[name as TeamTheme] ?? CITY_THEMES.default;

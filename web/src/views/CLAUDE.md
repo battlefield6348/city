@@ -1,5 +1,7 @@
 # web/src/views/
 
+- S225 團隊城市：`CityView` 照網址 `?team=`（沒帶就自己的 `team_id`，`0`／空是預設城市）定 `cityTeam`，`setCityRoom` 讓城市即時訊息只轉同城的人；`load()` 用 `teamIssues` 只留這座城的單；`onMounted` 先抓 `/teams` 取主題、`setCityTheme` 後才建場景（主題是編譯期常數）；主題 `night` 時 `setTheme` 一律深色。`MembersView` 多團隊欄、編輯表單的團隊下拉（新增成員時先建帳號再 PATCH `team_id`），「團隊」按鈕開管理視窗（改名、主題、刪除、新增）。
+
 - S224：`CityView` 的 `carModOpen` 改成 `{ vehicle, mods }`（每款車一份），`CityCarMod` 的 `preview`／`save` 帶車款名稱；面板開著時藏準心
 
 - S223：`CityView` 接 `quitCalc` 事件開 `CityQuitCalc`（`quitCalcOpen`），納入城市暫停與 `closeOverlays`；`onPhoneKey` 的 Esc 關它（輸入框裡的 Esc 由面板自己收）；提示文字 `home-calc`。

@@ -21,3 +21,4 @@ pinia store（setup 寫法）。
 - `sprints.ts`：`useSprintsStore`（S77），`list`（`/api/sprints`，後端順序是進行中、未開始、已結束）、`loaded`（成功載入過才是 true）、`ensure()`、`refresh()`；給詳情的 Sprint 欄位與新增單的 Sprint 下拉用，同個頁面生命週期只載一次，用請求序號只採用最後一次的結果（重抓時舊的回應晚到不能蓋掉新的）；別人改了（realtime `sprints`）或自己建立、開始、結束、改名、改日期（`BacklogView`、`StartSprintModal`、`CompleteSprintModal` 成功後直接呼叫 `sprintStore.refresh()`，因為自己造成的通知會被 origin 擋掉；**不用 `notifyLocalChange`**，那會讓 Backlog、看板自己的 `onDataChange` 又重抓一次整頁）就重抓。Backlog、看板、城市頁各自跟著單一起載入 Sprint，沒有用這個 store
 
 - S195：`setAgeGate(adult | minor | null)` 打 `PUT /me/age-gate` 並更新 `user`。
+- S225：`Person.team_id`（所屬團隊，null＝沒有），城市照它分哪些單在哪座城。

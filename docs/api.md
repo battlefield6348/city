@@ -43,7 +43,8 @@ curl -s "$IINI_URL/api/issues?type=story&status=todo,in_progress" -H "Authorizat
 | `GET /api/issues/IINI-12/comments` | 留言 |
 | `GET /api/issues/IINI-12/attachments` | 附件清單；`GET /api/attachments/<id>` 下載 |
 | `GET /api/sprints` | Sprint 清單（`state`：`future` 未開始、`active` 進行中、`closed` 已結束） |
-| `GET /api/people` | 成員清單（`id`、顯示名稱）；`assignable: true` 的人才能當負責人；`removed: true` 是已移除的成員，只用來顯示舊單上的名字；每筆另帶 `avatar`（城市角色 `male-a`～`f`、`female-a`～`f`，`null`＝沒選過） |
+| `GET /api/people` | 成員清單（`id`、顯示名稱）；`assignable: true` 的人才能當負責人；`removed: true` 是已移除的成員，只用來顯示舊單上的名字；每筆另帶 `avatar`（城市角色 `male-a`～`f`、`female-a`～`f`，`null`＝沒選過）、`team_id`（所屬團隊，S225，`null`＝沒有團隊） |
+| `GET /api/teams` | 團隊清單（S225）：`id`、`name`、`theme`（城市主題 `default` 一般、`cyberpunk` 賽博龐克），照名稱排；新增、改名、刪除與指派成員只能管理員在網頁「成員管理」做，token 不能改 |
 | `GET /api/labels/colors` | 標籤顏色：`{"標籤名稱": "色票 id"}`，只列有人設過顏色的標籤（沒列的網站顯示預設灰色）；色票 id 是 `blue`、`sky`、`teal`、`green`、`lime`、`purple`、`indigo`、`pink`、`brown`、`gray` |
 | `GET /api/me` | token 的主人（管理員的 token 在這裡顯示成 `member`，因為 token 不能做管理動作）；`avatar` 是城市裡的角色（`male-a`～`f`、`female-a`～`f`，`null`＝沒選過），只能在網頁右上角選單「選擇角色」改，token 改不了；`color` 是自己的顏色（`#rrggbb`，城市裡指派給他的單屋頂用這個顏色，`null`＝沒選過、依帳號自動分配），在選單「選擇顏色」改，token 也改不了 |
 

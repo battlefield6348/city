@@ -15,8 +15,18 @@ export interface User {
   age_gate?: 'adult' | 'minor';
   // 城市裡砍倒過巨人（S197）：true 才能選調查兵團角色（avatar "scout"）
   titan_slayer?: boolean;
+  // 所屬團隊（S225，一人一隊）；null＝沒有團隊，他的工單蓋在預設城市
+  team_id: number | null;
   created_at: string;
   updated_at: string;
+}
+
+// 團隊（S225，/api/teams）：每隊一座城市，theme 是城市主題（city/cityThemes.ts 的鍵）
+export type TeamTheme = 'default' | 'cyberpunk';
+export interface Team {
+  id: number;
+  name: string;
+  theme: TeamTheme;
 }
 
 // 個人 API token（/api/tokens）；原文只在建立當下回一次，清單只有開頭幾碼

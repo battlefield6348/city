@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { h, onMounted, reactive, ref } from 'vue';
+import { computed, h, onMounted, reactive, ref } from 'vue';
 import {
   NButton,
   NDataTable,
@@ -17,7 +17,7 @@ import {
 } from 'naive-ui';
 
 import { api } from '@/api/client';
-import type { Role, User } from '@/api/types';
+import type { Role, Team, TeamTheme, User } from '@/api/types';
 import { useAuthStore } from '@/stores/auth';
 import { usePeopleStore } from '@/stores/people';
 
@@ -33,10 +33,17 @@ const ROLE_LABELS: Record<Role, string> = { admin: '管理員', member: '成員'
 const ROLE_TAG_TYPES: Record<Role, 'warning' | 'info' | 'default'> = { admin: 'warning', member: 'default', viewer: 'info' };
 const roleOptions = (['member', 'admin', 'viewer'] as const).map((r) => ({ label: ROLE_LABELS[r], value: r }));
 
+// 團隊（S225）：照人分，每隊一座城市
+const teams = ref<Team[]>([]);
+const THEME_LABELS: Record<TeamTheme, string> = { default: '一般', cyberpunk: '賽博龐克' };
+const themeOptions = (Object.keys(THEME_LABELS) as TeamTheme[]).map((t) => ({ label: THEME_LABELS[t], value: t }));
+const teamOptions = computed(() => [{ label: '沒有團隊', value: 0 }, ...teams.value.map((t) => ({ label: t.name, value: t.id }))]);
+const teamName = (id: number | null) => teams.value.find((t) => t.id === id)?.name ?? '—';
+
 async function load() {
   loading.value = true;
   try {
-    users.value = await api<User[]>('GET', '/users');
+    [users.value, teams.value] = await Promise.all([api<User[]>('GET', '/users'), api<Team[]>('GET', '/teams')]);
   } catch (e) {
     message.error((e as Error).message);
   } finally {
@@ -47,12 +54,12 @@ async function load() {
 // 新增與編輯共用同一個表單；editing 為 null 代表新增
 const showForm = ref(false);
 const editing = ref<User | null>(null);
-const form = reactive({ username: '', display_name: '', email: '', password: '', role: 'member' as Role, active: true });
+const form = reactive({ username: '', display_name: '', email: '', password: '', role: 'member' as Role, active: true, team_id: 0 });
 const saving = ref(false);
 
 function openCreate() {
   editing.value = null;
-  Object.assign(form, { username: '', display_name: '', email: '', password: '', role: 'member', active: true });
+  Object.assign(form, { username: '', display_name: '', email: '', password: '', role: 'member', active: true, team_id: 0 });
   showForm.value = true;
 }
 
@@ -64,7 +71,8 @@ function openEdit(u: User) {
     email: u.email ?? '',
     password: '',
     role: u.role,
-    active: u.active
+    active: u.active,
+    team_id: u.team_id ?? 0
   });
   showForm.value = true;
 }
@@ -80,21 +88,24 @@ async function save() {
         email,
         role: form.role,
         active: form.active,
+        team_id: form.team_id,
         // 留空代表不重設密碼
         ...(form.password ? { password: form.password } : {})
       });
       message.success('已更新');
     } else {
-      await api('POST', '/users', {
+      const created = await api<User>('POST', '/users', {
         username: form.username,
         display_name: form.display_name,
         email,
         password: form.password,
         role: form.role
       });
+      if (form.team_id) await api('PATCH', `/users/${created.id}`, { team_id: form.team_id });
       message.success('已建立帳號');
     }
     showForm.value = false;
+    people.refresh();
     await load();
   } catch (e) {
     message.error((e as Error).message);
@@ -112,6 +123,7 @@ const columns: DataTableColumns<User> = [
     key: 'role',
     render: (u) => h(NTag, { type: ROLE_TAG_TYPES[u.role], size: 'small' }, () => ROLE_LABELS[u.role])
   },
+  { title: '團隊', key: 'team_id', render: (u) => teamName(u.team_id) },
   {
     title: '狀態',
     key: 'active',
@@ -151,6 +163,36 @@ async function remove(u: User) {
   }
 }
 
+// 團隊管理：清單直接改名、換主題（失焦或選了就存），新增一列、刪除
+const showTeams = ref(false);
+const newTeam = ref('');
+async function saveTeam(t: Team, patch: Partial<Team>) {
+  try {
+    Object.assign(t, await api<Team>('PATCH', `/teams/${t.id}`, patch));
+  } catch (e) {
+    message.error((e as Error).message);
+    await load();
+  }
+}
+async function addTeam() {
+  try {
+    await api('POST', '/teams', { name: newTeam.value });
+    newTeam.value = '';
+    await load();
+  } catch (e) {
+    message.error((e as Error).message);
+  }
+}
+async function removeTeam(t: Team) {
+  try {
+    await api('DELETE', `/teams/${t.id}`);
+    people.refresh();
+    await load();
+  } catch (e) {
+    message.error((e as Error).message);
+  }
+}
+
 onMounted(() => {
   load();
   people.ensure().catch(() => {});
@@ -161,7 +203,10 @@ onMounted(() => {
   <n-space vertical>
     <n-space justify="space-between" align="center">
       <h2 style="margin: 0">成員管理</h2>
-      <n-button type="primary" @click="openCreate">新增成員</n-button>
+      <n-space>
+        <n-button @click="showTeams = true">團隊</n-button>
+        <n-button type="primary" @click="openCreate">新增成員</n-button>
+      </n-space>
     </n-space>
     <n-data-table :columns="columns" :data="users" :loading="loading" :row-key="(u: User) => u.id" />
   </n-space>
@@ -184,10 +229,30 @@ onMounted(() => {
       <n-form-item label="角色">
         <n-select v-model:value="form.role" :options="roleOptions" :disabled="editing?.id === auth.user?.id" />
       </n-form-item>
+      <n-form-item label="團隊（決定他的工單蓋在哪座城市）">
+        <n-select v-model:value="form.team_id" :options="teamOptions" />
+      </n-form-item>
       <n-form-item v-if="editing" label="啟用">
         <n-switch v-model:value="form.active" :disabled="editing.id === auth.user?.id" />
       </n-form-item>
       <n-button type="primary" attr-type="submit" block :loading="saving">儲存</n-button>
     </n-form>
+  </n-modal>
+
+  <n-modal v-model:show="showTeams" preset="card" title="團隊" style="max-width: 480px">
+    <n-space vertical>
+      <n-space v-for="t in teams" :key="t.id" :wrap="false" align="center">
+        <n-input :default-value="t.name" @change="(v: string) => saveTeam(t, { name: v })" />
+        <n-select :value="t.theme" :options="themeOptions" style="width: 130px" @update:value="(v: TeamTheme) => saveTeam(t, { theme: v })" />
+        <n-popconfirm @positive-click="removeTeam(t)">
+          <template #trigger><n-button type="error" ghost>刪除</n-button></template>
+          刪除「{{ t.name }}」？成員會變成沒有團隊，他們的工單改蓋在預設城市
+        </n-popconfirm>
+      </n-space>
+      <n-space :wrap="false">
+        <n-input v-model:value="newTeam" placeholder="新團隊名稱" @keyup.enter="addTeam" />
+        <n-button type="primary" :disabled="!newTeam.trim()" @click="addTeam">新增</n-button>
+      </n-space>
+    </n-space>
   </n-modal>
 </template>

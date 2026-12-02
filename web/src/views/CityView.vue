@@ -66,7 +66,8 @@ import { loadEmas } from '@/city/shrine';
 import { loadView, saveView, type CityView as CityViewMode } from '@/city/pixel/viewPref';
 import { disposeSound, isSoundMuted, playBikeBell, playSeaCombat, playSeaMonster, playFirework, setBeachAmbient, setSacredAmbient, setSoundMuted, setSoundNight, unlockSound } from '@/city/sacredSound';
 import type { SiteKind } from '@/city/suburbs';
-import { CAR_VARIANTS, CityScene, ELEVATOR_SECONDS, isEditable, type PilotHud, type CarHint, type CityMode, type DeathCause, type LapTimer, type RebuildHud, type RushHud, type TowerHint } from '@/city/CityScene';
+import { CAR_VARIANTS, CityScene, ELEVATOR_SECONDS, isEditable, setCityTheme, type PilotHud, type CarHint, type CityMode, type DeathCause, type LapTimer, type RebuildHud, type RushHud, type TowerHint } from '@/city/CityScene';
+import type { Team } from '@/api/types';
 import CityRace from '@/city/CityRace.vue';
 import CityKitchenApp from '@/city/CityKitchenApp.vue';
 import { useHomeCookingRoom } from '@/city/useHomeCookingRoom';
@@ -85,6 +86,8 @@ import { loadMyVehicle, saveMyVehicle, type MyVehicle } from '@/city/myVehicle';
 import type { TrackKind } from '@/city/raceTrack';
 import { useCityRace } from '@/city/useCityRace';
 import { layoutCity, type Building } from '@/city/layout';
+import { teamIssues } from '@/city/teamCity';
+import { CITY_THEMES, themeOf, type CityTheme } from '@/city/cityThemes';
 import { isGrand, MIN_FLOORS, parseRebuilds, type Offset, type Rebuild } from '@/city/rebuild';
 import { FLASH_SECONDS } from '@/city/rebuildGame';
 import { HIDDEN_STALE_AFTER, IDLE_EVERY, parseChat, parsePeer, parsePing, type Ping, type PingKind, SEND_EVERY, STALE_AFTER, type PeerMode } from '@/city/peers';
@@ -104,7 +107,7 @@ import { usePersonLabel } from '@/issues/usePersonLabel';
 import { usePeopleStore } from '@/stores/people';
 import { useThemeStore } from '@/stores/theme';
 import { sumPoints } from '@/sprints/points';
-import { connectionId, leaveCity, onCity, onDataChange, onSummon, sendCity } from '@/realtime';
+import { connectionId, leaveCity, onCity, onDataChange, onSummon, sendCity, setCityRoom } from '@/realtime';
 
 const route = useRoute();
 const router = useRouter();
@@ -217,6 +220,10 @@ const cityButtonTheme: NonNullable<GlobalThemeOverrides['Button']> = {
 };
 
 const issues = ref<IssueSummary[]>([]);
+// 團隊城市（S225）：網址 ?team=<id> 是哪一隊的城市（0＝預設城市），沒帶就是自己隊的；換城市是整頁重新載入（city/teamCity.ts）
+const cityTeam: number | null = route.query.team !== undefined ? Number(route.query.team) || null : (auth.user?.team_id ?? null);
+setCityRoom(cityTeam ?? 0);
+const cityTheme = shallowRef<CityTheme>(CITY_THEMES.default);
 const sprints = ref<Sprint[]>([]);
 const loading = ref(false);
 // 載入畫面（S75）：工單第一次抓完（成功失敗都算）而且場景的模型都載完才收起來，之後不再出現
@@ -295,7 +302,7 @@ async function load(fitCamera: boolean) {
     await people.ensure();
     const [list, sp] = await Promise.all([api<IssueSummary[]>('GET', '/issues'), api<Sprint[]>('GET', '/sprints')]);
     if (seq !== loadSeq) return;
-    issues.value = list;
+    issues.value = teamIssues(list, new Map(people.people.map((p) => [p.id, p.team_id])), cityTeam);
     sprints.value = sp;
     // 即時同步每次都重抓全部工單；改描述、留言、Sprint、成員這類不影響城市外觀的變更，佈局算出來一模一樣，
     // 不用整城重建（重建要清掉重畫全城與郊區，每次都會卡一下、所有在城裡的人一起卡）。篩選、屋頂顏色各有自己的更新
@@ -444,7 +451,7 @@ const CAR_HINT_TEXT: Record<NonNullable<CarHint>, string> = {
   gossip: '山頂傳聞板 · 按 E 看傳聞／留紙條',
   civic: '市政大樓大門口 · 按 E 進去看看',
   lab: '高級實驗室 · 按 E 進入課程',
-  terminal: '機場航廈 · 按 E 選景點航線',
+  terminal: '機場航廈 · 按 E 選航線（景點、其他團隊城市）',
   'combiner-pad': '合體出擊平台 · 按 E 待命（三座平台都有人就出擊）· 按 R 直接出擊（缺的部位交給頭胸控制）',
   'combiner-wait': '待命中 · 按 R 不等了直接出擊（名單上的人一起去，缺的交給頭胸）· 再按 E 或走開取消',
   'combiner-run': '合體出擊中 · 合體時按住空白鍵跳過',
@@ -603,6 +610,11 @@ watch(
 );
 
 onMounted(async () => {
+  // 團隊城市主題（S225）：著色器在建場景後編譯，所以先讀到這座城市的主題；讀不到照一般主題
+  const teams = await api<Team[]>('GET', '/teams').catch(() => [] as Team[]);
+  cityTheme.value = themeOf(teams.find((t) => t.id === cityTeam)?.theme);
+  setCityTheme(cityTheme.value);
+  if (!host.value) return; // 等 /teams 時離開了頁面
   scene.value = new CityScene(host.value!, {
     loading: (done, total) => (kits.value = { done, total }),
     pick: (key) => key && router.push({ name: 'city-issue', params: { key } }),
@@ -768,7 +780,7 @@ onMounted(async () => {
   });
   scene.value.setMyVehicle(myVehicle.value);
   if (import.meta.env.DEV) (window as unknown as { __city: CityScene }).__city = scene.value;
-  scene.value.setTheme(theme.isDark);
+  scene.value.setTheme(theme.isDark || cityTheme.value.night);
   // 開發時的測試用：網址 ?time=21:30 固定遊戲時間、?season=winter 指定季節。正式版不開（使用者要求：不讓使用者自己選季節、也不顯示時間，
   // 時間與季節只是城市自己的樣子）；`import.meta.env.DEV` 在正式建置裡是 false，這段整個不會進去
   if (import.meta.env.DEV) {
@@ -789,7 +801,7 @@ onMounted(async () => {
 // 深色模式是夜晚的城市（俯瞰）；切換時鏡頭不動
 watch(
   () => theme.isDark,
-  (dark) => scene.value?.setTheme(dark),
+  (dark) => scene.value?.setTheme(dark || cityTheme.value.night), // 永夜主題（賽博龐克）俯瞰也是夜晚
   { immediate: true }
 );
 // 遊玩模式的城市照遊戲時間與四季（S84、S85，現實 1 秒＝遊戲 1 分鐘）：畫面上不顯示時間與季節（2026-11-04 使用者要求拿掉時鐘與季節鈕）。
@@ -2020,7 +2032,7 @@ onBeforeUnmount(offChange);
         <CitySpringScan v-if="springScanning" :pixel="view2d" @arrive="springScanArrive" @done="springScanning = false" />
         <CityCivic v-if="civicOpen" @close="civicOpen = false" @open="openCivicFeature" />
         <CityAgeGate v-if="ageGateOpen" @answer="answerAgeGate" />
-        <CityFlight v-if="flightOpen" :backdrop="(r, q, f) => scene?.flightBackdrop(r, q, f) ?? false" @close="flightOpen = false" />
+        <CityFlight v-if="flightOpen" :team="cityTeam" :backdrop="(r, q, f) => scene?.flightBackdrop(r, q, f) ?? false" @close="flightOpen = false" />
         <div v-if="labOpen" class="city-lab" role="dialog" aria-label="實驗室課程" data-testid="city-lab">
           <button type="button" class="city-lab-close" aria-label="離開實驗室" @click="labOpen = false">✕ 離開實驗室（Esc）</button>
           <LabCourse :lesson-id="labAt.lesson" :step="labAt.step" @go="(lesson, step) => (labAt = { lesson, step })" />

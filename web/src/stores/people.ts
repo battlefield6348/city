@@ -16,6 +16,8 @@ export interface Person {
   assigned_count: number;
   // 自己選的顏色（S35，城市屋頂用）；null＝沒選過
   color: string | null;
+  // 所屬團隊（S225）：城市照這個把工單分到各隊城市；null＝沒有團隊（預設城市）
+  team_id: number | null;
 }
 
 // 成員清單（/api/people），選負責人、顯示名字用；同一個頁面生命週期只載一次

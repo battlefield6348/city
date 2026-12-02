@@ -439,3 +439,30 @@ func TestBrawlRoomRelay(t *testing.T) {
 		t.Fatalf("同房斷線應收到 left，實際 %+v %v", ev, err)
 	}
 }
+
+// 團隊城市（S225）：city 帶 room（團隊 id，0 預設城市），只轉給同一座城市的連線
+func TestCityRoomRelay(t *testing.T) {
+	e := testutil.NewEnv(t, "realtime")
+	e.SeedUser("ruby", "ruby-pass", user.RoleMember)
+	srv := httptest.NewServer(e.R)
+	defer srv.Close()
+	tok := e.Login("ruby", "ruby-pass")
+
+	a, aID := authed(t, srv, tok)
+	same, _ := authed(t, srv, tok)
+	other, _ := authed(t, srv, tok)
+	// a 先進城（same、other 還沒進城收不到），再讓另外兩條進城；它們的進城訊息只有 a 會收到，a 不讀
+	a.WriteJSON(map[string]any{"type": "city", "room": 7, "data": map[string]any{"m": "orbit"}})
+	time.Sleep(100 * time.Millisecond)
+	same.WriteJSON(map[string]any{"type": "city", "room": 7, "data": map[string]any{"m": "orbit"}})
+	other.WriteJSON(map[string]any{"type": "city", "data": map[string]any{"m": "orbit"}})
+	time.Sleep(100 * time.Millisecond)
+
+	a.WriteJSON(map[string]any{"type": "city", "room": 7, "data": map[string]any{"x": 1}})
+	if ev, err := read(t, same); err != nil || ev.From != aID || string(ev.Data) != `{"x":1}` {
+		t.Fatalf("同城應收到，實際 %+v data=%s %v", ev, ev.Data, err)
+	}
+	if ev, err := read(t, other); err == nil {
+		t.Fatalf("別座城市不應收到，實際 %+v", ev)
+	}
+}

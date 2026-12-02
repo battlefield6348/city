@@ -123,6 +123,8 @@ func update(db *gorm.DB, revoke RevokeFunc) gin.HandlerFunc {
 			Role        *Role   `json:"role"`
 			Active      *bool   `json:"active"`
 			Password    *string `json:"password"`
+			// 團隊（S225）：0 是移出團隊；null 跟沒給一樣不改
+			TeamID *int64 `json:"team_id"`
 		}
 		if err := c.ShouldBindJSON(&req); err != nil {
 			abort(c, http.StatusBadRequest, "格式錯誤")
@@ -163,6 +165,13 @@ func update(db *gorm.DB, revoke RevokeFunc) gin.HandlerFunc {
 		}
 		if req.Active != nil {
 			changes["active"] = *req.Active
+		}
+		if req.TeamID != nil {
+			if *req.TeamID == 0 {
+				changes["team_id"] = nil
+			} else {
+				changes["team_id"] = *req.TeamID
+			}
 		}
 		if req.Password != nil {
 			if err := ValidatePassword(*req.Password); err != nil {
@@ -217,6 +226,8 @@ func update(db *gorm.DB, revoke RevokeFunc) gin.HandlerFunc {
 			abort(c, http.StatusBadRequest, bad.msg)
 		case errors.Is(err, gorm.ErrRecordNotFound):
 			abort(c, http.StatusNotFound, "找不到帳號")
+		case isForeignKeyViolation(err):
+			abort(c, http.StatusBadRequest, "找不到團隊")
 		case err != nil:
 			abort(c, http.StatusInternalServerError, "更新帳號失敗")
 		default:
@@ -281,6 +292,11 @@ func isUniqueViolation(err error) bool {
 	return errors.As(err, &pgErr) && pgErr.Code == "23505"
 }
 
+func isForeignKeyViolation(err error) bool {
+	var pgErr *pgconn.PgError
+	return errors.As(err, &pgErr) && pgErr.Code == "23503"
+}
+
 // RegisterDirectory 掛上 GET /people：所有登入者都能看的成員清單（選負責人、顯示名字用）。
 // 包含停用與已移除的帳號，舊單的負責人才顯示得出名字（removed 給前端從篩選拿掉）；不含 Email 等管理資訊。assigned_count 是指派給他的未刪除單數。
 func RegisterDirectory(g *gin.RouterGroup, db *gorm.DB) {
@@ -300,9 +316,11 @@ func RegisterDirectory(g *gin.RouterGroup, db *gorm.DB) {
 			Color *string `json:"color"`
 			// 城市角色（S130：公會裡沒在線的人也照他的角色畫）；null＝沒選過
 			Avatar *string `json:"avatar"`
+			// 所屬團隊（S225）：城市照這個把工單分到各隊城市；null＝沒有團隊
+			TeamID *int64 `json:"team_id"`
 		}
 		var people []person
-		if err := db.Model(&User{}).Select("id, username, display_name, active, color, avatar, active AND role <> 'viewer' AS assignable, deleted_at IS NOT NULL AS removed, " +
+		if err := db.Model(&User{}).Select("id, username, display_name, active, color, avatar, team_id, active AND role <> 'viewer' AS assignable, deleted_at IS NOT NULL AS removed, " +
 			"(SELECT count(*) FROM issues i WHERE i.assignee_id = users.id AND i.deleted_at IS NULL) AS assigned_count").
 			Order("display_name").Scan(&people).Error; err != nil {
 			abort(c, http.StatusInternalServerError, "讀取成員失敗")

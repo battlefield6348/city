@@ -198,3 +198,59 @@ func TestRemoveUser(t *testing.T) {
 		t.Errorf("用已移除的帳號名稱建立應 409，實際 %d: %s", w.Code, w.Body)
 	}
 }
+
+// S225 團隊：admin 建隊、指派成員、/people 帶 team_id；刪隊後成員回到沒有團隊。
+func TestTeams(t *testing.T) {
+	e := setup(t)
+	e.seedUser("admin", "admin-pass", user.RoleAdmin, nil)
+	mid := e.seedUser("mem", "mem-pass1", user.RoleMember, nil)
+	admin, mem := e.login("admin", "admin-pass"), e.login("mem", "mem-pass1")
+
+	if w := e.do("POST", "/api/teams", admin, map[string]any{"name": "AI", "theme": "vaporwave"}); w.Code != 400 {
+		t.Fatalf("bad theme: %d", w.Code)
+	}
+	if w := e.do("POST", "/api/teams", mem, map[string]any{"name": "AI"}); w.Code != 403 {
+		t.Fatalf("member create: %d", w.Code)
+	}
+	w := e.do("POST", "/api/teams", admin, map[string]any{"name": " AI Team ", "theme": "cyberpunk"})
+	var team user.Team
+	json.Unmarshal(w.Body.Bytes(), &team)
+	if w.Code != 201 || team.Name != "AI Team" || team.Theme != "cyberpunk" {
+		t.Fatalf("create: %d %s", w.Code, w.Body)
+	}
+	if w := e.do("POST", "/api/teams", admin, map[string]any{"name": "AI Team"}); w.Code != 409 {
+		t.Fatalf("dup: %d", w.Code)
+	}
+	if w := e.do("PATCH", fmt.Sprintf("/api/users/%d", mid), admin, map[string]any{"team_id": team.ID + 99}); w.Code != 400 {
+		t.Fatalf("missing team: %d", w.Code)
+	}
+	if w := e.do("PATCH", fmt.Sprintf("/api/users/%d", mid), admin, map[string]any{"team_id": team.ID}); w.Code != 200 {
+		t.Fatalf("assign: %d %s", w.Code, w.Body)
+	}
+	teamOf := func() *int64 {
+		var people []struct {
+			ID     int64  `json:"id"`
+			TeamID *int64 `json:"team_id"`
+		}
+		json.Unmarshal(e.do("GET", "/api/people", mem, nil).Body.Bytes(), &people)
+		for _, p := range people {
+			if p.ID == mid {
+				return p.TeamID
+			}
+		}
+		t.Fatal("member missing")
+		return nil
+	}
+	if got := teamOf(); got == nil || *got != team.ID {
+		t.Fatalf("people team_id: %v", got)
+	}
+	if w := e.do("GET", "/api/teams", mem, nil); w.Code != 200 || !strings.Contains(w.Body.String(), "AI Team") {
+		t.Fatalf("list: %d %s", w.Code, w.Body)
+	}
+	if w := e.do("DELETE", fmt.Sprintf("/api/teams/%d", team.ID), admin, nil); w.Code != 204 {
+		t.Fatalf("delete: %d", w.Code)
+	}
+	if got := teamOf(); got != nil {
+		t.Fatalf("team_id after delete: %v", *got)
+	}
+}

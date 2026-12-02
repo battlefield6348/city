@@ -77,7 +77,9 @@ type client struct {
 	inCity bool
 	// room：公會地下城（S190）的房號，0 是沒在房裡；brawl 只轉給同房的連線。用 Hub.mu 保護
 	room int64
-	send chan Event
+	// cityRoom：在哪座團隊城市（S225，團隊 id，0 是預設城市）；city 只轉給同一座城市的連線。每則 city 帶來，用 Hub.mu 保護
+	cityRoom int64
+	send     chan Event
 	// send 可能被 Publish（太慢）與 remove（斷線）各關一次，用 once 只關一次
 	once sync.Once
 }
@@ -101,7 +103,7 @@ func (h *Hub) publishExcept(e Event, skip *client) {
 	h.mu.Lock()
 	defer h.mu.Unlock()
 	for c := range h.clients {
-		if c == skip || (e.Type == "city" && !c.inCity) || (e.Type == "left" && !c.inCity && c.room == 0) {
+		if c == skip || (e.Type == "city" && (!c.inCity || skip == nil || c.cityRoom != skip.cityRoom)) || (e.Type == "left" && !c.inCity && c.room == 0) {
 			continue
 		}
 		h.deliver(c, e)
@@ -146,10 +148,11 @@ func (h *Hub) add(c *client) {
 	h.mu.Unlock()
 }
 
-func (h *Hub) setInCity(c *client, in bool) bool {
+func (h *Hub) setInCity(c *client, in bool, cityRoom int64) bool {
 	h.mu.Lock()
 	changed := c.inCity != in
 	c.inCity = in
+	c.cityRoom = cityRoom
 	h.mu.Unlock()
 	return changed
 }
@@ -245,7 +248,7 @@ func (h *Hub) Handler(authenticate Authenticator) gin.HandlerFunc {
 					continue
 				}
 				if msg.Type == "city-leave" {
-					if h.setInCity(cl, false) {
+					if h.setInCity(cl, false, 0) {
 						h.publishExcept(Event{Type: "left", From: cl.id}, cl)
 					}
 					continue
@@ -267,7 +270,7 @@ func (h *Hub) Handler(authenticate Authenticator) gin.HandlerFunc {
 				if msg.Type != "city" || len(msg.Data) == 0 || msg.Data[0] != '{' || !limit.take() {
 					continue
 				}
-				h.setInCity(cl, true)
+				h.setInCity(cl, true, msg.Room)
 				h.publishExcept(Event{Type: "city", From: cl.id, User: userID, Data: msg.Data}, cl)
 			}
 		}()

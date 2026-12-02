@@ -35,3 +35,5 @@
 - S91：city-leave 除設 inCity=false，也透過 publishExcept 立即廣播 left，獨立於 city 的 token bucket 限流。
 
 - `summon`（S136）：`internal/guild/summon.go` 用 `Publish` 發，送給所有登入中的連線（不是 city 那種只送城市頁的）；`Event.User` 是召回的管理員
+
+- S225 團隊城市：城市訊息可帶 `room`（團隊 id，0＝預設城市），存在 `client.cityRoom`；`city` 只轉給**同城市房間**的連線（`publishExcept` 比 `cityRoom`），`left` 照舊送給所有在城市頁的人。測試 `TestCityRoomRelay`。

@@ -222,6 +222,7 @@ import { cushions, door, DOOR_RANGE, helipadBuilding, landing, leap, roofHeight,
 import { grounded, HELI_SPEED, LAND_GAP, stepHeli, type HeliState } from './heli';
 import { heliKit, makeHeli, makeHelipad, type HeliKit, type HeliModel } from './heliModel';
 import { disposeParts, ensureGlassIds, fitMatrix, GLASS_BAND, GLASS_CELL, mergeStatic, partsObject, sliceY, splitTriangles, type ModelPart } from './kitModel';
+import { CITY_THEMES, type CityTheme } from './cityThemes';
 import { boxMinus, inTrench, inUnderNode, trenchBoxes, TRENCH_LEN, UNDER_DEPTH, underpassesFor, underpassHeight, underpassWalls, type Underpass } from './underpass';
 import { atGate, RUNWAY_LENGTH, RUNWAY_U, RUNWAY_WIDTH, TAXI_U, type Airport } from './airport';
 import { PLAY } from '@/play';
@@ -2314,7 +2315,10 @@ function dimInShader(mat: THREE.MeshLambertMaterial, sky: THREE.Color, accent?: 
       // 色格的列從圖片上方數；貼圖 flipY 時 uv 的 y 從下方數
       const row = accent.flipY ? '3.0 - floor(vMapUv.y * 4.0)' : 'floor(vMapUv.y * 4.0)';
       const hit = accent.cells.map(([cx, cy]) => `(cell.x == ${cx.toFixed(1)} && cell.y == ${cy.toFixed(1)})`).join(' || ');
-      tint = `\n\tvec2 cell = vec2(floor(vMapUv.x * 8.0), ${row});\n\tif (${hit}) diffuseColor.rgb *= vAccent;`;
+      const glassCell = `cell.x == ${GLASS_CELL[0].toFixed(1)} && cell.y == ${GLASS_CELL[1].toFixed(1)}`;
+      // 團隊城市主題（S225）：牆（不是點綴、不是玻璃）照 THEME.wall 壓暗
+      const wall = THEME.wall === 1 ? '' : ` else if (!(${glassCell})) diffuseColor.rgb *= ${THEME.wall.toFixed(2)};`;
+      tint = `\n\tvec2 cell = vec2(floor(vMapUv.x * 8.0), ${row});\n\tif (${hit}) diffuseColor.rgb *= vAccent;${wall}`;
       // 夜間窗戶隨機亮燈（2026-12-01 使用者：生活感、不要每間每層都亮）：玻璃色格，照「哪一棟（instance 位置）× 哪一扇（glassId）」雜湊；
       // 整片落地玻璃（glassId 小數 .5）再照模型高度切一層一層。每扇各有自己開燈的夜色門檻，天黑時陸續亮起來
       glow = `
@@ -2326,9 +2330,9 @@ function dimInShader(mat: THREE.MeshLambertMaterial, sky: THREE.Color, accent?: 
 		float home = fract(sin(dot(inst, vec3(12.9898, 78.233, 37.719))) * 43758.5453);
 		vec3 key = inst + vec3(pane * 1.731, band * 7.13, pane * 0.37);
 		float pick = fract(sin(dot(key, vec3(39.346, 11.135, 83.155))) * 43758.5453);
-		float on = step(home, ${WINDOW_HOMES.toFixed(2)}) * step(pick, ${WINDOW_LIT.toFixed(2)}) * smoothstep(0.0, 0.08, windowNight - (0.3 + 0.4 * fract(pick * 17.0)));
-		vec3 lamp = mix(vec3(1.0, 0.72, 0.38), vec3(0.85, 0.9, 1.0), step(0.75, fract(pick * 31.0)));
-		totalEmissiveRadiance += lamp * on * (1.0 - vDim) * ${WINDOW_GAIN.toFixed(2)};
+		float on = step(home, ${THEME.windowHomes.toFixed(2)}) * step(pick, ${THEME.windowLit.toFixed(2)}) * smoothstep(0.0, 0.08, windowNight - (0.3 + 0.4 * fract(pick * 17.0)));
+		vec3 lamp = mix(vec3(${THEME.lamps[0].map((v) => v.toFixed(2)).join(', ')}), vec3(${THEME.lamps[1].map((v) => v.toFixed(2)).join(', ')}), step(0.75, fract(pick * 31.0)));
+		totalEmissiveRadiance += lamp * on * (1.0 - vDim) * ${THEME.windowGain.toFixed(2)};
 	}`;
     }
     shader.vertexShader = vs + shader.vertexShader.replace('#include <begin_vertex>', `#include <begin_vertex>\n\t${set}`);
@@ -2340,10 +2344,12 @@ function dimInShader(mat: THREE.MeshLambertMaterial, sky: THREE.Color, accent?: 
   };
 }
 
-// 夜間窗戶燈（2026-12-01）：玻璃色格與帷幕切層見 kitModel.ts 的 ensureGlassIds
-const WINDOW_HOMES = 0.75; // 有人在家的棟（每個 instance；疊樓每層一個 instance，等於每層各自決定）
-const WINDOW_LIT = 0.55; // 有人在家時每扇窗亮的機率
-const WINDOW_GAIN = 1.1;
+// 夜間窗戶燈（2026-12-01）：玻璃色格與帷幕切層見 kitModel.ts 的 ensureGlassIds；有人在家的棟、亮燈機率、強度、顏色照城市主題（cityThemes.ts）
+// 團隊城市主題（S225）：換城市是整頁重新載入，建場景前 setCityTheme 設一次，著色器編譯時讀
+let THEME: CityTheme = CITY_THEMES.default;
+export function setCityTheme(t: CityTheme) {
+  THEME = t;
+}
 const WINDOW_NIGHT = { value: 0 }; // 所有建築材質共用的夜色 uniform，場景照 nightShown 更新
 
 
@@ -4677,7 +4683,7 @@ export class CityScene {
   }
 
   clockMinute(): number {
-    return this.clockOverride ?? gameMinute(Date.now());
+    return this.clockOverride ?? THEME.clock ?? gameMinute(Date.now());
   }
 
   /** 遊戲時間此刻的夜色（不是畫面上漸變中的值）：進遊玩模式的 1.5 秒漸變期間，聲音等要照目標不是照畫面。 */
@@ -4706,6 +4712,7 @@ export class CityScene {
   private atmColors = { sky: new THREE.Color(), hemiSky: new THREE.Color(), hemiGround: new THREE.Color(), sun: new THREE.Color() };
   private baseOf: Palette | null = null;
   private baseColors = { sky: new THREE.Color(), hemiSky: new THREE.Color(), hemiGround: new THREE.Color(), sun: new THREE.Color() };
+  private tmpThemeSky = new THREE.Color();
   private paintSky = new THREE.Color(); // 上次畫「被篩掉的建築」時用的天空色
 
   // 海面反光照的太陽（S138）：遊玩模式照看得到的太陽（真的仰角、日落在海那邊），俯瞰照原本固定的方向；進出遊玩模式跟著 timeMix 漸變
@@ -4745,9 +4752,11 @@ export class CityScene {
       const minute = this.clockMinute();
       // 天氣由遊戲日期決定（gameDay）
       this.weather = weatherAt(w, this.gameDay(), minute);
+      if (THEME.rain) this.weather = { ...this.weather, rain: Math.max(this.weather.rain, THEME.rain), snow: 0 };
       const overcast = Math.max(this.weather.rain, this.weather.snow * 0.6);
       const a = (this.atm = atmosphereAt(key / 4, { ...seasonEnv(w), overcast, sunsetToward: sea }));
       this.atmColors.sky.set(a.sky);
+      if (THEME.sky) this.atmColors.sky.lerp(this.tmpThemeSky.set(THEME.sky), 0.7);
       this.atmColors.hemiSky.set(a.hemi.sky);
       this.atmColors.hemiGround.set(a.hemi.ground);
       this.atmColors.sun.set(a.sun.color);

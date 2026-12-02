@@ -35,6 +35,7 @@ var all = []*gormigrate.Migration{
 	createBrawlRecords,
 	addUserAgeGate,
 	addUserTitanSlayer,
+	createTeams,
 }
 
 // Run 套用尚未執行的 migration。

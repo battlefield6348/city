@@ -108,9 +108,15 @@ export function stop() {
 }
 
 // sendCity 送自己在城市裡的狀態；還沒登入好（連線中、斷線）就丟掉、回 false（帶著車流事件的話呼叫端要留著下次再送）
+// 團隊城市（S225）：在哪座城市（團隊 id，0 預設城市）；每則 city 都帶，伺服器只轉給同一座城市的連線
+let cityRoom = 0;
+export function setCityRoom(room: number) {
+  cityRoom = room;
+}
+
 export function sendCity(data: object): boolean {
   if (!socket || !ready) return false;
-  socket.send(JSON.stringify({ type: 'city', data }));
+  socket.send(JSON.stringify({ type: 'city', room: cityRoom, data }));
   return true;
 }
 

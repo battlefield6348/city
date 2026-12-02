@@ -1,13 +1,26 @@
 <script setup lang="ts">
 // 機場航廈的景點航線（S205）：先選路線，再坐上右側靠窗位（鎖定滑鼠直接轉頭環顧機艙），看起飛、穿雲、富士山從旁經過，
 // 約 5 分鐘降落回機場、停妥後自動下飛機。只有自己看得到、不同步；Esc 由 CityView 收。
-import { onBeforeUnmount, ref, shallowRef, watch, nextTick } from 'vue';
+import { computed, onBeforeUnmount, onMounted, ref, shallowRef, watch, nextTick } from 'vue';
+import { useRouter } from 'vue-router';
+import { api } from '@/api/client';
+import type { Team } from '@/api/types';
 import CitySeatMap from './CitySeatMap.vue';
 import { DEFAULT_SEAT } from './flight/cabin';
 import { FlightView, type Backdrop } from './flight/flightScene';
 import { phaseLabel, ROUTES, type FlightPhase, type FlightRoute } from './flight/route';
 
-const props = defineProps<{ backdrop?: Backdrop }>(); // 起降時窗外畫城市（CityView 給城市場景的 flightBackdrop）
+// backdrop：起降時窗外畫城市（CityView 給城市場景的 flightBackdrop）；team：現在在哪座團隊城市（S225，null 是預設城市）
+const props = defineProps<{ backdrop?: Backdrop; team: number | null }>();
+
+// 飛往別隊城市（S225）：整頁重新載入那座城市（等於重新讀檔），不放航程動畫
+const router = useRouter();
+const teams = ref<Team[]>([]);
+onMounted(() => api<Team[]>('GET', '/teams').then((t) => (teams.value = t)).catch(() => {}));
+const cities = computed(() =>
+  [{ id: 0, name: '預設城市' }, ...teams.value.map((t) => ({ id: t.id, name: `${t.name}城市` }))].filter((c) => c.id !== (props.team ?? 0))
+);
+const flyTo = (id: number) => window.location.assign(router.resolve({ name: 'city', query: { team: id } }).href);
 const emit = defineEmits<{ close: [] }>();
 const route = ref<FlightRoute | null>(null);
 const phase = ref<FlightPhase>('boarding');
@@ -85,6 +98,12 @@ onBeforeUnmount(() => {
         <strong>{{ r.title }}</strong>
         <span>{{ r.blurb }}</span>
       </button>
+      <template v-if="teams.length">
+        <p class="flight-sub">飛往其他團隊的城市（會重新載入）</p>
+        <button v-for="c in cities" :key="c.id" type="button" class="flight-route" :data-testid="`flight-city-${c.id}`" @click="flyTo(c.id)">
+          <strong>前往{{ c.name }}</strong>
+        </button>
+      </template>
       <button type="button" class="flight-leave" @click="emit('close')">離開航廈（Esc）</button>
     </div>
     <template v-else>

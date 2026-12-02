@@ -63,6 +63,7 @@ func NewRouter(db *gorm.DB, cfg Config) *gin.Engine {
 	auth.Register(api, db)
 	user.Register(api.Group("/users", auth.Middleware(db), auth.RequireAdmin), db, auth.RevokeSessions)
 	// 統計頁（S120）只給管理員：成員之間的數字不公開
+	user.RegisterTeamAdmin(api.Group("/teams", auth.Middleware(db), auth.RequireAdmin), db)
 	stats.Register(api.Group("/stats", auth.Middleware(db), auth.RequireAdmin), db)
 	// 績效（S148）：只限網頁登入的成員與管理員，檢視者、API token 一律擋
 	review.Register(api.Group("/reviews", auth.Middleware(db), auth.RequireMemberSession), db, cfg.AttachmentsDir)
@@ -71,6 +72,7 @@ func NewRouter(db *gorm.DB, cfg Config) *gin.Engine {
 
 	authed := api.Group("", auth.Middleware(db), auth.RequireWriter)
 	user.RegisterDirectory(authed, db)
+	user.RegisterTeams(authed, db)
 	issue.Register(authed.Group("/issues"), db, auth.RequireAdmin)
 	sprint.Register(authed.Group("/sprints"), db, auth.RequireAdmin)
 	label.Register(authed.Group("/labels"), db)
