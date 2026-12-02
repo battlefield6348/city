@@ -24,6 +24,24 @@ const LAMP_SCALE = 0.5 / 0.58;
 const LAMP_LIGHT = 'Light'; // 套件路燈的燈罩材質（白色、沒貼圖），畫成青色發光
 const HOLO_TREE = '#4cbbaa'; // 全息樹與花台邊（色票工業青綠，建築植栽同色）
 
+const POOL_R = 1.3; // 招牌在地上的光斑半徑
+const POOL_ALPHA = 0.55;
+/** 中間亮、往外淡到 0 的圓（疊加光暈用） */
+function softDisc() {
+  const cv = document.createElement('canvas');
+  cv.width = cv.height = 64;
+  const g = cv.getContext('2d');
+  if (g) {
+    const grad = g.createRadialGradient(32, 32, 0, 32, 32, 32);
+    grad.addColorStop(0, 'rgba(255,255,255,1)');
+    grad.addColorStop(0.4, 'rgba(255,255,255,0.4)');
+    grad.addColorStop(1, 'rgba(255,255,255,0)');
+    g.fillStyle = grad;
+    g.fillRect(0, 0, 64, 64);
+  }
+  return new THREE.CanvasTexture(cv);
+}
+
 type KitPart = ModelPart & { name?: string; node?: string; mat?: string; glow?: THREE.Texture };
 /** 套件照節點名稱分組，幾何搬到原點：牆上的東西中心在原點、背面貼 z = 0（正面 +z，招牌、冷氣、轉角招牌、電視都截圖確認過），屋頂的底在 y = 0 */
 export type CyberKit = Map<KitName, KitPart[]>;
@@ -281,6 +299,24 @@ export function makeCyberCity(layout: CityLayout, kit: CyberKit | null, plate: n
     owned.push(mat);
     const im = add(new THREE.InstancedMesh(unit, mat, list.length));
     list.forEach((n, i) => im.setMatrixAt(i, m4.compose(pos.set(n.x, n.y + plate, n.z), q.identity(), scl.set(n.w, n.h, n.d))));
+  });
+
+  // 地上的彩色光斑（2077 的霓虹打在地上）：直立招牌、牆角直立燈條底下各一片疊加的柔邊圓；每種顏色一組
+  const pool = softDisc();
+  owned.push(pool);
+  const disc = new THREE.PlaneGeometry(1, 1).rotateX(-Math.PI / 2);
+  owned.push(disc);
+  NEON.forEach((col, ci) => {
+    const spots = [
+      ...decor.blades.filter((b) => b.color === ci).map((b) => ({ x: b.x, z: b.z, r: POOL_R })),
+      ...decor.neons.filter((n) => n.color === ci && n.h > 1).map((n) => ({ x: n.x, z: n.z, r: POOL_R * 0.7 }))
+    ];
+    if (!spots.length) return;
+    const mat = new THREE.MeshBasicMaterial({ color: col, map: pool, transparent: true, opacity: POOL_ALPHA, depthWrite: false, blending: THREE.AdditiveBlending, toneMapped: false });
+    owned.push(mat);
+    const im = add(new THREE.InstancedMesh(disc, mat, spots.length));
+    im.userData.noWeather = true;
+    spots.forEach((p, i) => im.setMatrixAt(i, m4.compose(pos.set(p.x, plate + 0.012, p.z), q.identity(), scl.set(p.r * 2, 1, p.r * 2))));
   });
 
   // 直立招牌：合併成一塊，UV 對到圖集那一格
