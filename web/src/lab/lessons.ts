@@ -737,12 +737,29 @@ const board = (at: Partial<Record<TicketId, Lane>>, tones: Partial<Record<Ticket
   });
 const PICKED = { t1: 'todo', t2: 'todo', t3: 'todo', t4: 'todo' } as const;
 
+// 多團隊（使用者 2026-12-02）：維運、AI 兩隊共用同一個 Sprint，站會／Review／Retro 各隊自己開，偶爾聯合回顧。
+// 一隊一列，左邊一顆「同一個 Sprint」虛線連到兩列
+const TEAMS: Zone[] = [
+  { id: 'team-ops', x: -0.6, y: -0.6, w: 4.2, d: 1.2, label: '維運團隊' },
+  { id: 'team-ai', x: -0.6, y: 1.8, w: 4.2, d: 1.2, label: 'AI 團隊' },
+];
+const teamTickets = (more: Block[] = []) => [
+  meet('sprint', -2.2, 1.2, '兩週', '同一個 Sprint', 'accent'),
+  blk('o1', 0, 0, { small: true, label: '3', name: 'IINI-31', tone: 'accent' }),
+  blk('o2', 1, 0, { small: true, label: '5', name: 'IINI-32', tone: 'accent' }),
+  blk('a1', 0, 2.4, { small: true, label: '5', name: 'IINI-41', tone: 'accent' }),
+  blk('a2', 1, 2.4, { small: true, label: '8', name: 'IINI-42', tone: 'accent' }),
+  blk('a3', 2, 2.4, { small: true, label: '3', name: 'IINI-43', tone: 'accent' }),
+  ...more,
+];
+const TEAM_LINKS = [lnk('sprint', 'o1', { dashed: true }), lnk('sprint', 'a1', { dashed: true })];
+
 const scrum: Lesson = {
   id: 'scrum',
   no: 12,
   side: '全員',
   title: 'Scrum：兩週一個 Sprint，開案、站會、Review 與回顧',
-  summary: '團隊現在怎麼跑 Sprint：每個會議在做什麼、要準備什麼',
+  summary: '團隊現在怎麼跑 Sprint：每個會議在做什麼、要準備什麼，多個團隊怎麼一起跑',
   codeTitle: '一個 Sprint（兩週）',
   code: [
     '# 一個 Sprint = 兩週',
@@ -751,6 +768,10 @@ const scrum: Lesson = {
     'Review  展示做完的成果',
     'Retro   檢討做法、訂改進',
     '→ 下一個 Sprint 再開案',
+    '# 多個團隊',
+    '同一個 Sprint  一起開始、一起結束',
+    '各隊自己開    站會、Review、Retro',
+    '聯合回顧      偶爾開，只談跨隊的事',
   ],
   statsTitle: '這個 Sprint',
   steps: [
@@ -844,6 +865,47 @@ const scrum: Lesson = {
       scene: { kind: 'cycle', hot: 'plan', tags: { retro: '只排 80% 的量' }, carry: '試' },
       hl: [5, 6],
       stats: [['下一個 Sprint', '再開案'], ['帶進來的改進', '1 件']],
+    },
+    {
+      title: '多個團隊：共用同一個 Sprint',
+      kind: 'concept',
+      text: ['團隊變多（例如**維運**一隊、**AI** 一隊）時，不用各開一個 Sprint：大家放在**同一個 Sprint**，同一天開始、同一天結束。', '節奏一樣，跨隊要對時間、要一起回顧都好排；各隊的單在看板上還是分得開。'],
+      scene: { zones: TEAMS, blocks: teamTickets(), links: TEAM_LINKS, tags: [tag('sprint', '同一天開始、結束')] },
+      hl: [7, 8],
+      stats: [['Sprint', '1 個'], ['團隊', '2 隊']],
+    },
+    {
+      title: '站會、Review、回顧：各隊自己開',
+      kind: 'step',
+      text: ['Sprint 共用，**會議各隊自己開**：站會、Review、Retro 只講自己隊的單，人少、10 分鐘守得住。', '看板用「**負責人**」篩選勾自己隊的人，就只看到自家的單；Backlog 還能用**標籤**（例如 `維運`、`AI`）篩。'],
+      scene: { zones: TEAMS, blocks: teamTickets(), links: TEAM_LINKS, tags: [tag('o2', '維運自己的站會'), tag('a3', 'AI 自己的站會')] },
+      hl: [9],
+      stats: [['站會', '各隊各一場'], ['看板篩選', '負責人']],
+    },
+    {
+      title: '維運：留一點空間給插單',
+      kind: 'tip',
+      text: ['維運常有**臨時事件**（主機掛了、緊急上線），開案時先**少排一些**（例如只排八成），留空間給插單。', '插單一樣**開單、排進這個 Sprint**，Retro 時才看得出插單吃掉多少時間。'],
+      scene: { zones: TEAMS, blocks: teamTickets([blk('o3', 2, 0, { small: true, label: '2', name: 'IINI-33', tone: 'dark' })]), links: TEAM_LINKS, tags: [tag('o3', '臨時插單')] },
+      hl: [9],
+      stats: [['維運開案只排', '約 80%'], ['插單', '1 張']],
+    },
+    {
+      title: '聯合回顧：偶爾一起開',
+      kind: 'step',
+      text: ['各隊先開自己的 Retro；**偶爾**（例如每 2–3 個 Sprint，或出了跨隊的事故）再開一場**聯合回顧**，只談兩隊之間的事：交接、互相等待、環境與部署。', '結論寫成「**誰、做什麼、哪個 Sprint 前完成**」，下一次開案照著排。'],
+      scene: {
+        blocks: [
+          meet('retro-ops', 0, 0, '回顧', '維運 Retro'),
+          meet('retro-ai', 0, 2.4, '回顧', 'AI Retro'),
+          meet('joint', 2.8, 1.2, '聯合', '聯合回顧', 'accent'),
+          blk('act', 4.8, 1.2, { small: true, label: '誰', name: '誰、做什麼、何時', tone: 'plain', from: 'joint' }),
+        ],
+        links: [lnk('retro-ops', 'joint', { flow: true }), lnk('retro-ai', 'joint', { flow: true }), lnk('joint', 'act')],
+        tags: [tag('joint', '只談跨隊的事'), tag('act', '下次開案照排', { tone: 'plain' })],
+      },
+      hl: [10],
+      stats: [['聯合回顧', '每 2–3 個 Sprint'], ['談什麼', '跨隊的事']],
     },
     {
       title: '在 IINI City 上對應哪裡',
