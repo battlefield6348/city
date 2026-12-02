@@ -879,6 +879,7 @@ export interface HomeView {
   kitchenSlotHits: THREE.Mesh[];
   setCat: (lounger: number | null, pattern: number) => void;
   setGarage: (open: number) => void;
+  setLift: (dy: number) => void; // S222 車庫升降平台往下沉多少（負的）
   setPoolDoor: (open: boolean) => void;
   setHomeUse: (state: HomeUseState) => void;
   setCookingCarry: (avatar: THREE.Object3D, model: string | null) => void;
@@ -1741,7 +1742,16 @@ export function makeHomeView(home: Home, arcades = new HomeArcades()): HomeView 
   const gcx = (gx0 + gx1) / 2;
   const gcz = (gz0 + gz1) / 2;
   const GH = story + 0.04;
-  ext(gw, 0.02, gd, '#b9bcbf', gcx, 0, gcz); // 車庫亮面地坪
+  // 車庫亮面地坪：升降平台（S222，原本 S201 的改裝區）那塊挖開成井口，四周拼起來
+  const lb = home.garageBay;
+  const lx0 = lb.minX - home.center.x, lx1 = lb.maxX - home.center.x, lz0 = lb.minZ - home.center.z, lz1 = lb.maxZ - home.center.z;
+  {
+    const F = '#b9bcbf';
+    ext(gw, 0.02, lz0 - gz0, F, gcx, 0, (gz0 + lz0) / 2);
+    ext(gw, 0.02, gz1 - lz1, F, gcx, 0, (lz1 + gz1) / 2);
+    ext(lx0 - gx0, 0.02, lz1 - lz0, F, (gx0 + lx0) / 2, 0, (lz0 + lz1) / 2);
+    ext(gx1 - lx1, 0.02, lz1 - lz0, F, (lx1 + gx1) / 2, 0, (lz0 + lz1) / 2);
+  }
   for (const b of home.garageWalls) ext(b.maxX - b.minX, GH, b.maxZ - b.minZ, '#f2f1ee', (b.minX + b.maxX) / 2 - home.center.x, 0, (b.minZ + b.maxZ) / 2 - home.center.z);
   ext(gw + 0.2, 0.1, gd + 0.2, '#2b2e33', gcx, GH, gcz); // 平屋頂飾邊
   ext(gw - 0.02, 0.01, gd - 0.02, '#e8e6e1', gcx, GH - 0.012, gcz); // 車庫天花板（屋頂底面是深色飾邊，從裡面看一片黑）
@@ -1779,17 +1789,42 @@ export function makeHomeView(home: Home, arcades = new HomeArcades()): HomeView 
   ext(gw, 0.012, 1.2, '#b0aea8', gcx, 0.004, gz0 - 0.65);
   // 車庫裡天花板兩條燈
   for (const dx of [-gw * 0.25, gw * 0.25]) ext(0.04, 0.01, gd * 0.7, '#fff7e0', gcx + dx, GH - 0.03, gcz, true);
-  // 改裝區（S201）：西半邊地上一圈黃線框、中間斜紋，開車停進框裡按 E
+  // 升降平台（S222 地下車庫展廳）：原本 S201 的改裝區。井口四周一圈黃黑警示邊，井裡四面暗牆往下；
+  // 平台（花紋鋼板）照 setLift 往下沉，車、人一起下去
+  const liftDeck = new THREE.Group();
+  liftDeck.name = 'home-garage-lift';
+  exterior.add(liftDeck);
   {
-    const b = home.garageBay;
-    const bx0 = b.minX - home.center.x, bx1 = b.maxX - home.center.x, bz0 = b.minZ - home.center.z, bz1 = b.maxZ - home.center.z;
-    const bw = bx1 - bx0, bd = bz1 - bz0, bcx = (bx0 + bx1) / 2, bcz = (bz0 + bz1) / 2;
+    const bw = lx1 - lx0, bd = lz1 - lz0, bcx = (lx0 + lx1) / 2, bcz = (lz0 + lz1) / 2;
     const Y = '#f2c230';
-    ext(bw, 0.004, 0.03, Y, bcx, 0.02, bz0);
-    ext(bw, 0.004, 0.03, Y, bcx, 0.02, bz1);
-    ext(0.03, 0.004, bd, Y, bx0, 0.02, bcz);
-    ext(0.03, 0.004, bd, Y, bx1, 0.02, bcz);
-    ext(bw - 0.04, 0.002, bd - 0.04, '#9da3a8', bcx, 0.02, bcz); // 改裝區地坪比車庫亮面地坪深一階
+    ext(bw + 0.06, 0.022, 0.03, Y, bcx, 0, lz0 - 0.015);
+    ext(bw + 0.06, 0.022, 0.03, Y, bcx, 0, lz1 + 0.015);
+    ext(0.03, 0.022, bd, Y, lx0 - 0.015, 0, bcz);
+    ext(0.03, 0.022, bd, Y, lx1 + 0.015, 0, bcz);
+    const pit = mat('#16181b');
+    const wallBox = (w: number, d: number, x: number, z: number) => {
+      const m = new THREE.Mesh(new THREE.BoxGeometry(w, 1.2, d), pit);
+      m.position.set(x, -0.6, z);
+      exterior.add(m);
+    };
+    wallBox(bw, 0.02, bcx, lz0 - 0.01);
+    wallBox(bw, 0.02, bcx, lz1 + 0.01);
+    wallBox(0.02, bd, lx0 - 0.01, bcz);
+    wallBox(0.02, bd, lx1 + 0.01, bcz);
+    const floor = new THREE.Mesh(new THREE.BoxGeometry(bw, 0.02, bd), pit);
+    floor.position.set(bcx, -1.2, bcz);
+    exterior.add(floor);
+    const plate = new THREE.Mesh(new THREE.BoxGeometry(bw - 0.01, 0.04, bd - 0.01), mat('#6b7076'));
+    plate.position.set(bcx, 0.004, bcz); // 頂面 0.024，高過地面挖洞的範圍（−0.03～0.02，見 weatherSurface）
+    plate.receiveShadow = true;
+    liftDeck.add(plate);
+    // 鋼板上的止滑紋（細長淺條），看得出是平台不是地板
+    const rib = mat('#868b91');
+    for (let k = 0; k < 7; k++) {
+      const r = new THREE.Mesh(new THREE.BoxGeometry(bw - 0.12, 0.004, 0.02), rib);
+      r.position.set(bcx, 0.026, lz0 + ((k + 1) * bd) / 8);
+      liftDeck.add(r);
+    }
   }
 
   // 南側後院（2026-11-20 使用者：泳池進得去、跳進去有水花）：木平台架高 HOME_DECK_Y（繞著泳池鋪四塊），泳池池底就是地面、
@@ -3095,6 +3130,9 @@ export function makeHomeView(home: Home, arcades = new HomeArcades()): HomeView 
     ps5Console,
     gta6Case,
     setDoor,
+    setLift(dy: number) {
+      liftDeck.position.y = dy;
+    },
     setGarage(open: number) {
       // 整片往上收：超過門洞頂的橫條捲進捲軸箱（藏起來），底條跟著上去
       const lift = Math.max(0, Math.min(1, open)) * ROLL_TOP;

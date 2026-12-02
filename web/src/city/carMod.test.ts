@@ -26,6 +26,10 @@ describe('carMod', () => {
     const f = paintFactor([0.8, 0.1, 0.1], [0.28, 0.43, 0.64], false);
     expect(f[0] * 0.28).toBeCloseTo(0.8);
     expect(f[2] * 0.64).toBeCloseTo(0.1);
+    // 藍色車身（紅色通道很暗）噴黃色：換算後還是黃色，不會被夾成綠色
+    const blue = [0.017, 0.07, 0.34] as [number, number, number];
+    const y = paintFactor([0.92, 0.6, 0.01], blue, false);
+    expect(y[0] * blue[0]).toBeCloseTo(0.92, 2);
     expect(paintFactor([0.5, 0.5, 0.5], [1, 1, 1], true)).toEqual([0.5 * TEXTURE_BOOST, 0.5 * TEXTURE_BOOST, 0.5 * TEXTURE_BOOST]);
   });
 });

@@ -10,7 +10,14 @@ export const MY_VEHICLES = [
   { name: 'supercar', label: '超跑' },
   { name: 'ae86', label: 'AE86' },
   { name: 'motorcycle', label: '摩托車' },
-  { name: 'nsr250r', label: 'NSR 跑車' }
+  { name: 'nsr250r', label: 'NSR 跑車' },
+  // S222 地下車庫展廳的新車（不寫品牌）
+  { name: 'classic-super', label: '經典超跑' },
+  { name: 'muscle-modern', label: '美式肌肉車' },
+  { name: 'muscle-classic', label: '老派肌肉車' },
+  { name: 'jdm-gt', label: '日系 GT 跑車' },
+  { name: 'jdm-rotary', label: '轉子跑車' },
+  { name: 'luxury-sedan', label: '頂級房車' }
 ] as const;
 export type MyVehicle = (typeof MY_VEHICLES)[number]['name'];
 export const DEFAULT_VEHICLE: MyVehicle = 'sedan';

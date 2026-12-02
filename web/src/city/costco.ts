@@ -163,7 +163,7 @@ export interface Home {
   garageWalls: Box[];
   garageGate: Box; // 自動門：獨立於固定牆，動畫完全開啟後才解除碰撞
   garageSlots: { x: number; z: number; heading: number }[]; // 車庫裡三台能開的車停哪（S201，主機補車，車頭朝車庫門）
-  garageBay: Box; // 車庫西半邊的改裝區（S201）：開車停進來按 E 改裝「我的車」
+  garageBay: Box; // 車庫西半邊的升降平台（S222，原本 S201 的改裝區）：站上去或開車停上去按 E 到地下車庫展廳
   poolDoor: Box; // 南面通往泳池的折疊門（HOME_POOL_DOOR），打開時移除碰撞
   walls: Box[]; // 牆（北面正門留開口）
   props: Box[]; // 一樓家具

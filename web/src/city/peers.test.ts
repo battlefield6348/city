@@ -43,6 +43,11 @@ describe('parsePeer', () => {
     expect(parsePeer({ m: 'walk', x: 0, z: 0, h: 0, g: 'bazooka' }, 7)).toMatchObject({ gun: null });
   });
 
+  it('地圖底下的房間裡開車（S222 展廳）：路面高度照收，不夾到地面那層', () => {
+    expect(parsePeer({ m: 'drive', x: 600, z: 0, h: 0, j: -399.4, v: 0 }, 30)?.jump).toBe(-399.4);
+    expect(parsePeer({ m: 'drive', x: 0, z: 0, h: 0, j: -50, v: 0 }, 30)?.jump).toBe(-2);
+  });
+
   it('通緝星星：載具上照收，超出範圍、走路時當 0', () => {
     const car = { m: 'drive', x: 0, z: 0, h: 0 };
     expect(parsePeer({ ...car, ws: 2 }, 5)?.stars).toBe(2);

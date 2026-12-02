@@ -87,5 +87,6 @@ export function bodyParts(parts: { rgb: [number, number, number]; area: number; 
 export const TEXTURE_BOOST = 1.8;
 export function paintFactor(paint: [number, number, number], base: [number, number, number], textured: boolean): [number, number, number] {
   if (textured) return paint.map((c) => Math.min(8, c * TEXTURE_BOOST)) as [number, number, number];
-  return paint.map((c, i) => Math.min(8, c / Math.max(0.05, base[i]!))) as [number, number, number];
+  // 原色某個通道很暗時倍率要很大（藍色車身的紅色只有 0.02，噴黃色要乘 40 多倍），夾太小會變色（2026-12-01：藍色 GT 噴黃變萊姆綠）
+  return paint.map((c, i) => Math.min(80, c / Math.max(0.01, base[i]!))) as [number, number, number];
 }

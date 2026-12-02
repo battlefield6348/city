@@ -134,6 +134,7 @@ const studyTv = ref<HomeTvState>(TV_OFF);
 const studyDockOpen = ref(false);
 // 車庫改裝（S201）：開車停在住家車庫改裝區時提示按 E，面板開著時暫停城市；改裝只存在這台電腦、只有自己看得到
 const carModBay = ref(false);
+const garageLift = ref<'down' | 'up' | null>(null); // S222 站在（開車停在）升降平台上
 const carModOpen = ref<{ vehicle: string; current: CarMod } | null>(null);
 function closeCarMod() {
   carModOpen.value = null;
@@ -748,6 +749,7 @@ onMounted(async () => {
       if (mode !== 'off' && !beatOn.value && canListenTab()) message.info('🎵 想讓燈光跟著音樂閃？打開手機（T）的「電視」分頁按「舞廳燈跟著音樂」，分享這個分頁的音訊', { duration: 5000 });
     },
     carModBay: (on) => (carModBay.value = on),
+    garageLift: (dir) => (garageLift.value = dir),
     carMod: (vehicle, current) => (carModOpen.value = { vehicle, current }),
     summon: (r, left) => {
       if (r === 'ok') message.success('你的車停在旁邊了');
@@ -2103,6 +2105,7 @@ onBeforeUnmount(offChange);
           </transition>
           <div v-if="cityMode === 'walk' && !rebuildHud && carHint !== 'gunnery' && !locked && !cookView && !view2d && !viewRetro && !retroLabOn && !phoneOpen && !mapOpen && !templeOpen && !gossipOpen && !ps6Open && !workOpen && !arcadeSession && !studyDockOpen && !carModOpen && !springBoardOpen && !springScanning && !dead" class="walk-resume" data-testid="walk-resume">點一下繼續走 · Q 回到俯瞰</div>
           <div v-if="cityMode === 'walk' && carModBay && !carModOpen && !dead" class="car-hint" data-testid="car-mod-hint">按 E 改裝我的車</div>
+          <div v-if="cityMode === 'walk' && garageLift && !dead" class="car-hint" data-testid="garage-lift-hint">{{ garageLift === 'down' ? '升降平台 · 按 E 下到地下車庫' : '升降平台 · 按 E 回到地面車庫' }}</div>
           <div v-if="cityMode === 'walk' && activePigForm && !dead && !view2d" class="car-hint" data-testid="pig-skill-hint">
             {{ PIG_SKILL_HINT[activePigForm] }}
           </div>

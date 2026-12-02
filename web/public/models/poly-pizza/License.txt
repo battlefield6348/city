@@ -43,3 +43,12 @@
 - S202 後院幫寵物豬洗澡（原始檔未修改，載入後縮放）：
   - sprayer.glb：「噴霧器」by milanesa0639 — https://poly.pizza/m/HDfEfa2kHZ（CC-BY 3.0，泥巴坑旁的壓力噴壺，拿起來噴水、噴肥皂）
   - hose-reel.glb：「Reel W/ Hose」by J-Toastie — https://poly.pizza/m/qXBsZPAaYQ（CC-BY 3.0，平台南緣的水管捲盤擺設）
+
+- 地下車庫展廳的車（S222，2026-12-01 使用者挑；CC-BY 3.0 https://creativecommons.org/licenses/by/3.0/ ，須標示作者；檔名不寫品牌，遊戲裡也只顯示車型）：
+  - classic-super.glb：「Ferrari F40」by PuKkBuMXDD — https://poly.pizza/m/RTwim9bhNd
+  - muscle-modern.glb：「2015 Dodge Challenger」by Grzybek — https://poly.pizza/m/1jB8I4t5w4
+  - muscle-classic.glb：「Dodge Charger」by David Sirera — https://poly.pizza/m/4b80hRVxqvv
+  - jdm-gt.glb：「Nissan GTR」by David Sirera — https://poly.pizza/m/a_HKCtYAv2W
+  - jdm-rotary.glb：「Mazda RX-7」by IvOfficial — https://poly.pizza/m/SnIoWlh7S2（載入時拿掉 Logos 節點）
+  - luxury-sedan.glb：「Rolls Royce」by David Sirera — https://poly.pizza/m/3DtJTlxgO_U
+  - 原始檔未修改；載入時同材質零件合併、縮到全長 1.15～1.35
