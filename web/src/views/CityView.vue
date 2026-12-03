@@ -590,7 +590,8 @@ const summonWheel = ref<SummonKind | null | undefined>(undefined); // 叫車輪�
 // 調查兵團角色（S197）多一格馬，格數變了角度跟著重排（場景用同一份 summonSlots）
 const SUMMON_ITEMS = computed(() => {
   const slots = summonSlots(isScout(auth.user));
-  return slots.map((s, i) => ({ ...s, style: { left: `${50 + 36 * Math.sin(summonAngle(i, slots.length))}%`, top: `${50 - 36 * Math.cos(summonAngle(i, slots.length))}%` } }));
+  // AI 城的直升機是飛天車（2026-12-03 使用者）
+  return slots.map((s, i) => ({ ...s, ...(s.kind === 'heli' && cityTheme.value.neon ? { label: '🛸 飛天車' } : {}), style: { left: `${50 + 36 * Math.sin(summonAngle(i, slots.length))}%`, top: `${50 - 36 * Math.cos(summonAngle(i, slots.length))}%` } }));
 });
 const scoped = ref(false);
 // 命中標記（S35 射擊回饋）：每次打中加一（換 key 重播），kill 是打倒
@@ -2240,7 +2241,7 @@ onBeforeUnmount(offChange);
           </div>
           <transition name="fade">
             <div v-if="(carHint || (promptAlone && promptLabel)) && !dead && !templeOpen && (!piloting || driveHintShown)" class="car-hint" data-testid="car-hint">
-              {{ promptLabel ?? (carHint ? CAR_HINT_TEXT[carHint] : '') }}
+              {{ promptLabel ?? (carHint === 'heli' && cityTheme.neon ? '按 F 上飛天車' : carHint ? CAR_HINT_TEXT[carHint] : '') }}
             </div>
           </transition>
           <div v-if="cityMode === 'walk' && !rebuildHud && carHint !== 'gunnery' && !locked && !cookView && !view2d && !viewRetro && !retroLabOn && !phoneOpen && !mapOpen && !templeOpen && !gossipOpen && !ps6Open && !workOpen && !arcadeSession && !studyDockOpen && !carModOpen && !quitCalcOpen && !springBoardOpen && !springScanning && !dead" class="walk-resume" data-testid="walk-resume">點一下繼續走 · Q 回到俯瞰</div>

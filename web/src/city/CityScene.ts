@@ -219,7 +219,7 @@ import { downtownSample, skylineTowers, spanBoxes, spanHit, wallPipeBoxes } from
 import { futureBuildings, keySeed, type FutureScope, type Series } from './futureCity';
 import { FINISHES, glassHook, holoMaterial, ownerDimHook, seriesGeometry, type Finish } from './futureBuildings';
 import { FUTURE_VEHICLES, futureVehicle, PRIVATE_BIKE_ZONES } from './futureVehicles';
-import { CYBER_KIT_URL, cyberKit, disposeCyberKit, futureShopFacade, makeFutureCityHall, makeCyberCity, makeDropship, type CyberCity, type CyberKit } from './cyberpunkModel';
+import { CYBER_KIT_URL, cyberKit, disposeCyberKit, futureShopFacade, makeFutureCityHall, makeCyberCity, makeDropship, makeSkyCar, type CyberCity, type CyberKit } from './cyberpunkModel';
 import { DOOR_DIR, FLOOR_HEIGHT, MODELS, STACKS, doorSide, pickModel, setUrbanOnly, type Kit as ModelKit, type ModelPlacement, type Side } from './model';
 import { cumulative, isGrand, MIN_FLOORS, relative, type Offset, type Rebuild } from './rebuild';
 import { HANG, release, startGame, stepGame, type RebuildGame } from './rebuildGame';
@@ -4183,7 +4183,7 @@ export class CityScene {
       this.dropPeerRig(p);
       this.dropPeerCar(p);
       if (!p.heli) {
-        p.heli = makeHeli(this.aircraft?.heli);
+        p.heli = THEME.neon ? makeSkyCar() : makeHeli(this.aircraft?.heli);
         p.heli.obj.rotation.order = 'YXZ';
         this.scene.add(p.heli.obj);
       }
@@ -7989,14 +7989,14 @@ export class CityScene {
       this.scene.add(next.obj);
       Object.assign(cur, next);
     };
-    if (this.heli) swap(this.heli, makeHeli(k.heli));
+    if (this.heli && !THEME.neon) swap(this.heli, makeHeli(k.heli)); // AI 城是飛天車，不換
     if (this.plane) swap(this.plane, makeSmallPlane(k.plane));
   }
 
   // 在停機坪上放一台新的直升機（第一次、被擊落後換新）
   private spawnHeli(pad: Building) {
     if (this.heli) dropModel(this.scene, this.heli.obj);
-    const m = makeHeli(this.aircraft?.heli);
+    const m = THEME.neon ? makeSkyCar() : makeHeli(this.aircraft?.heli); // AI 城：飛天車（2026-12-03 使用者），開法照直升機
     m.obj.rotation.order = 'YXZ';
     this.scene.add(m.obj);
     this.heli = { ...m, state: { x: pad.x, y: this.roofTop(pad), z: pad.z, heading: 0, vx: 0, vz: 0, vy: 0, spin: 0, roll: 0 }, spin: 0, wreck: null, parked: true };

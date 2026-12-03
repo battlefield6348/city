@@ -651,10 +651,22 @@ export function futureShopFacade(width: number, height: number, depth: number) {
  */
 const DROPSHIP_LEN = 2.3;
 export function makeDropship(): { obj: THREE.Group; rotor: THREE.Object3D; tail: THREE.Object3D } {
-  const model = flyerModels()[1]!;
+  return hoverCraft(1, '#5a74c4', '#0c1430', true);
+}
+
+/**
+ * 玩家開的飛天車（2026-12-03 使用者：AI 城的私人載具不要有直升機，換成飛天車）：取代停機坪那台直升機與 C 輪盤的直升機格，
+ * 開法、碰撞照直升機。用飛天計程車那款（flyerModels 第 1 款）、招牌黃車身、底下青色噴口，沒有警示燈（rotor 空的）。
+ */
+export function makeSkyCar(): { obj: THREE.Group; rotor: THREE.Object3D; tail: THREE.Object3D } {
+  return hoverCraft(0, '#e8d23a', '#2a2408', false);
+}
+
+function hoverCraft(variant: number, paint: string, emissive: string, police: boolean): { obj: THREE.Group; rotor: THREE.Object3D; tail: THREE.Object3D } {
+  const model = flyerModels()[variant]!;
   const body = new THREE.Group();
   const mats: Record<keyof typeof model.parts, () => THREE.Material> = {
-    solid: () => new THREE.MeshLambertMaterial({ vertexColors: true, color: '#5a74c4', emissive: '#0c1430' }),
+    solid: () => new THREE.MeshLambertMaterial({ vertexColors: true, color: paint, emissive }),
     glass: () => new THREE.MeshLambertMaterial({ vertexColors: true, emissive: '#10303a' }),
     glow: () => new THREE.MeshBasicMaterial({ vertexColors: true, toneMapped: false }),
     holo: () => holoMaterial(0.8)
@@ -676,7 +688,7 @@ export function makeDropship(): { obj: THREE.Group; rotor: THREE.Object3D; tail:
   }
   const rotor = new THREE.Group();
   rotor.position.set(0, 0.75, 0.2);
-  for (const [x, c] of [[-0.14, '#ff1e3c'], [0.14, '#1e5bff']] as const) {
+  if (police) for (const [x, c] of [[-0.14, '#ff1e3c'], [0.14, '#1e5bff']] as const) {
     const lamp = new THREE.Mesh(new THREE.BoxGeometry(0.22, 0.06, 0.1), glow(c));
     lamp.position.x = x;
     rotor.add(lamp);
