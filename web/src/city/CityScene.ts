@@ -1456,6 +1456,7 @@ interface ResRig {
 function makeResRig(kit: ResKit[number], model: number, at: { x: number; z: number; heading: number }): ResRig {
   const root = cloneSkinned(kit.scene);
   root.scale.setScalar(kit.scale);
+  root.userData.scale = kit.scale; // UFO 抓人會縮放，放回時照這個（模型原始尺寸是巨人）
   root.traverse((o) => (o.castShadow = o instanceof THREE.Mesh));
   const mixer = new THREE.AnimationMixer(root);
   const actions = Object.fromEntries(
@@ -18723,7 +18724,7 @@ export class CityScene {
         if (rig) {
           rig.shown.x = sp.x;
           rig.shown.z = sp.z;
-          rig.root.scale.setScalar(1);
+          rig.root.scale.setScalar(rig.root.userData.scale as number);
           rig.root.rotation.z = 0;
         }
       }
@@ -22071,12 +22072,12 @@ export class CityScene {
         rig.root.position.set(ufoAbduct.x, ufoAbduct.y, ufoAbduct.z);
         rig.root.rotation.y = ufoAbduct.spin;
         rig.root.rotation.z = Math.sin(ufoAbduct.spin * 2.2) * 0.28;
-        rig.root.scale.setScalar(ufoAbduct.scale);
+        rig.root.scale.setScalar((rig.root.userData.scale as number) * ufoAbduct.scale);
         rig.mixer.update(dt * 2.2);
         continue;
       }
       rig.root.rotation.z = 0;
-      rig.root.scale.setScalar(1);
+      rig.root.scale.setScalar(rig.root.userData.scale as number);
       const s = rig.shown;
       const stun = this.resStun.get(p.id);
       const stunned = stun !== undefined && performance.now() / 1000 - stun.at < STUN_SECONDS && p.state !== 'down';
