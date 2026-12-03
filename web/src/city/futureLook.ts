@@ -157,7 +157,11 @@ export const WALK_LOOK: Partial<FutureLook> = {
   stripGain: 1.15,
   // 2026-12-03 使用者：藍紫色比例再多一點（地面倒影與燈條都要；不是改強度、不動俯瞰）
   // 2026-12-03 使用者：「70% 藍紫」
-  reflectionCool: 0.7
+  reflectionCool: 0.7,
+  // 2026-12-03 使用者截圖：太亮、光害，眼睛不舒服——近看窗與招牌整片過曝、泛光糊成一團（原本 1.15／0.55／0.95）
+  exposure: 0.95,
+  bloomStrength: 0.3,
+  bloomThreshold: 1.15
 };
 
 /** 畫質分級：低畫質關掉泛光、局部光、地面倒影；高畫質局部光數量加倍 */
