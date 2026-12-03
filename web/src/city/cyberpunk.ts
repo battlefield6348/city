@@ -198,7 +198,7 @@ export function cyberDecor(layout: CityLayout): CyberDecor {
 export interface SkyLane { x1: number; z1: number; x2: number; z2: number; y: number }
 // 兩端伸出去多遠：超過俯瞰的霧（ORBIT_VIEW.fogFar 460），飛到盡頭繞回另一頭都在霧裡，看不到車憑空冒出來（2026-12-02 使用者：飛天車不要中途出現、延伸到地圖外）
 export const SKY_MARGIN = 480;
-export const FLYER_GAP = 28; // 同一條航道上平均隔多遠一台（航道拉長了，台數照長度算，城裡的密度跟原本一樣）
+export const FLYER_GAP = 48; // 同一條航道上平均隔多遠一台（2026-12-03 使用者：飛天車減少一點，原本 28）
 export const FLYER_SPEED = 5;
 const MIN_LANE = 12;
 const MAX_LANES = 12;
