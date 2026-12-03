@@ -72,7 +72,8 @@ interface ExhaustDot {
   kind: 'streak' | 'smoke';
 }
 
-export function createPilotUfo(startPos: { x: number; y: number; z: number }, startHeading: number, entrySwoop = false): PilotUfoController {
+/** light：場景一直留著的點光源（借來跟著機身、收掉時強度歸 0）。自己建的話叫出來、收掉時場景點光源數會變，全城受光材質要整批重編譯、卡好幾秒 */
+export function createPilotUfo(startPos: { x: number; y: number; z: number }, startHeading: number, entrySwoop = false, light?: THREE.PointLight): PilotUfoController {
   const root = new THREE.Group();
   const craft = new THREE.Group();
   const body = new THREE.Group();
@@ -108,9 +109,13 @@ export function createPilotUfo(startPos: { x: number; y: number; z: number }, st
   whiteCore.position.y = -0.26;
   body.add(whiteCore);
 
-  const glowLight = new THREE.PointLight(0xe0f2fe, 15, 32, 1.3);
-  glowLight.position.set(0, -0.22, 0);
-  body.add(glowLight);
+  const glowLight = light ?? new THREE.PointLight();
+  glowLight.color.set(0xe0f2fe);
+  glowLight.intensity = 15;
+  glowLight.distance = 32;
+  glowLight.decay = 1.3;
+  const LIGHT_AT = new THREE.Vector3(0, -0.22, 0);
+  if (!light) body.add(glowLight.translateY(LIGHT_AT.y));
 
   // 2) 雙噴射器藍色火光（嚴格置於後方噴嘴之後 z = -0.78，只往 -Z 後方噴射，前方絕不突出）
   const nozzleLocal: [THREE.Vector3, THREE.Vector3] = [
@@ -517,6 +522,10 @@ export function createPilotUfo(startPos: { x: number; y: number; z: number }, st
       whiteHaloMat.opacity = 0.78 * whitePulse;
       whiteCoreMat.opacity = 0.94 * whitePulse;
       glowLight.intensity = (beamGroup.visible ? 22 : 14 + thrust * 6) * whitePulse;
+      if (light) {
+        body.updateWorldMatrix(true, false);
+        glowLight.position.copy(LIGHT_AT).applyMatrix4(body.matrixWorld);
+      }
 
       if (showFlame && thrust > 0.45) {
         const rearX = -Math.sin(heading);
@@ -532,6 +541,7 @@ export function createPilotUfo(startPos: { x: number; y: number; z: number }, st
       return { x: position.x, y: position.y, z: position.z, heading, fovBoost, warpReady, abductedDone };
     },
     dispose() {
+      if (light) light.intensity = 0;
       root.parent?.remove(root);
       root.traverse((c) => {
         const mesh = c as THREE.Mesh;

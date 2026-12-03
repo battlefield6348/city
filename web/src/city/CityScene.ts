@@ -3152,6 +3152,7 @@ export class CityScene {
   private followInside: 'home' | 'club' | null = null; // 跟隨鏡頭上一格在哪個室內（進出時直接跳，不穿牆）
   private readonly carFrustum = new THREE.Frustum();
   private readonly flyerFrustum = new THREE.Frustum();
+  private readonly ufoLight = new THREE.PointLight(0xe0f2fe, 0, 32, 1.3);
   private readonly carProj = new THREE.Matrix4();
   private fogCache: { at: number; far: number; cam: THREE.Vector3; list: THREE.Object3D[] } | null = null; // fogCull 上次算的名單
   private readonly animLod = new WeakMap<object, { acc: number; n: number }>();
@@ -3648,6 +3649,7 @@ export class CityScene {
     s.right = s.top = SHADOW_WIDE;
     s.far = 400;
     this.scene.add(sun, sun.target, this.blobs.mesh);
+    this.scene.add(this.ufoLight); // 可駕駛 UFO 借用（pilotUfo.ts）：一直留在場景、沒在開時強度 0，叫出來收掉才不會讓全城材質重編譯
     this.scene.add(this.city);
     this.scene.add(this.weatherFx.group, this.skyBodies.root, this.fireworks.points);
     // 先建好 instance 顏色：第一次畫之後才建的話，材質已經照「沒有 instance 顏色」編譯了
@@ -6607,7 +6609,7 @@ export class CityScene {
     const gy = this.groundAt({ x: gx, z: gz }, 0);
     const startY = entrySwoop ? gy + 15.5 : Math.max(gy + 2.2, this.feet() + 1.8);
     const startHeading = Math.atan2(-Math.sin(this.camera.rotation.y), -Math.cos(this.camera.rotation.y));
-    this.pilotUfo = createPilotUfo({ x: gx, y: startY, z: gz }, startHeading, entrySwoop);
+    this.pilotUfo = createPilotUfo({ x: gx, y: startY, z: gz }, startHeading, entrySwoop, this.ufoLight);
     this.scene.add(this.pilotUfo.root);
     if (this.avatar) this.avatar.root.visible = false;
     const hint = THEME.neon
@@ -6625,7 +6627,7 @@ export class CityScene {
     const gy = this.groundAt({ x: p.x, z: p.z }, 0);
     this.eye.set(p.x, gy + EYE_HEIGHT, p.z);
     this.jumpY = 0;
-    this.jumpVy = 0;
+    this.jumpV = 0;
     this.pilotUfo.dispose();
     this.pilotUfo = null;
     this.pilotUfoWarpSent = false;
@@ -6773,7 +6775,7 @@ export class CityScene {
 
   // 叫特殊載具（S144）：直升機、飛機、坦克、戰鬥機都只有固定那幾台，叫來放到身旁就直接坐上去——
   // 直升機不是主機的話停著會被主機的位置（hl）拉回停機坪，所以不停著等你按 F；坦克、戰鬥機借基地停著的那台，下車照舊開回基地
-  private summonSpecial(kind: Exclude<SummonKind, 'car' | 'supercar' | 'horse' | 'moto'>) {
+  private summonSpecial(kind: Exclude<SummonKind, 'car' | 'supercar' | 'horse' | 'moto' | 'ufo'>) {
     const now = performance.now() / 1000;
     if (this.summonBlocked()) return this.events.summon?.('blocked');
     const left = this.summonAt + SUMMON_COOLDOWN - now;
