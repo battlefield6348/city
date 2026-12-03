@@ -209,6 +209,14 @@ export function feedAnimal(a: Pick<CityAnimal, 'state' | 'followConn' | 'followL
   if (a.y < 0) a.y = 0;
 }
 
+export interface FlightObstacle {
+  minX: number;
+  maxX: number;
+  minZ: number;
+  maxZ: number;
+  topY: number;
+}
+
 export interface WildlifeCollide {
   boxes: readonly Box[];
   area: Box;
@@ -217,6 +225,90 @@ export interface WildlifeCollide {
   birdRoofs?: readonly BirdRoofSpot[];
   birdOpenSpots?: readonly Point[];
   alleySpots?: readonly Point[];
+  flightObstacles?: readonly FlightObstacle[]; // 建築物／住家／神社立體量體（讓飛行的鳥自動避開牆面與繞飛，不撞牆也不穿屋）
+}
+
+function insideFlightObstacle(p: Point, y: number, obstacles: readonly FlightObstacle[] | undefined, pad = 0.45): FlightObstacle | null {
+  if (!obstacles?.length) return null;
+  for (const o of obstacles) {
+    if (y >= o.topY) continue;
+    if (p.x >= o.minX - pad && p.x <= o.maxX + pad && p.z >= o.minZ - pad && p.z <= o.maxZ + pad) return o;
+  }
+  return null;
+}
+
+function segmentHitsObstacle(
+  p0: Point,
+  p1: Point,
+  yClear: number,
+  obstacles: readonly FlightObstacle[] | undefined,
+  pad = 0.4
+): boolean {
+  if (!obstacles?.length) return false;
+  const dx = p1.x - p0.x;
+  const dz = p1.z - p0.z;
+  for (const o of obstacles) {
+    if (yClear >= o.topY) continue;
+    const minX = o.minX - pad;
+    const maxX = o.maxX + pad;
+    const minZ = o.minZ - pad;
+    const maxZ = o.maxZ + pad;
+    let tMin = 0.06;
+    let tMax = 0.94;
+    if (Math.abs(dx) < 1e-6) {
+      if (p0.x < minX || p0.x > maxX) continue;
+    } else {
+      let tx1 = (minX - p0.x) / dx;
+      let tx2 = (maxX - p0.x) / dx;
+      if (tx1 > tx2) { const tmp = tx1; tx1 = tx2; tx2 = tmp; }
+      tMin = Math.max(tMin, tx1);
+      tMax = Math.min(tMax, tx2);
+      if (tMin > tMax) continue;
+    }
+    if (Math.abs(dz) < 1e-6) {
+      if (p0.z < minZ || p0.z > maxZ) continue;
+    } else {
+      let tz1 = (minZ - p0.z) / dz;
+      let tz2 = (maxZ - p0.z) / dz;
+      if (tz1 > tz2) { const tmp = tz1; tz1 = tz2; tz2 = tmp; }
+      tMin = Math.max(tMin, tz1);
+      tMax = Math.min(tMax, tz2);
+      if (tMin > tMax) continue;
+    }
+    if (tMin <= tMax) return true;
+  }
+  return false;
+}
+
+function steerAroundObstacle(
+  cur: Point,
+  intentX: number,
+  intentZ: number,
+  moveDist: number,
+  obs: FlightObstacle,
+  pad = 0.48
+): Point {
+  const minX = obs.minX - pad;
+  const maxX = obs.maxX + pad;
+  const minZ = obs.minZ - pad;
+  const maxZ = obs.maxZ + pad;
+  const dLeft = Math.abs(cur.x - minX);
+  const dRight = Math.abs(maxX - cur.x);
+  const dNorth = Math.abs(cur.z - minZ);
+  const dSouth = Math.abs(maxZ - cur.z);
+  const best = Math.min(dLeft, dRight, dNorth, dSouth);
+  let outX = cur.x;
+  let outZ = cur.z;
+  if (best === dLeft || best === dRight) {
+    outX = best === dLeft ? Math.min(cur.x, minX - 0.02) : Math.max(cur.x, maxX + 0.02);
+    const dirZ = Math.abs(intentZ) > 1e-4 ? Math.sign(intentZ) : (cur.z >= (minZ + maxZ) * 0.5 ? 1 : -1);
+    outZ = cur.z + dirZ * moveDist;
+  } else {
+    outZ = best === dNorth ? Math.min(cur.z, minZ - 0.02) : Math.max(cur.z, maxZ + 0.02);
+    const dirX = Math.abs(intentX) > 1e-4 ? Math.sign(intentX) : (cur.x >= (minX + maxX) * 0.5 ? 1 : -1);
+    outX = cur.x + dirX * moveDist;
+  }
+  return { x: outX, z: outZ };
 }
 
 function pickBirdFlockSize(rng: () => number, room: number): number {
@@ -270,7 +362,7 @@ function triggerFlockTakeoff(
 export function stepWildlife(
   w: WildlifeWorld,
   dt: number,
-  anchors: { id: number; x: number; z: number }[],
+  anchors: { id: number; x: number; z: number; pig?: boolean }[],
   homeCenter: Point | null,
   poolDoorOpen: boolean,
   rng: () => number = Math.random,
@@ -340,9 +432,19 @@ export function stepWildlife(
     return count;
   };
 
-  const pickBirdLanding = (anchor: Point, preferGround = false): { x: number; z: number; y: number; maxBirds?: number } | null => {
-    const roofs = (collide?.birdRoofs ?? []).filter((rf) => perchLoad(rf) < (rf.maxBirds ?? 2));
-    const opens = collide?.birdOpenSpots ?? [];
+  const pickBirdLanding = (anchor: Point, preferGround = false, fromY = 0): { x: number; z: number; y: number; maxBirds?: number } | null => {
+    const obs = collide?.flightObstacles;
+    const allRoofs = (collide?.birdRoofs ?? []).filter((rf) => perchLoad(rf) < (rf.maxBirds ?? 2));
+    const allOpens = collide?.birdOpenSpots ?? [];
+    // 優先挑「直線飛行不會撞上建築物牆面」且離起飛點夠遠的開闊落點
+    const clearRoofs = allRoofs.filter(
+      (rf) => Math.hypot(rf.x - anchor.x, rf.z - anchor.z) > 1.6 && !segmentHitsObstacle(anchor, rf, Math.max(fromY, rf.y) + 0.15, obs, 0.42)
+    );
+    const clearOpens = allOpens.filter(
+      (op) => Math.hypot(op.x - anchor.x, op.z - anchor.z) > 1.8 && !segmentHitsObstacle(anchor, op, Math.max(fromY, 0) + 0.15, obs, 0.42)
+    );
+    const roofs = clearRoofs.length ? clearRoofs : allRoofs;
+    const opens = clearOpens.length ? clearOpens : allOpens;
     const roofChance = preferGround ? 0.42 : 0.62;
     const preferRoof = roofs.length > 0 && (opens.length === 0 || rng() < roofChance);
     if (preferRoof) {
@@ -374,9 +476,15 @@ export function stepWildlife(
     ).length;
     const needLocalBirds = localBirdsNow < 16;
     const needLocalMice = !nearHome && !nearShrine && localMiceNow < 2;
+    const homeGroundBirds = nearHome && homeCenter
+      ? w.animals.filter(
+          (a) => isBirdSpecies(a.species) && !isFlyingOnlyBird(a.species) && a.y < 0.35 && Math.hypot(a.x - homeCenter.x, a.z - homeCenter.z) < 12
+        ).length
+      : 99;
+    const needHomeGroundBirds = nearHome && homeGroundBirds < 3;
 
-    // 走到新街區（市區／神社／公園等）時，一次可回收最多 3 隻遠方（> 22 單位）沒在跟隨的動物，立刻補生當地鳥群與老鼠
-    if (w.animals.length >= MAX_CITY_ANIMALS - 2 && (needLocalBirds || needLocalMice)) {
+    // 走到新街區（市區／神社／公園等）或住家地上鳥群被趕光時，回收遠方（> 22 單位）沒在跟隨的動物補生當地鳥群與老鼠
+    if (w.animals.length >= MAX_CITY_ANIMALS - 2 && (needLocalBirds || needLocalMice || needHomeGroundBirds)) {
       for (let rec = 0; rec < 3; rec++) {
         let farIdx = -1;
         let farDist = 22;
@@ -396,13 +504,16 @@ export function stepWildlife(
 
     if (w.animals.length < MAX_CITY_ANIMALS) {
       const initialWave = w.animals.length < 30 || needLocalBirds || needLocalMice;
-      w.spawnTimer = initialWave ? 0.45 : 4.5 + rng() * 5.5;
+      w.spawnTimer = initialWave ? 0.45 : needHomeGroundBirds ? 6.5 + rng() * 5.5 : 4.5 + rng() * 5.5;
       const currentMice = w.animals.filter((a) => isMouseSpecies(a.species)).length;
       const currentCats = w.animals.filter((a) => isCatSpecies(a.species)).length;
 
       let species: AnimalSpecies;
       const roll = rng();
-      if ((needLocalMice && roll < 0.35) || (currentMice < MAX_CITY_MICE && !nearHome && !nearShrine && roll < 0.16)) {
+      if (needHomeGroundBirds && !needLocalMice && roll < 0.72) {
+        // 住家地上定期補 2~3 隻黑鳥讓玩家走近驚嚇趕跑
+        species = rng() < 0.55 ? 'bird_crow' : 'bird_raven';
+      } else if ((needLocalMice && roll < 0.35) || (currentMice < MAX_CITY_MICE && !nearHome && !nearShrine && roll < 0.16)) {
         species = 'mouse';
       } else if (needLocalBirds || (nearShrine && roll < 0.88) || (nearHome && roll < 0.78)) {
         // 全城皆保留黑色鳥：45% 高空盤旋群、55% 屋頂／鳥居／空地停駐群
@@ -450,9 +561,19 @@ export function stepWildlife(
         });
       }
     } else if (isBirdSpecies(species)) {
-      // 停駐鳥類：只生成在屋頂／鳥居／石燈籠／空地草坪上；石燈籠等窄小處最多只停 1 隻且精準置中不懸空
+      // 停駐鳥類：住家地上少於 3 隻時優先挑住家周圍空地草坪（且離玩家 3.5m 外，不會憑空冒在腳邊），其餘照屋頂／鳥居／空地分配
       const focusSpot = (nearShrine && shrineCenter) ? shrineCenter : (nearHome && homeCenter) ? homeCenter : anchor;
-      const spot = pickBirdLanding(focusSpot, nearHome || nearShrine);
+      let spot: { x: number; z: number; y: number; maxBirds?: number } | null = null;
+      if (needHomeGroundBirds && homeCenter && collide?.birdOpenSpots?.length && rng() >= 0.32) {
+        const homeOpens = collide.birdOpenSpots.filter(
+          (op) =>
+            Math.hypot(op.x - homeCenter.x, op.z - homeCenter.z) <= 7.5 &&
+            anchors.every((p) => Math.hypot(op.x - p.x, op.z - p.z) >= 3.5)
+        );
+        const pick = homeOpens.length ? homeOpens[Math.floor(rng() * homeOpens.length)]! : null;
+        if (pick) spot = { x: pick.x, z: pick.z, y: 0, maxBirds: 3 };
+      }
+      if (!spot) spot = pickBirdLanding(focusSpot, nearHome || nearShrine);
       const flockId = w.nextId;
       const isRoof = !!spot && spot.y > 0.2;
       const spotCap = spot?.maxBirds ?? (isRoof ? 2 : 4);
@@ -579,7 +700,7 @@ export function stepWildlife(
     const bird = isBirdSpecies(a.species);
     const skyCrow = isFlyingOnlyBird(a.species);
 
-    // 高空盤旋烏鴉：自然從容地在天空畫大圈，不降落到道路上
+    // 高空盤旋烏鴉：自然從容地在天空畫大圈，遇到高樓會自動拉高飛越不穿樓
     if (skyCrow) {
       const c = a.perchOrigin ?? anchors[0] ?? { x: a.x, z: a.z };
       const ang = Math.atan2(a.z - c.z, a.x - c.x) + step * 0.095;
@@ -589,7 +710,12 @@ export function stepWildlife(
       a.heading = Math.atan2(nx - a.x, nz - a.z);
       a.x = nx;
       a.z = nz;
-      a.y = a.targetY + Math.sin(a.age * 0.7 + a.id) * 0.3;
+      const tallHit = insideFlightObstacle({ x: nx, z: nz }, a.y, collide?.flightObstacles, 0.6);
+      if (tallHit && a.targetY < tallHit.topY + 1.2) {
+        a.targetY = tallHit.topY + 1.2;
+      }
+      const wantSkyY = a.targetY + Math.sin(a.age * 0.7 + a.id) * 0.3;
+      a.y += Math.max(-0.9 * step, Math.min(1.4 * step, wantSkyY - a.y));
       a.state = 'fly';
       continue;
     }
@@ -637,11 +763,11 @@ export function stepWildlife(
       }
     }
 
-    // 停駐鳥類受驚起飛（走近住家門口或空地鳥群即可把鳥群趕跑，悠閒拍翅飛往屋頂或另一片空地）
+    // 停駐鳥類受驚起飛（人類走近會把鳥群趕跑；變成豬的玩家靠近不會嚇跑鳥，鳥照自己的節奏自然飛走）
     if (bird && a.state !== 'fly') {
-      const startled = anchors.some((p) => Math.hypot(p.x - a.x, p.z - a.z) < 2.6 && a.y < 1.2);
+      const startled = anchors.some((p) => !p.pig && Math.hypot(p.x - a.x, p.z - a.z) < 2.6 && a.y < 1.2);
       if (startled) {
-        const landing = pickBirdLanding({ x: a.x, z: a.z });
+        const landing = pickBirdLanding({ x: a.x, z: a.z }, false, a.y);
         a.state = 'fly';
         a.stateTimer = 4.0 + rng() * 2.5;
         if (landing) {
@@ -649,10 +775,10 @@ export function stepWildlife(
           a.targetY = landing.y;
           a.perchOrigin = { x: landing.x, z: landing.z };
         } else {
-          a.target = pickRoamTarget({ x: a.x, z: a.z }, 10, rng);
+          a.target = pickRoamTarget({ x: a.x, z: a.z }, 10, rng, collide?.boxes);
           a.targetY = 3.6;
         }
-        triggerFlockTakeoff(w, a, a.target, a.targetY, landing?.maxBirds, () => pickBirdLanding({ x: a.x, z: a.z }, true), rng);
+        triggerFlockTakeoff(w, a, a.target, a.targetY, landing?.maxBirds, () => pickBirdLanding({ x: a.x, z: a.z }, true, a.y), rng);
       }
     }
 
@@ -661,20 +787,45 @@ export function stepWildlife(
       const dx = a.target.x - a.x;
       const dz = a.target.z - a.z;
       const d = Math.hypot(dx, dz);
-      // 最佳化鳥類起飛與滑翔節奏：自然拉升（0.68 單位/秒）＋優雅滑翔（0.58），不快不慢剛剛好
-      const cruiseY = Math.max(a.targetY + 2.2, 3.8);
-      const climbing = d > 1.8 && a.y < cruiseY - 0.6;
-      const wantY = d > 1.8 ? cruiseY : a.targetY;
+      // 最佳化鳥類起飛與滑翔節奏：自然拉升（0.68 單位/秒）＋優雅滑翔（0.58），遇到牆面只快速拉高飛越或改選開闊目標，絕不在牆角抖動卡住
+      const obs = collide?.flightObstacles;
+      const lookDist = Math.min(d, 1.15);
+      const aheadHit = d > 0.35 ? insideFlightObstacle({ x: a.x + (dx / d) * lookDist, z: a.z + (dz / d) * lookDist }, a.y, obs, 0.25) : null;
+      const cruiseY = Math.max(a.targetY + 1.8, aheadHit ? aheadHit.topY + 0.6 : 3.8);
+      const climbing = d > 1.6 && a.y < cruiseY - 0.5;
+      const wantY = d > 1.6 || aheadHit ? cruiseY : a.targetY;
       const dy = wantY - a.y;
-      const maxVertStep = 0.68 * step;
+      const maxVertStep = (aheadHit ? 1.45 : 0.72) * step;
       a.y += Math.max(-maxVertStep, Math.min(maxVertStep, dy));
       const arriveDist = a.targetY > 0.2 ? 0.08 : 0.3;
       if (d > arriveDist) {
-        const spd = climbing ? 0.32 : 0.58;
+        const spd = climbing ? 0.36 : 0.58;
         const move = Math.min(d, spd * step);
-        a.x += (dx / d) * move;
-        a.z += (dz / d) * move;
-        a.heading = Math.atan2(dx, dz);
+        const stepX = (dx / d) * move;
+        const stepZ = (dz / d) * move;
+        let nx = a.x + stepX;
+        let nz = a.z + stepZ;
+        const hit = insideFlightObstacle({ x: nx, z: nz }, a.y, obs, 0.28);
+        if (hit && a.y < hit.topY) {
+          const steered = steerAroundObstacle({ x: a.x, z: a.z }, stepX, stepZ, move, hit, 0.32);
+          nx = steered.x;
+          nz = steered.z;
+          // 若牆面太高擋路且飛行超時，直接換一個開闊目標飛走，絕不在牆邊打轉
+          if (a.stateTimer <= 0 && hit.topY > a.y + 0.9) {
+            const alt = pickBirdLanding({ x: a.x, z: a.z }, true, a.y);
+            if (alt) {
+              a.target = { x: alt.x, z: alt.z };
+              a.targetY = alt.y;
+              a.perchOrigin = { x: alt.x, z: alt.z };
+              a.stateTimer = 4.5;
+            }
+          }
+        }
+        const mvx = nx - a.x;
+        const mvz = nz - a.z;
+        if (Math.hypot(mvx, mvz) > 1e-4) a.heading = Math.atan2(mvx, mvz);
+        a.x = nx;
+        a.z = nz;
       }
       if (d <= arriveDist && Math.abs(a.y - a.targetY) < 0.14) {
         if (a.targetY > 0.2) {
@@ -690,14 +841,14 @@ export function stepWildlife(
       // 屋頂或空地上的鳥類：只在停駐點附近小跳／轉頭，時間到就成群或單隻展翅起飛換點
       if (a.stateTimer <= 0) {
         if (rng() < 0.38) {
-          const landing = pickBirdLanding({ x: a.x, z: a.z });
+          const landing = pickBirdLanding({ x: a.x, z: a.z }, false, a.y);
           if (landing) {
             a.state = 'fly';
             a.stateTimer = 4.5 + rng() * 3;
             a.target = { x: landing.x, z: landing.z };
             a.targetY = landing.y;
             a.perchOrigin = { x: landing.x, z: landing.z };
-            triggerFlockTakeoff(w, a, a.target, a.targetY, landing.maxBirds, () => pickBirdLanding({ x: a.x, z: a.z }, true), rng);
+            triggerFlockTakeoff(w, a, a.target, a.targetY, landing.maxBirds, () => pickBirdLanding({ x: a.x, z: a.z }, true, a.y), rng);
             continue;
           }
         }

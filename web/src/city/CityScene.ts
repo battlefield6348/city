@@ -18414,10 +18414,10 @@ export class CityScene {
     let visitor: { id: number; species: AnimalSpecies; inside: boolean; x: number; y: number; z: number; heading: number; state: 'roam' | 'sit' | 'follow' | 'fly' | 'leave' } | null;
 
     if (this.trafficHost || !this.remoteWildlife) {
-      const anchors: { id: number; x: number; z: number }[] = [];
-      if (this.mode === 'walk' && this.dead === null) anchors.push({ id: -1, x: this.eye.x, z: this.eye.z });
+      const anchors: { id: number; x: number; z: number; pig?: boolean }[] = [];
+      if (this.mode === 'walk' && this.dead === null) anchors.push({ id: -1, x: this.eye.x, z: this.eye.z, pig: !!this.pigForm });
       for (const [id, p] of this.peers) {
-        if (p.state.mode === 'walk' && p.state.pose !== 'die') anchors.push({ id, x: p.shown.x, z: p.shown.z });
+        if (p.state.mode === 'walk' && p.state.pose !== 'die') anchors.push({ id, x: p.shown.x, z: p.shown.z, pig: !!p.state.pig });
       }
       const shrinePos = this.shrine ? this.shrine.root.getWorldPosition(new THREE.Vector3()) : null;
       const shrineCenter = shrinePos ? { x: shrinePos.x, z: shrinePos.z } : null;
@@ -18430,10 +18430,14 @@ export class CityScene {
       const birdRoofs: { x: number; z: number; y: number; maxBirds?: number }[] = [];
       const birdOpenSpots: { x: number; z: number }[] = [];
       const alleySpots: { x: number; z: number }[] = [];
+      const flightObstacles: { minX: number; maxX: number; minZ: number; maxZ: number; topY: number }[] = [];
       if (this.layout) {
         const built = this.layout.buildings.filter((b) => b.builtFloors > 0 && !this.collapses.has(b.key));
         for (const b of built) {
-          birdRoofs.push({ x: b.x, z: b.z, y: this.roofTop(b) });
+          const topY = this.roofTop(b);
+          birdRoofs.push({ x: b.x, z: b.z, y: topY });
+          const half = b.size * 0.5;
+          flightObstacles.push({ minX: b.x - half, maxX: b.x + half, minZ: b.z - half, maxZ: b.z + half, topY: Math.max(0.5, topY - 0.18) });
         }
         for (const b of this.layout.buildings) {
           if (b.builtFloors === 0) birdOpenSpots.push({ x: b.x, z: b.z });
@@ -18466,6 +18470,11 @@ export class CityScene {
         }
       }
       if (this.home) {
+        // 住家本體與車庫立體避障（鳥起飛與飛行中自動避開牆面與繞飛，絕不撞牆或穿屋）
+        flightObstacles.push(
+          { minX: this.home.box.minX, maxX: this.home.box.maxX, minZ: this.home.box.minZ, maxZ: this.home.box.maxZ, topY: HOME_H - 0.18 },
+          { minX: this.home.garage.minX, maxX: this.home.garage.maxX, minZ: this.home.garage.minZ, maxZ: this.home.garage.maxZ, topY: HOME_STORY - 0.12 }
+        );
         // 住家外緣黑屋頂正上方（精準貼齊屋頂高度 HOME_H，絕不懸空）與周圍草坪空地
         birdRoofs.push(
           { x: this.home.center.x - 2.6, z: this.home.center.z - 2.25, y: HOME_H, maxBirds: 2 },
@@ -18507,6 +18516,15 @@ export class CityScene {
           const p = sw(lx, 0, lz);
           birdOpenSpots.push({ x: p.x, z: p.z });
         }
+        const s1 = sw(-2.3, 0, -2.5);
+        const s2 = sw(2.3, 0, 1.8);
+        flightObstacles.push({
+          minX: Math.min(s1.x, s2.x),
+          maxX: Math.max(s1.x, s2.x),
+          minZ: Math.min(s1.z, s2.z),
+          maxZ: Math.max(s1.z, s2.z),
+          topY: 2.1,
+        });
       }
       if (this.homePigPen) {
         // 豬圈屋頂（斜屋頂中心 z = +1.28、精準頂面高度 y = 0.975）左右各限 1 隻（相距 2.7m 不群聚不懸空），另於北側木柱頂（y = 0.515）留 1 處單鳥落點
@@ -18526,7 +18544,7 @@ export class CityScene {
         ...(this.driving ? [{ x: this.driving.state.x, z: this.driving.state.z }] : []),
       ];
       const collide = this.walkArea
-        ? { boxes: wildlifeBoxes, area: this.walkArea, npcs, cars, birdRoofs, birdOpenSpots, alleySpots }
+        ? { boxes: wildlifeBoxes, area: this.walkArea, npcs, cars, birdRoofs, birdOpenSpots, alleySpots, flightObstacles }
         : undefined;
       const ev = stepWildlife(this.wildlife, dt, anchors, homeCenter, this.homePoolDoorOpen, Math.random, shrineCenter, collide);
       if (this.walkArea) {

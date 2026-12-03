@@ -69,4 +69,64 @@ describe('cityWildlife（街頭貓狗、小巷老鼠、屋頂／空地／高空�
     expect(ev2.visitorLeft).toBeDefined();
     expect(w.visitor).toBeNull();
   });
+
+  it('停駐鳥類受驚起飛會避開建築物方向，且飛行中不會穿入牆體', () => {
+    const w = createWildlifeWorld(() => 0.5);
+    w.spawnTimer = 999;
+    w.animals.push({
+      id: 1,
+      species: 'bird_crow',
+      x: 0,
+      y: 0,
+      z: -3.5,
+      heading: 0,
+      state: 'sit',
+      target: { x: 0, z: -3.5 },
+      targetY: 0,
+      perchOrigin: { x: 0, z: -3.5 },
+      age: 0,
+      life: 120,
+      stateTimer: 10,
+      followConn: null,
+      followLeft: 0,
+    });
+    const house = { minX: -4, maxX: 4, minZ: -2.2, maxZ: 2.2, topY: 4.0 };
+    const collide = {
+      boxes: [],
+      area: { minX: -50, maxX: 50, minZ: -50, maxZ: 50 },
+      npcs: [],
+      birdRoofs: [],
+      // 一個在房子正後方（穿屋）、一個在前方開闊處（不穿屋）
+      birdOpenSpots: [
+        { x: 0, z: 6 },
+        { x: 0, z: -10 },
+      ],
+      flightObstacles: [house],
+    };
+
+    // 變成豬的玩家走近不會嚇跑鳥
+    stepWildlife(w, 0.1, [{ id: -1, x: 0, z: -2.6, pig: true }], { x: 0, z: 0 }, true, () => 0.01, null, collide);
+    expect(w.animals[0]!.state).toBe('sit');
+
+    // 人類玩家走近會驚嚇鳥類起飛
+    stepWildlife(w, 0.1, [{ id: -1, x: 0, z: -2.6 }], { x: 0, z: 0 }, true, () => 0.01, null, collide);
+    const bird = w.animals[0]!;
+    expect(bird.state).toBe('fly');
+    // 應自動避開穿過房子的 {x:0, z:6}，改選開闊處 {x:0, z:-10}
+    expect(bird.target.z).toBeLessThan(-4);
+
+    // 即使強制將目標設在房子對面，飛行過程也絕不能在屋頂高度以下穿入屋內
+    bird.target = { x: 0, z: 6 };
+    bird.targetY = 0;
+    for (let i = 0; i < 60; i++) {
+      stepWildlife(w, 0.1, [{ id: -1, x: 30, z: 30 }], { x: 0, z: 0 }, true, () => 0.5, null, collide);
+      const insideHouse =
+        bird.y < house.topY - 0.1 &&
+        bird.x > house.minX &&
+        bird.x < house.maxX &&
+        bird.z > house.minZ &&
+        bird.z < house.maxZ;
+      expect(insideHouse).toBe(false);
+    }
+  });
 });
