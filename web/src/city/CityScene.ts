@@ -13273,7 +13273,6 @@ export class CityScene {
         // 木頭豬飛葉快刀命中其他玩家造成 20 點傷害
         for (const [id, peer] of this.peers) {
           if (peer.state.mode !== 'walk' || peer.state.pose === 'die' || peer.state.pig === 'ghost') continue;
-      if (poisonBubble && peer.state.pig === 'green') continue; // 同為病毒豬不互相毒傷
           if (Math.hypot(peer.shown.x - leaf.x, peer.shown.z - leaf.z) < 0.36) {
             this.hits.push({ to: id, w: 'punch' });
             this.markHit(id);
@@ -17883,6 +17882,7 @@ export class CityScene {
     const fz = Math.cos(h);
     for (const [id, peer] of this.peers) {
       if (peer.state.mode !== 'walk' || peer.state.pose === 'die' || peer.state.pig === 'ghost') continue;
+      if (poisonBubble && peer.state.pig === 'green') continue; // 同為病毒豬不互相毒傷
       const dx = peer.shown.x - origin.x;
       const dz = peer.shown.z - origin.z;
       const dist = Math.hypot(dx, dz);
@@ -18460,9 +18460,10 @@ export class CityScene {
       const wildlifeBoxes = this.homePigPen
         ? [...this.walkBoxes, ...homePigPenBoxes(this.homePigPen, 0.16), ...homePigPenExcludeBox(this.homePigPen, 0.2)]
         : this.walkBoxes;
+      const tr = this.traffic?.state;
       const cars: { x: number; z: number }[] = [
-        ...(this.traffic?.state.cars.map((c) => ({ x: c.x, z: c.z })) ?? []),
-        ...(this.driving ? [{ x: this.driving.car.x, z: this.driving.car.z }] : []),
+        ...(tr ? tr.cars.map((c) => carPose(tr, c)) : []),
+        ...(this.driving ? [{ x: this.driving.state.x, z: this.driving.state.z }] : []),
       ];
       const collide = this.walkArea
         ? { boxes: wildlifeBoxes, area: this.walkArea, npcs, cars, birdRoofs, birdOpenSpots, alleySpots }

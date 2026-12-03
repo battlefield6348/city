@@ -101,7 +101,7 @@ function clampToBounds(p: Point, bounds: Box): Point {
 }
 
 // 沿一個軸走：路徑上碰到方框就停在牆前（一步再大也不會穿過去）；起點已在方框裡的不擋，才走得出來
-function sweep(from: number, to: number, across: number, boxes: Box[], axis: 'x' | 'z'): number {
+function sweep(from: number, to: number, across: number, boxes: readonly Box[], axis: 'x' | 'z'): number {
   let end = to;
   for (const b of boxes) {
     const [lo, hi, alo, ahi] = axis === 'x' ? [b.minX, b.maxX, b.minZ, b.maxZ] : [b.minZ, b.maxZ, b.minX, b.maxX];
@@ -113,7 +113,7 @@ function sweep(from: number, to: number, across: number, boxes: Box[], axis: 'x'
 }
 
 /** 從 pos 走 (dx, dz)：兩個軸分開算，撞牆時另一個軸照走，就是沿牆滑；不出邊界。 */
-export function moveWithin(pos: Point, dx: number, dz: number, boxes: Box[], bounds: Box): Point {
+export function moveWithin(pos: Point, dx: number, dz: number, boxes: readonly Box[], bounds: Box): Point {
   // x 先夾進邊界再掃 z，z 才是用實際站的位置算
   const { x } = clampToBounds({ x: sweep(pos.x, pos.x + dx, pos.z, boxes, 'x'), z: pos.z }, bounds);
   const z = sweep(pos.z, pos.z + dz, x, boxes, 'z');
