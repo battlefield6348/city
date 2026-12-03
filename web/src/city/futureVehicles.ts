@@ -63,6 +63,12 @@ class VB {
     }
   }
 
+  /** 兩輪：輪胎加一圈發光無輻輪框（機車用；bakeByMaterial 會整台合成一塊，名字不用分輪） */
+  wheel2(z: number, r: number, tw: number, rim: string) {
+    this.add('tire', '#1b2027', new THREE.CylinderGeometry(r, r, tw, 20).rotateZ(Math.PI / 2).translate(0, r, z));
+    this.add('rim', rim, new THREE.TorusGeometry(r * 0.72, r * 0.07, 6, 24).rotateY(Math.PI / 2).translate(0, r, z));
+  }
+
   private add(mat: string, hex: string, geo: THREE.BufferGeometry, name?: string) {
     const g = geo.index ? geo.toNonIndexed() : geo;
     if (g !== geo) geo.dispose();
@@ -214,9 +220,260 @@ function techBus(v: VB) {
   v.wheels(6.0, 2.2, 0.48, 0.34, '#a9b8c3', 3.0, -3.0);
 }
 
+// ── 私人載具的賽博龐克樣貌（S225，2026-12-03 使用者：私人載具也全部換成賽博龐克特有的樣貌）──
+// 我的車、展廳、AE86、台灣車款、三台機車在 AI 城換成原創造型（不仿任何遊戲或品牌）：2077 招牌黃／青／警示紅點綴、裝甲板、外露管線、底盤霓虹條、百葉後窗。
+// 車身（mat 'body'）要是面積最大的亮色塊、亮度不能太暗（carMod.bodyParts 跳過暗色），烤漆才換得到；機車照材質分區（PRIVATE_BIKE_ZONES）
+const NEON_Y = '#fcee0a';
+const NEON_C = '#00f0ff';
+const NEON_R = '#ff003c';
+const ARMOR = '#3a424c';
+const CHROME = '#9aa7b0';
+
+/** 底盤霓虹條（兩側＋車頭），車身底下一圈 */
+function underglow(v: VB, len: number, w: number, hex: string, y = 0.26) {
+  for (const x of [-w / 2, w / 2]) v.box('neon', hex, 0.03, 0.03, len * 0.8, x, y, 0);
+}
+/** 百葉後窗：一排橫條 */
+function louvers(v: VB, w: number, y0: number, y1: number, z0: number, z1: number, n = 5) {
+  for (let i = 0; i < n; i++) {
+    const t = (i + 0.5) / n;
+    v.box('trim', TRIM, w, 0.035, 0.05, 0, y0 + (y1 - y0) * t, z0 + (z1 - z0) * t);
+  }
+}
+
+// 街頭漂移掀背（AE86 那格）：方正 80 年代掀背、上白下黑雙色、掀蓋式頭燈、側面霓虹紅條、百葉後窗
+function driftHatch(v: VB) {
+  v.side('body', '#eeeade', [[-2.0, 0.55], [2.0, 0.55], [2.08, 0.8], [1.15, 0.92], [-1.95, 0.98], [-2.08, 0.75]], 1.66);
+  v.side('trim', '#272d31', [[-2.06, 0.26], [2.06, 0.26], [2.1, 0.56], [-2.1, 0.56]], 1.68);
+  v.side('window glass', GLASS, [[1.1, 0.93], [0.45, 1.4], [-1.25, 1.42], [-1.9, 0.98]], 1.5);
+  v.box('body', '#eeeade', 1.4, 0.05, 1.6, 0, 1.42, -0.4);
+  louvers(v, 1.36, 1.0, 1.36, -1.85, -1.35);
+  for (const x of [-0.55, 0.55]) v.box('trim', '#272d31', 0.42, 0.1, 0.32, x, 0.98, 1.75);
+  for (const s of [-1, 1]) v.box('neon', NEON_R, 0.02, 0.05, 3.4, s * 0.845, 0.6, 0);
+  v.box('headlight', '#fff6d8', 1.2, 0.06, 0.03, 0, 0.7, 2.09);
+  v.box('taillight', NEON_R, 1.5, 0.08, 0.03, 0, 0.8, -2.09);
+  underglow(v, 4, 1.5, NEON_C);
+  v.wheels(2.45, 1.46, 0.3, 0.24, CHROME);
+}
+
+// 楔形超跑（展廳經典超跑）：刀鋒楔形、剪刀門線、側面進氣格柵、尾部全寬燈條、黃色車身
+function wedgeSuper(v: VB) {
+  v.side('body', NEON_Y, [[-2.3, 0.2], [2.3, 0.2], [2.4, 0.32], [0.9, 0.7], [-1.6, 0.78], [-2.32, 0.7], [-2.36, 0.36]], 2.0);
+  v.side('window glass', GLASS, [[0.85, 0.71], [0.15, 1.0], [-1.0, 0.98], [-1.55, 0.78]], 1.4);
+  for (const s of [-1, 1]) for (let i = 0; i < 4; i++) v.box('trim', TRIM, 0.03, 0.04, 0.6, s * 1.0, 0.42 + i * 0.07, -0.7);
+  v.box('trim', ARMOR, 2.02, 0.08, 4.4, 0, 0.24, 0);
+  v.box('headlight', '#eafcff', 1.6, 0.025, 0.03, 0, 0.36, 2.35);
+  v.box('taillight', NEON_R, 1.96, 0.04, 0.03, 0, 0.62, -2.34);
+  underglow(v, 4.4, 1.9, NEON_Y, 0.2);
+  v.wheels(2.75, 1.74, 0.34, 0.3, '#2f3c46', 1.45, -1.3);
+}
+
+// 裝甲肌肉車（展廳美式肌肉車）：長車頭、螺栓裝甲板、車頂防滾架、前保桿撞角
+function armoredMuscle(v: VB) {
+  v.side('body', '#8a2a35', [[-2.4, 0.3], [2.4, 0.3], [2.48, 0.72], [0.6, 0.86], [-2.0, 0.92], [-2.46, 0.76]], 1.95);
+  v.side('window glass', GLASS, [[0.55, 0.86], [0.05, 1.3], [-1.2, 1.3], [-1.85, 0.92]], 1.6);
+  v.box('body', '#8a2a35', 1.5, 0.05, 1.2, 0, 1.3, -0.55);
+  for (const s of [-1, 1]) {
+    v.box('armor', ARMOR, 0.04, 0.3, 3.2, s * 0.98, 0.55, 0);
+    for (let i = 0; i < 6; i++) v.box('trim', CHROME, 0.05, 0.04, 0.04, s * 1.0, 0.66, -1.4 + i * 0.56);
+  }
+  for (const x of [-0.72, 0.72]) v.box('trim', TRIM, 0.06, 0.4, 0.06, x, 1.32, -1.15);
+  v.box('trim', TRIM, 1.5, 0.06, 0.06, 0, 1.7, -1.15);
+  v.box('trim', ARMOR, 2.1, 0.22, 0.18, 0, 0.45, 2.5);
+  v.box('headlight', '#fff3d2', 1.6, 0.05, 0.03, 0, 0.66, 2.49);
+  v.box('taillight', NEON_R, 1.8, 0.06, 0.03, 0, 0.76, -2.47);
+  underglow(v, 4.4, 1.85, NEON_R);
+  v.wheels(2.95, 1.76, 0.38, 0.34, '#414d59');
+}
+
+// 老派改裝肌肉車（展廳老派肌肉車）：長車頭頂出增壓器與進氣口、外露排氣管、尾鰭、鍍鉻保桿
+function blownMuscle(v: VB) {
+  v.side('body', '#2f7d8c', [[-2.5, 0.32], [2.5, 0.32], [2.55, 0.7], [0.5, 0.82], [-1.7, 0.86], [-2.55, 0.8]], 1.95);
+  v.side('window glass', GLASS, [[0.45, 0.82], [0.0, 1.25], [-1.1, 1.25], [-1.6, 0.86]], 1.6);
+  v.box('body', '#2f7d8c', 1.45, 0.05, 1.1, 0, 1.25, -0.55);
+  v.box('trim', CHROME, 0.5, 0.22, 0.6, 0, 0.92, 1.4);
+  v.box('trim', TRIM, 0.4, 0.16, 0.15, 0, 1.08, 1.6);
+  for (const s of [-1, 1]) {
+    v.box('trim', CHROME, 0.09, 0.09, 1.5, s * 1.03, 0.4, -1.6);
+    v.box('body', '#2f7d8c', 0.05, 0.22, 0.7, s * 0.9, 0.98, -2.1);
+  }
+  for (const z of [2.56, -2.56]) v.box('trim', CHROME, 2.0, 0.1, 0.08, 0, 0.42, z);
+  v.box('headlight', '#fff3d2', 1.5, 0.08, 0.03, 0, 0.62, 2.56);
+  v.box('taillight', NEON_R, 1.7, 0.06, 0.03, 0, 0.74, -2.56);
+  underglow(v, 4.4, 1.85, NEON_C);
+  v.wheels(3.0, 1.74, 0.38, 0.32, CHROME);
+}
+
+// 寬體 GT（展廳日系 GT）：外擴輪拱、前保桿風刀、大型雙層尾翼、側面青色條紋
+function widebodyGT(v: VB) {
+  v.side('body', '#d8dde2', [[-2.3, 0.26], [2.3, 0.26], [2.38, 0.56], [1.25, 0.78], [-1.85, 0.86], [-2.36, 0.78], [-2.4, 0.4]], 1.9);
+  v.side('window glass', GLASS, [[1.2, 0.79], [0.35, 1.22], [-1.0, 1.22], [-1.75, 0.86]], 1.5);
+  v.box('body', '#d8dde2', 1.35, 0.05, 1.2, 0, 1.22, -0.3);
+  for (const s of [-1, 1]) for (const z of [1.45, -1.35]) v.box('body', '#d8dde2', 0.14, 0.18, 1.1, s * 1.0, 0.68, z);
+  for (const s of [-1, 1]) v.box('neon', NEON_C, 0.02, 0.06, 3.0, s * 0.96, 0.5, 0);
+  v.box('trim', TRIM, 2.1, 0.04, 0.3, 0, 0.3, 2.35);
+  for (const x of [-0.7, 0.7]) v.box('trim', TRIM, 0.06, 0.35, 0.12, x, 1.0, -2.1);
+  v.box('trim', TRIM, 2.1, 0.05, 0.4, 0, 1.2, -2.15);
+  v.box('trim', NEON_R, 2.1, 0.02, 0.05, 0, 1.24, -2.35);
+  v.box('headlight', '#eafcff', 1.6, 0.04, 0.03, 0, 0.5, 2.37);
+  v.box('taillight', NEON_R, 1.8, 0.05, 0.03, 0, 0.72, -2.4);
+  underglow(v, 4.2, 1.95, NEON_C);
+  v.wheels(2.8, 1.86, 0.36, 0.34, '#2f3c46', 1.45, -1.35);
+}
+
+// 轉子跑車（展廳轉子跑車）：短而低的流線車身、掀蓋頭燈、鴨尾、全寬紅色燈帶、洋紅點綴
+function rotaryCoupe(v: VB) {
+  v.side('body', '#b83a6a', [[-2.05, 0.24], [2.05, 0.24], [2.12, 0.46], [1.0, 0.72], [-1.7, 0.8], [-2.08, 0.86], [-2.12, 0.4]], 1.78);
+  v.side('window glass', GLASS, [[0.95, 0.73], [0.2, 1.1], [-0.9, 1.1], [-1.6, 0.8]], 1.4);
+  v.box('body', '#b83a6a', 1.25, 0.04, 1.0, 0, 1.1, -0.35);
+  for (const x of [-0.55, 0.55]) v.box('trim', TRIM, 0.4, 0.08, 0.3, x, 0.66, 1.65);
+  v.box('body', '#b83a6a', 1.7, 0.05, 0.25, 0, 0.9, -2.0, -0.2);
+  v.box('headlight', '#eafcff', 1.2, 0.03, 0.03, 0, 0.42, 2.11);
+  v.box('taillight', NEON_R, 1.7, 0.06, 0.03, 0, 0.72, -2.12);
+  underglow(v, 3.8, 1.7, '#ff2bd6');
+  v.wheels(2.45, 1.58, 0.32, 0.26, CHROME, 1.25, -1.2);
+}
+
+// 企業高管房車（展廳頂級房車）：加長、厚重、隱私黑玻璃、鍍鉻格柵與腰線、車尾企業識別燈
+function execLimo(v: VB) {
+  v.side('body', '#5d6b7a', [[-2.7, 0.32], [2.7, 0.32], [2.76, 0.78], [1.6, 0.92], [-2.3, 0.98], [-2.76, 0.84]], 2.0);
+  v.side('window glass', '#121a22', [[1.55, 0.93], [0.9, 1.5], [-1.9, 1.5], [-2.3, 0.98]], 1.8);
+  v.box('body', '#5d6b7a', 1.75, 0.05, 2.7, 0, 1.5, -0.5);
+  for (const s of [-1, 1]) v.box('trim', CHROME, 0.02, 0.03, 4.8, s * 1.0, 0.86, 0);
+  for (let i = 0; i < 6; i++) v.box('trim', CHROME, 1.0, 0.025, 0.03, 0, 0.5 + i * 0.05, 2.77);
+  v.box('headlight', '#eafcff', 1.8, 0.03, 0.03, 0, 0.82, 2.77);
+  v.box('taillight', NEON_C, 1.9, 0.04, 0.03, 0, 0.88, -2.77);
+  underglow(v, 5, 1.95, NEON_C);
+  v.wheels(3.4, 1.8, 0.38, 0.28, CHROME);
+}
+
+// 迷你電動發財車：車頭前置的小駕駛艙、後斗堆貨櫃與霓虹小招牌、車頂天線
+function keiVan(v: VB) {
+  v.side('body', '#4cbbaa', [[0.6, 0.35], [2.0, 0.35], [2.05, 0.9], [1.9, 1.6], [0.6, 1.62]], 1.6);
+  v.side('window glass', GLASS, [[2.06, 0.95], [1.92, 1.52], [1.3, 1.54], [1.3, 0.95]], 1.62, 0, 0.02);
+  v.box('trim', ARMOR, 1.62, 0.12, 2.6, 0, 0.55, -0.7);
+  for (const s of [-1, 1]) v.box('trim', ARMOR, 0.04, 0.32, 2.6, s * 0.8, 0.75, -0.7);
+  v.box('crate', '#d7a449', 0.7, 0.45, 0.8, -0.35, 0.83, -0.4);
+  v.box('crate', '#61788c', 0.65, 0.55, 0.7, 0.35, 0.83, -1.3);
+  v.box('sign', '#ff2bd6', 0.03, 0.22, 0.9, 0.82, 1.15, -0.7);
+  v.cyl('trim', TRIM, 0.015, 0.5, 0.6, 1.62, 1.0, 6);
+  v.box('headlight', '#fff3d2', 1.2, 0.06, 0.03, 0, 0.85, 2.06);
+  v.box('taillight', NEON_R, 1.3, 0.06, 0.03, 0, 0.7, -2.0);
+  underglow(v, 3.6, 1.5, NEON_Y);
+  v.wheels(2.6, 1.42, 0.28, 0.22, '#a9b8c3', 1.45, -1.15);
+}
+
+// 城市貨卡（一噸半）：方正駕駛室、帶 LED 跑馬燈的貨廂、側面警示斜紋
+function cityTruck(v: VB) {
+  v.side('body', '#c4cbcd', [[1.2, 0.4], [2.8, 0.4], [2.86, 1.0], [2.65, 1.95], [1.2, 2.0]], 1.95);
+  v.side('window glass', GLASS, [[2.87, 1.05], [2.68, 1.85], [2.0, 1.88], [2.0, 1.05]], 1.97, 0, 0.02);
+  v.box('cargo', ARMOR, 1.95, 1.7, 3.8, 0, 1.3, -0.85);
+  for (const s of [-1, 1]) {
+    v.box('sign', NEON_Y, 0.02, 0.18, 3.4, s * 0.985, 2.0, -0.85);
+    for (let i = 0; i < 6; i++) v.box('trim', i % 2 ? NEON_Y : TRIM, 0.02, 0.14, 0.5, s * 0.985, 0.55, -2.4 + i * 0.6);
+  }
+  v.box('headlight', '#fff3d2', 1.6, 0.07, 0.03, 0, 1.0, 2.87);
+  v.box('taillight', NEON_R, 1.8, 0.08, 0.03, 0, 0.7, -2.76);
+  v.wheels(3.6, 1.8, 0.42, 0.32, '#414d59', 2.0, -1.6);
+}
+
+// 膠囊小車（國民車）：短泡泡車身、一體圓頂玻璃、車頭一條青色燈眉
+function bubbleCar(v: VB) {
+  v.side('body', '#e8c58e', [[-1.4, 0.28], [1.4, 0.28], [1.5, 0.6], [1.2, 0.95], [-1.3, 0.98], [-1.48, 0.6]], 1.5);
+  v.side('window glass', GLASS, [[1.15, 0.94], [0.55, 1.5], [-0.8, 1.52], [-1.3, 1.0]], 1.38);
+  v.box('neon', NEON_C, 1.2, 0.04, 0.03, 0, 0.92, 1.42);
+  v.box('trim', ARMOR, 1.52, 0.08, 2.7, 0, 0.36, 0);
+  v.box('taillight', NEON_R, 1.1, 0.05, 0.03, 0, 0.75, -1.48);
+  underglow(v, 2.4, 1.4, NEON_C);
+  v.wheels(1.9, 1.3, 0.27, 0.2, '#edf0e4');
+}
+
+// 霓虹小黃：黃色斜背車身、黑色格紋腰帶、車頂全息計程燈牌
+function neonCab(v: VB) {
+  techSedan(v, NEON_Y);
+  for (const s of [-1, 1]) for (let i = 0; i < 10; i++) v.box('trim', i % 2 ? TRIM : NEON_Y, 0.02, 0.1, 0.4, s * 0.965, 0.62, -2.0 + i * 0.4);
+  v.box('trim', TRIM, 0.8, 0.06, 0.3, 0, 1.4, -0.2);
+  v.box('neon', NEON_C, 0.7, 0.22, 0.04, 0, 1.55, -0.2);
+  underglow(v, 4.2, 1.85, NEON_C);
+}
+
+// 回收清運車：駕駛室加壓縮貨廂、後方傾斜機構、側面黃黑警示斜紋與琥珀旋轉燈
+function compactor(v: VB) {
+  v.side('body', '#87939b', [[2.0, 0.42], [3.6, 0.42], [3.66, 1.05], [3.45, 2.05], [2.0, 2.1]], 2.0);
+  v.side('window glass', GLASS, [[3.67, 1.1], [3.48, 1.95], [2.75, 1.98], [2.75, 1.1]], 2.02, 0, 0.02);
+  v.side('cargo', '#4f6a5c', [[-3.6, 0.5], [1.9, 0.5], [1.9, 2.4], [-3.0, 2.5], [-3.65, 1.6]], 2.0);
+  for (const s of [-1, 1]) for (let i = 0; i < 10; i++) v.box('trim', i % 2 ? NEON_Y : TRIM, 0.02, 0.2, 0.5, s * 1.0, 0.65, -3.2 + i * 0.5);
+  v.box('trim', ARMOR, 1.9, 1.2, 0.2, 0, 1.0, -3.65);
+  for (const x of [-0.6, 0.6]) v.cyl('headlight', '#ffb347', 0.08, 0.1, x, 2.1, 3.0);
+  v.box('headlight', '#fff3d2', 1.6, 0.07, 0.03, 0, 1.05, 3.67);
+  v.box('taillight', NEON_R, 1.8, 0.08, 0.03, 0, 0.7, -3.76);
+  v.wheels(5.0, 1.86, 0.46, 0.34, '#414d59', 2.6, -2.4);
+}
+
+// ── 機車：mat 照 PRIVATE_BIKE_ZONES 分區（body 車殼烤漆、seat 座墊、frame 車架） ──
+// 光速重機（摩托車）：長而低的前傾整流罩、一體式車殼、外露散熱鰭、發光無輻輪
+function hyperBike(v: VB) {
+  v.wheel2(1.25, 0.36, 0.2, NEON_R);
+  v.wheel2(-1.2, 0.38, 0.26, NEON_R);
+  v.side('body', '#c8283c', [[-1.6, 0.55], [-0.6, 0.62], [0.9, 0.62], [1.55, 0.8], [1.2, 1.2], [0.3, 1.0], [-0.9, 0.98], [-1.55, 0.86]], 0.46);
+  v.side('frame', '#5c6670', [[-1.2, 0.36], [1.25, 0.36], [1.2, 0.6], [-1.15, 0.6]], 0.26);
+  v.side('seat', '#2a2a30', [[-1.05, 0.96], [0.1, 0.98], [0.1, 1.06], [-1.0, 1.08]], 0.34);
+  for (let i = 0; i < 4; i++) v.box('trim', TRIM, 0.48, 0.03, 0.06, 0, 0.66 + i * 0.07, 0.3);
+  v.box('window glass', GLASS, 0.32, 0.03, 0.4, 0, 1.18, 1.15, 0.6);
+  v.box('headlight', '#eafcff', 0.3, 0.04, 0.03, 0, 0.95, 1.6);
+  v.box('taillight', NEON_R, 0.3, 0.04, 0.03, 0, 0.92, -1.58);
+}
+
+// 賽道仿賽（NSR）：全包整流罩、高尾、雙頭燈、黃青雙色
+function trackBike(v: VB) {
+  v.wheel2(1.1, 0.32, 0.16, NEON_C);
+  v.wheel2(-1.05, 0.33, 0.2, NEON_C);
+  v.side('body', NEON_Y, [[-1.35, 0.95], [-0.5, 0.7], [0.6, 0.5], [1.4, 0.75], [1.25, 1.15], [0.6, 1.08], [-0.2, 1.02], [-1.3, 1.15]], 0.44);
+  v.side('frame', '#5c6670', [[-1.05, 0.33], [1.1, 0.33], [1.0, 0.55], [-1.0, 0.55]], 0.22);
+  v.side('seat', '#2a2a30', [[-0.9, 1.02], [-0.1, 1.0], [-0.1, 1.07], [-0.85, 1.1]], 0.3);
+  v.box('trim', NEON_C, 0.46, 0.04, 1.6, 0, 0.82, 0.2);
+  v.box('window glass', GLASS, 0.3, 0.03, 0.34, 0, 1.18, 1.1, 0.7);
+  for (const x of [-0.09, 0.09]) v.box('headlight', '#eafcff', 0.1, 0.05, 0.03, x, 0.98, 1.42);
+  v.box('taillight', NEON_R, 0.26, 0.04, 0.03, 0, 1.12, -1.36);
+}
+
+// 城市電動速克達（小綿羊）：踏板式車身、前方盾板一條燈眉、後方置物箱、座墊下發光電池
+function eScooter(v: VB) {
+  v.wheel2(0.95, 0.24, 0.12, NEON_C);
+  v.wheel2(-0.9, 0.24, 0.14, NEON_C);
+  v.side('body', '#4cbbaa', [[-1.1, 0.45], [-0.35, 0.35], [0.55, 0.35], [0.8, 0.5], [0.95, 1.25], [0.75, 1.3], [0.55, 0.55], [-0.2, 0.55], [-0.4, 0.85], [-1.15, 0.85]], 0.42);
+  v.side('frame', '#5c6670', [[0.85, 0.24], [0.98, 0.24], [0.98, 1.4], [0.85, 1.4]], 0.08);
+  v.side('seat', '#2a2a30', [[-1.0, 0.86], [-0.3, 0.86], [-0.3, 0.95], [-0.95, 0.98]], 0.34);
+  v.box('trim', '#5c6670', 0.6, 0.05, 0.05, 0, 1.4, 0.92);
+  v.box('neon', NEON_Y, 0.36, 0.04, 0.03, 0, 1.1, 0.98);
+  v.box('neon', NEON_C, 0.3, 0.05, 0.5, 0, 0.62, -0.6);
+  v.box('taillight', NEON_R, 0.28, 0.05, 0.03, 0, 0.8, -1.16);
+}
+
+/** 私人載具 → 賽博龐克造型（VEHICLES 的名稱）；機車三款另外照 PRIVATE_BIKE_ZONES 合成一塊 */
+export const PRIVATE_VEHICLES: Record<string, { label: string; build: (v: VB) => void }> = {
+  ae86: { label: '街頭漂移掀背', build: driftHatch },
+  'classic-super': { label: '楔形超跑', build: wedgeSuper },
+  'muscle-modern': { label: '裝甲肌肉車', build: armoredMuscle },
+  'muscle-classic': { label: '增壓肌肉車', build: blownMuscle },
+  'jdm-gt': { label: '寬體 GT', build: widebodyGT },
+  'jdm-rotary': { label: '轉子跑車', build: rotaryCoupe },
+  'luxury-sedan': { label: '企業高管房車', build: execLimo },
+  'kei-truck': { label: '迷你電動發財車', build: keiVan },
+  'one-ton': { label: '城市貨卡', build: cityTruck },
+  'city-car': { label: '膠囊小車', build: bubbleCar },
+  'taxi-tw': { label: '霓虹小黃', build: neonCab },
+  'garbage-truck': { label: '回收清運車', build: compactor },
+  motorcycle: { label: '光速重機', build: hyperBike },
+  nsr250r: { label: '賽道仿賽', build: trackBike },
+  scooter125: { label: '城市電動速克達', build: eScooter }
+};
+/** 機車材質 → paintMask（同 mountainVehicles 的 bakeByMaterial：1 車殼、2 座墊、3 車架輪框） */
+export const PRIVATE_BIKE_ZONES: Record<string, number> = { body: 1, seat: 2, frame: 3, rim: 3 };
+
 /** 一款未來車的零件；不是未來車系的回 null */
 export function futureVehicle(name: string): VehiclePart[] | null {
-  const spec = FUTURE_VEHICLES[name];
+  const spec = FUTURE_VEHICLES[name] ?? PRIVATE_VEHICLES[name];
   if (!spec) return null;
   const v = new VB();
   spec.build(v);

@@ -216,7 +216,7 @@ import { DECOR_MODELS, decorSpots, type DecorKind } from './decor';
 import { downtownSample, skylineTowers, spanBoxes, spanHit, wallPipeBoxes } from './cyberpunk';
 import { futureBuildings, keySeed, type FutureScope, type Series } from './futureCity';
 import { FINISHES, glassHook, holoMaterial, ownerDimHook, seriesGeometry, type Finish } from './futureBuildings';
-import { FUTURE_VEHICLES, futureVehicle } from './futureVehicles';
+import { FUTURE_VEHICLES, futureVehicle, PRIVATE_BIKE_ZONES } from './futureVehicles';
 import { CYBER_KIT_URL, cyberKit, disposeCyberKit, futureShopFacade, makeFutureCityHall, makeCyberCity, makeDropship, type CyberCity, type CyberKit } from './cyberpunkModel';
 import { DOOR_DIR, FLOOR_HEIGHT, MODELS, STACKS, doorSide, pickModel, setUrbanOnly, type Kit as ModelKit, type ModelPlacement, type Side } from './model';
 import { cumulative, isGrand, MIN_FLOORS, relative, type Offset, type Rebuild } from './rebuild';
@@ -3792,16 +3792,19 @@ export class CityScene {
     const motoRaw = loadMeshes(loader, `${POLY_URL}motorcycle.glb`)
       .then(fitVehicle(Math.PI, 2 * MOTO.body.len))
       .catch((err) => (console.error('摩托車模型載入失敗', err), null));
-    const moto = motoRaw.then((meshes) => (meshes ? bakeBike(meshes) : null)); // S226：貼圖烤成頂點色、標出車殼（烤漆只上車殼）
     const car = (m: string) => loadMeshes(loader, `${POLY_URL}${m}.glb`).then(fitVehicle(0, CAR_LENGTH[m]!)).then(splitWheels);
-    // AI 城（S227）：車流與我的車換成原創未來車系，AE86、拖吊車仍從原模型改
+    // AI 城（S227）：車流與我的車換成原創未來車系；私人載具（S225，2026-12-03 使用者）也換賽博龐克造型（PRIVATE_VEHICLES），拖吊車仍從原模型改
     const future = (m: string) => (THEME.neon ? futureVehicle(m) : null);
+    const futureCar = (m: string, len: number) => { const f = future(m); return f ? Promise.resolve(splitWheels(fitVehicle(0, len)(f))) : null; };
+    // 機車照材質分區合成一塊（烤漆只上車殼，同小綿羊）
+    const futureBike = (m: string) => { const f = future(m); return f ? Promise.resolve(fitVehicle(0, 2 * MOTO.body.len)(bakeByMaterial(f, PRIVATE_BIKE_ZONES))) : null; };
+    const moto = futureBike('motorcycle') ?? motoRaw.then((meshes) => (meshes ? bakeBike(meshes) : null)); // S226：貼圖烤成頂點色、標出車殼（烤漆只上車殼）
     // 賽博龐克的警車浮起來（S225，2026-12-02 使用者：警車變成飛天車）；外觀照 S227 的未來巡邏車
     const hover = (m: string) => (ms: KitMesh[]) => (THEME.neon && m === 'police' ? hoverCar(ms) : ms);
     const cars = CAR_MODELS.map((m) => { const f = future(m); return (f ? Promise.resolve(splitWheels(fitVehicle(0, CAR_LENGTH[m]!)(f))) : car(m)).then(hover(m)); });
     const stock = (m: string) => (THEME.neon && m in FUTURE_VEHICLES ? car(m) : cars[CAR_MODELS.indexOf(m)]!);
-    const ae86 = stock('hatchback-sports').then(meshes => mountainVehicle(meshes, 'ae86'));
-    const nsr = motoRaw.then(meshes => meshes ? mountainVehicle(meshes, 'nsr250r') : null);
+    const ae86 = futureCar('ae86', CAR_LENGTH['hatchback-sports']!) ?? stock('hatchback-sports').then(meshes => mountainVehicle(meshes, 'ae86'));
+    const nsr = futureBike('nsr250r') ?? motoRaw.then(meshes => meshes ? mountainVehicle(meshes, 'nsr250r') : null);
     // 腳踏車（S158）載入失敗只是沒有腳踏車
     const bicycle = loadMeshes(loader, `${POLY_URL}bicycle.glb`)
       .then(fitVehicle(BICYCLE_YAW, 2 * BICYCLE.body.len))
@@ -3835,8 +3838,9 @@ export class CityScene {
         })
         .catch((err) => console.error('改裝零件載入失敗，輪框造型、尾翼照原廠', err));
     }
-    const showroom = SHOWROOM_CARS.map((m) => loadMeshes(loader, `${POLY_URL}${m}.glb`).then((meshes) => splitWheels(fitVehicle(0, CAR_LENGTH[m]!)(showroomCar(meshes)))).catch((err) => (console.error(`展廳車款 ${m} 載入失敗`, err), null)));
+    const showroom = SHOWROOM_CARS.map((m) => futureCar(m, CAR_LENGTH[m]!) ?? loadMeshes(loader, `${POLY_URL}${m}.glb`).then((meshes) => splitWheels(fitVehicle(0, CAR_LENGTH[m]!)(showroomCar(meshes)))).catch((err) => (console.error(`展廳車款 ${m} 載入失敗`, err), null)));
     const taiwan = TAIWAN_CARS.map((m) => {
+      if (m === 'scooter125') { const fb = futureBike(m); if (fb) return fb; }
       const f = future(m);
       if (f) return Promise.resolve(splitWheels(fitVehicle(0, CAR_LENGTH[m]!)(f)));
       const url = `${import.meta.env.BASE_URL}models/${TAIWAN_FILES[m] ?? `poly-pizza/${m}`}.glb`;
@@ -23708,7 +23712,9 @@ export class CityScene {
       const placeholders = [...mine, ...(display ? [null] : [])].map(() => ({ x: 0, y: 0, z: 0, color: WHITE }));
       // 哪幾塊是車身（S201 烤漆只換這些）：照面積與顏色挑，每次重建算一次（幾何很小）
       const named = SHOWROOM_BODY[name];
-      const body = named ? meshes.flatMap((km, k) => (named.includes(km.mat ?? '') ? [k] : [])) : bodyParts(meshes.map((km) => ({ rgb: [km.color.r, km.color.g, km.color.b], area: geoArea(km.geo), textured: !!km.map })));
+      const byName = named ? meshes.flatMap((km, k) => (named.includes(km.mat ?? '') ? [k] : [])) : [];
+      // AI 城的賽博龐克私人載具（S225）材質名不同，對不到就照面積自動挑
+      const body = byName.length ? byName : bodyParts(meshes.map((km) => ({ rgb: [km.color.r, km.color.g, km.color.b], area: geoArea(km.geo), textured: !!km.map })));
       const ref = body.length ? meshes[body[0]!]! : null;
       const paint = (hex: string) => {
         const c = new THREE.Color(hex);
