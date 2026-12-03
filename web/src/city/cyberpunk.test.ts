@@ -37,11 +37,19 @@ describe('cyberDecor', () => {
         const f = footprint(b, doorSide(b, d))!;
         return Math.abs(x - b.x) <= f.hx + 0.3 && Math.abs(z - b.z) <= f.hz + 0.3 && y <= f.top + 0.01;
       });
-    for (const p of [...decor.neons, ...decor.blades, ...decor.holos, ...decor.props]) expect(near(p.x, p.z, p.y)).toBe(true);
+    for (const p of [...decor.facades, ...decor.neons, ...decor.blades, ...decor.holos, ...decor.props]) expect(near(p.x, p.z, p.y)).toBe(true);
     // 空地（To Do）沒有
     expect(decor.props.length).toBeGreaterThan(built.length - 1);
     for (const b of layout.buildings.filter((q) => q.builtFloors === 0)) {
       expect(decor.props.some((p) => Math.hypot(p.x - b.x, p.z - b.z) < 0.5)).toBe(false);
+    }
+  });
+
+  it('街邊店面、中型樓和高樓各有立體配件，保留街面通行空間', () => {
+    expect(new Set(decor.facades.map((part) => part.color))).toEqual(new Set([0, 1, 2]));
+    for (const part of decor.facades) {
+      expect(part.y - part.h / 2).toBeGreaterThan(0.5);
+      expect(Math.min(part.w, part.h, part.d)).toBeGreaterThan(0);
     }
   });
 

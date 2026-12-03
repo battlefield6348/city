@@ -15,3 +15,11 @@
 7. **記錄**：同一段落的設計／進度紀錄寫明「指南影響：已更新哪些內容」或「指南影響：無需更新，原因與核對範圍」。交付說明也必須包含這個結論。
 
 開始與交付前執行 `node tools/check-guide-impact.mjs --base <本段起點>`，協助列出非城市修改及指南檢查入口。這是範圍提醒，不能代替閱讀實作或判斷教學是否正確。
+
+## AI 城市
+
+接續 AI Team 的 Future City 工作時，先讀 [AI 城市文件](docs/future-city/README.md)。修改郊區遺跡或觀測設施時，再讀 [觀測基地盤點與驗收](docs/future-city/sacred-site/README.md)。
+
+Future City 現行版本視為美術原型。接手返工須讀 [美術規格](docs/future-city/VISUAL_STYLE.md) 與 [驗收條件](docs/future-city/ACCEPTANCE_CRITERIA.md)。先完成代表性模型與完整街廓的實機驗證，由使用者確認 P0 至 P2 後再批次替換。
+
+AI 城最新決策見 [美術規格](docs/future-city/VISUAL_STYLE.md) 與 [雙捷運](docs/future-city/transport/README.md)。依目前決策保留黑夜與原天氣，市區採 2077 夜景手法並保留同事的霧中巨塔與霓虹，商場與廣場局部加 Splatoon 街頭元素，郊區暫緩。環狀線（A）與 B 線保留實際搭乘和轉乘。

@@ -4,9 +4,12 @@
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 
-import { BLADE_TEXTS, KIT_GROUND, KIT_ROOF, cyberDecor, flyerPose, skyLanes, type KitName, type Tower } from './cyberpunk';
+import { BLADE_TEXTS, FACADE_COLORS, KIT_GROUND, KIT_ROOF, cyberDecor, flyerPose, skyLanes, type KitName, type Tower } from './cyberpunk';
 import type { ModelPart } from './kitModel';
 import { cityHallBodies } from './cityHall';
+import { FLOOR_HEIGHT } from './model';
+import { civicHallGeometry, FINISHES, HOLO_TIME, holoMaterial, seriesMaterials } from './futureBuildings';
+import { flyerModels } from './futureVehicles';
 import { decorSpots } from './decor';
 import { lampPosts, type CityLayout } from './layout';
 
@@ -17,6 +20,7 @@ const FLYERS_PER_LANE = 3;
 // 路燈（Light_Street_1 高 2.86、燈臂伸 0.58）縮到燈臂伸 0.5，跟 CityScene 的路燈光暈同一點
 const LAMP_SCALE = 0.5 / 0.58;
 const LAMP_LIGHT = 'Light'; // 套件路燈的燈罩材質（白色、沒貼圖），畫成青色發光
+const HOLO_TREE = '#4cbbaa'; // 全息樹與花台邊（色票工業青綠，建築植栽同色）
 
 type KitPart = ModelPart & { name?: string; node?: string; mat?: string; glow?: THREE.Texture };
 /** 套件照節點名稱分組，幾何搬到原點：牆上的東西中心在原點、背面貼 z = 0（正面 +z，招牌、冷氣、轉角招牌、電視都截圖確認過），屋頂的底在 y = 0 */
@@ -85,7 +89,7 @@ const TOWER_FRAG = /* glsl */ `
   totalEmissiveRadiance += side * (lamp * lit * 0.9 + bandCol * band * 1.4);
 }`;
 
-/** 巨塔外牆材質（遠景巨塔、企業總部共用）：窗格照世界座標，跟幾何怎麼縮放無關 */
+/** 巨塔外牆材質（遠景天際線；S227 使用者偏好同事原本的霧中巨塔，照原樣保留）：窗格照世界座標，跟幾何怎麼縮放無關 */
 function towerMaterial() {
   const mat = new THREE.MeshLambertMaterial({ color: '#16181f' });
   mat.onBeforeCompile = (sh) => {
@@ -95,6 +99,8 @@ function towerMaterial() {
   mat.customProgramCacheKey = () => 'cyber-tower';
   return mat;
 }
+
+/** 直立招牌的字：一張圖集，每格一個字串直排，三種顏色各一列 */
 
 /** 直立招牌的字：一張圖集，每格一個字串直排，三種顏色各一列 */
 function bladeAtlas() {
@@ -174,6 +180,47 @@ void main() {
   gl_FragColor = vec4(col * (0.6 + glyph), a);
 }`;
 
+const ADVERTS = [
+  { title: 'IINI TECH', line: '城市連線', background: '#112039', ink: '#7cf0ff' },
+  { title: '微光食堂', line: '今日營業', background: '#341646', ink: '#ff81c6' },
+  { title: 'PEACH', line: '城市生活', background: '#40201c', ink: '#ffc46c' },
+  { title: 'IINI METRO', line: '環狀線', background: '#123336', ink: '#88ffe2' }
+];
+
+function advertAtlas() {
+  const tile = 256;
+  const canvas = document.createElement('canvas');
+  canvas.width = tile * ADVERTS.length;
+  canvas.height = tile;
+  const ctx = canvas.getContext('2d')!;
+  ADVERTS.forEach(({ title, line, background, ink }, index) => {
+    ctx.save();
+    ctx.translate(index * tile, 0);
+    ctx.fillStyle = background;
+    ctx.fillRect(0, 0, tile, tile);
+    ctx.strokeStyle = ink;
+    ctx.lineWidth = 4;
+    ctx.strokeRect(10, 10, 236, 236);
+    ctx.globalAlpha = 0.45;
+    for (let mark = 0; mark < 3; mark++) {
+      ctx.beginPath();
+      ctx.ellipse(128, 92, 34 + mark * 11, 17 + mark * 6, (index - 1.5) * 0.44, 0, Math.PI * 2);
+      ctx.stroke();
+    }
+    ctx.globalAlpha = 1;
+    ctx.fillStyle = ink;
+    ctx.textAlign = 'center';
+    ctx.font = 'bold 33px sans-serif';
+    ctx.fillText(title, 128, 170, 216);
+    ctx.font = 'bold 19px sans-serif';
+    ctx.fillText(line, 128, 211);
+    ctx.restore();
+  });
+  const texture = new THREE.CanvasTexture(canvas);
+  texture.colorSpace = THREE.SRGBColorSpace;
+  return texture;
+}
+
 /** y 從街區面（plate）算 */
 export function makeCyberCity(layout: CityLayout, kit: CyberKit | null, plate: number): CyberCity {
   const root = new THREE.Group();
@@ -199,9 +246,20 @@ export function makeCyberCity(layout: CityLayout, kit: CyberKit | null, plate: n
     return geo;
   };
 
-  // 霓虹燈條：每種顏色一組
   const unit = new THREE.BoxGeometry(1, 1, 1);
   owned.push(unit);
+  // 共用立面幾何與材質，使用逐實例顏色。
+  if (decor.facades.length) {
+    const mat = new THREE.MeshLambertMaterial();
+    owned.push(mat);
+    const mesh = add(new THREE.InstancedMesh(unit, mat, decor.facades.length));
+    const color = new THREE.Color();
+    decor.facades.forEach((part, index) => {
+      mesh.setMatrixAt(index, m4.compose(pos.set(part.x, part.y + plate, part.z), q.identity(), scl.set(part.w, part.h, part.d)));
+      mesh.setColorAt(index, color.setHex(FACADE_COLORS[part.color]!));
+    });
+  }
+
   NEON.forEach((col, ci) => {
     const list = decor.neons.filter((n) => n.color === ci);
     if (!list.length) return;
@@ -223,6 +281,20 @@ export function makeCyberCity(layout: CityLayout, kit: CyberKit | null, plate: n
     add(new THREE.Mesh(geo, mat));
   }
 
+  const adverts = advertAtlas();
+  const advertMaterial = new THREE.MeshBasicMaterial({ map: adverts, toneMapped: false });
+  owned.push(adverts, advertMaterial);
+  const addAdverts = (list: typeof decor.holos) => {
+    if (!list.length) return;
+    const geo = planes(list, (g, sign) => {
+      const tile = Math.floor(sign.seed) % ADVERTS.length;
+      const uv = g.getAttribute('uv');
+      for (let i = 0; i < uv.count; i++) uv.setX(i, (tile + 0.012 + uv.getX(i) * 0.976) / ADVERTS.length);
+    });
+    add(new THREE.Mesh(geo, advertMaterial));
+  };
+  addAdverts(decor.holos.filter((_, index) => index % 3 !== 2));
+
   // 全息看板
   const holoMat = new THREE.ShaderMaterial({
     uniforms: THREE.UniformsUtils.merge([THREE.UniformsLib.fog, { time: { value: 0 } }]),
@@ -235,8 +307,9 @@ export function makeCyberCity(layout: CityLayout, kit: CyberKit | null, plate: n
     blending: THREE.AdditiveBlending
   });
   owned.push(holoMat);
-  if (decor.holos.length) {
-    const geo = planes(decor.holos, (g, h) => g.setAttribute('seed', new THREE.Float32BufferAttribute(new Array(g.getAttribute('position').count).fill(h.seed), 1)));
+  const holograms = decor.holos.filter((_, index) => index % 3 === 2);
+  if (holograms.length) {
+    const geo = planes(holograms, (g, h) => g.setAttribute('seed', new THREE.Float32BufferAttribute(new Array(g.getAttribute('position').count).fill(h.seed), 1)));
     add(new THREE.Mesh(geo, holoMat)).renderOrder = 2;
   }
 
@@ -265,41 +338,53 @@ export function makeCyberCity(layout: CityLayout, kit: CyberKit | null, plate: n
     }
   }
 
-  // 全息樹：街樹與花台的位置換成深色燈桿頂著半透明會發光的樹冠、花台是深色盒子上一圈霓虹（CityScene 在 neon 時不畫樹）
+  // 全息樹（S225 同事的呈現，S227 使用者要求保留）：深色燈桿頂著半透明發光的二十面體樹冠加外框線；CityScene 在 neon 時不畫實體樹
   const spots = decorSpots(layout);
   const trees = spots.filter((s) => s.kind !== 'planter');
-  const planters = spots.filter((s) => s.kind === 'planter');
+  // 一棵：深色投影柱、柱腳一圈地面投影環、柱頂發光投影頭；樹冠上下兩層（下大上小、錯開轉角），掃描線往上流、邊緣亮，外框線淡淡一層
   if (trees.length) {
-    const stem = new THREE.CylinderGeometry(0.035, 0.05, 1, 6).translate(0, 0.5, 0);
-    const crown = new THREE.IcosahedronGeometry(0.4, 0);
-    const edges = new THREE.EdgesGeometry(crown);
-    const stemMat = new THREE.MeshLambertMaterial({ color: '#22242c' });
-    const crownMat = new THREE.MeshBasicMaterial({ color: NEON[1], transparent: true, opacity: 0.22, depthWrite: false, blending: THREE.AdditiveBlending, toneMapped: false });
-    const edgeMat = new THREE.LineBasicMaterial({ color: NEON[1], toneMapped: false });
-    owned.push(stem, crown, edges, stemMat, crownMat, edgeMat);
+    const stem = new THREE.CylinderGeometry(0.03, 0.045, 1, 8).translate(0, 0.5, 0);
+    const head = new THREE.CylinderGeometry(0.07, 0.04, 0.06, 10).translate(0, 0.03, 0);
+    const ring = new THREE.RingGeometry(0.16, 0.2, 24).rotateX(-Math.PI / 2).translate(0, 0.004, 0);
+    const lower = new THREE.IcosahedronGeometry(0.42, 1).scale(1, 0.72, 1);
+    const upper = new THREE.IcosahedronGeometry(0.28, 1).scale(1, 0.8, 1).translate(0.04, 0.3, -0.03);
+    const crown = mergeGeometries([lower.toNonIndexed(), upper.toNonIndexed()])!;
+    const edges = new THREE.EdgesGeometry(new THREE.IcosahedronGeometry(0.44, 0).scale(1, 0.72, 1), 1);
+    const stemMat = new THREE.MeshLambertMaterial({ color: '#23344a' });
+    const glowMat = new THREE.MeshBasicMaterial({ color: HOLO_TREE, toneMapped: false });
+    const crownMat = holoMaterial();
+    crownMat.vertexColors = false;
+    crownMat.color.set(HOLO_TREE);
+    const edgeMat = new THREE.LineBasicMaterial({ color: '#9fe3d8', transparent: true, opacity: 0.35, depthWrite: false, toneMapped: false });
+    owned.push(stem, head, ring, lower, upper, crown, edges, stemMat, glowMat, crownMat, edgeMat);
     const stems = add(new THREE.InstancedMesh(stem, stemMat, trees.length));
+    const heads = add(new THREE.InstancedMesh(head, glowMat, trees.length));
+    const rings = add(new THREE.InstancedMesh(ring, glowMat, trees.length));
     const crowns = add(new THREE.InstancedMesh(crown, crownMat, trees.length));
     crowns.renderOrder = 2;
     const lines: THREE.BufferGeometry[] = [];
     trees.forEach((t, i) => {
       const big = t.kind === 'tree-large';
-      const h = big ? 1.3 : 0.75;
-      const r = big ? 1.3 : 0.8;
+      const h = big ? 1.1 : 0.62;
+      const r = big ? 0.95 : 0.62; // 兩層樹冠比同事的單顆大，縮小免得擋住街景
       stems.setMatrixAt(i, m4.compose(pos.set(t.x, plate, t.z), q.identity(), scl.set(1, h, 1)));
-      const at = m4.compose(pos.set(t.x, plate + h + 0.25 * r, t.z), q.setFromAxisAngle(up, t.rotY), scl.setScalar(r));
+      heads.setMatrixAt(i, m4.compose(pos.set(t.x, plate + h, t.z), q.identity(), scl.setScalar(1)));
+      rings.setMatrixAt(i, m4.compose(pos.set(t.x, plate, t.z), q.identity(), scl.setScalar(r)));
+      const at = m4.compose(pos.set(t.x, plate + h + 0.36 * r, t.z), q.setFromAxisAngle(up, t.rotY), scl.setScalar(r));
       crowns.setMatrixAt(i, at);
       lines.push(edges.clone().applyMatrix4(at));
     });
     const outline = mergeGeometries(lines)!;
     lines.forEach((g) => g.dispose());
     owned.push(outline);
-    add(new THREE.LineSegments(outline, edgeMat));
+    add(new THREE.LineSegments(outline, edgeMat)).renderOrder = 2;
   }
+  const planters = spots.filter((spot) => spot.kind === 'planter');
   if (planters.length) {
     const body = new THREE.BoxGeometry(0.6, 0.18, 0.45).translate(0, 0.09, 0);
     const rim = new THREE.BoxGeometry(0.62, 0.02, 0.47).translate(0, 0.19, 0);
-    const bodyMat = new THREE.MeshLambertMaterial({ color: '#1c1e26' });
-    const rimMat = new THREE.MeshBasicMaterial({ color: NEON[0], toneMapped: false });
+    const bodyMat = new THREE.MeshLambertMaterial({ color: '#23344a' });
+    const rimMat = new THREE.MeshBasicMaterial({ color: HOLO_TREE, toneMapped: false });
     owned.push(body, rim, bodyMat, rimMat);
     for (const [geo, mat] of [[body, bodyMat], [rim, rimMat]] as const) {
       const im = add(new THREE.InstancedMesh(geo, mat, planters.length));
@@ -307,35 +392,42 @@ export function makeCyberCity(layout: CityLayout, kit: CyberKit | null, plate: n
     }
   }
 
-  // 飛行車：深色車身、青色座艙、黃色底盤光、紅色尾燈，沿航道來回
+  // 飛天車（S227 重做）：膠囊無人計程車、四旋翼載客機、貨運無人機照編號輪流，沿航道來回；只是背景，不能駕駛、不擋人車
   const lanes = skyLanes(layout.roads);
   const flyers = lanes.flatMap((lane, li) => Array.from({ length: FLYERS_PER_LANE }, (_, k) => ({ lane, dir: (k % 2 ? -1 : 1) as 1 | -1, phase: (k + li * 0.37) / FLYERS_PER_LANE })));
-  const parts: { geo: THREE.BufferGeometry; mat: THREE.Material; at: THREE.Matrix4 }[] = [
-    { geo: new THREE.BoxGeometry(0.42, 0.12, 0.9), mat: new THREE.MeshLambertMaterial({ color: '#1b1830' }), at: new THREE.Matrix4() },
-    { geo: new THREE.BoxGeometry(0.3, 0.1, 0.38), mat: new THREE.MeshBasicMaterial({ color: '#00f0ff', toneMapped: false }), at: new THREE.Matrix4().makeTranslation(0, 0.1, 0.02) },
-    { geo: new THREE.BoxGeometry(0.46, 0.02, 0.8), mat: new THREE.MeshBasicMaterial({ color: '#fcee0a', toneMapped: false }), at: new THREE.Matrix4().makeTranslation(0, -0.07, 0) },
-    { geo: new THREE.BoxGeometry(0.38, 0.04, 0.02), mat: new THREE.MeshBasicMaterial({ color: '#ff3040', toneMapped: false }), at: new THREE.Matrix4().makeTranslation(0, 0.01, -0.46) }
-  ];
-  const cars = parts.map((p) => {
-    owned.push(p.geo, p.mat);
-    const im = add(new THREE.InstancedMesh(p.geo, p.mat, Math.max(1, flyers.length)));
-    im.count = flyers.length;
-    im.frustumCulled = false; // 會動，包圍球只在第一次算
-    return im;
+  const models = flyerModels();
+  const flyerMats = { solid: new THREE.MeshLambertMaterial({ vertexColors: true }), glass: new THREE.MeshLambertMaterial({ vertexColors: true, emissive: '#10303a' }), glow: new THREE.MeshBasicMaterial({ vertexColors: true, toneMapped: false }), holo: holoMaterial(0.8) };
+  owned.push(...Object.values(flyerMats));
+  // 第 i 台用 models[i % 3]，在該種類裡是第 slot 個
+  const kinds = models.map((model, mi) => {
+    const count = flyers.filter((_, i) => i % models.length === mi).length;
+    const meshes = (Object.keys(model.parts) as (keyof typeof model.parts)[]).flatMap((k) => {
+      const geo = model.parts[k];
+      if (!geo) return [];
+      owned.push(geo);
+      const im = add(new THREE.InstancedMesh(geo, flyerMats[k], Math.max(1, count)));
+      im.count = count;
+      im.frustumCulled = false; // 會動，包圍球只在第一次算
+      if (k === 'holo') im.renderOrder = 2;
+      return [im];
+    });
+    return meshes;
   });
 
-  const tmp = new THREE.Matrix4();
   const update = (t: number) => {
     holoMat.uniforms.time!.value = t % 1000; // 著色器裡乘 160 倍，時間太大 float 精度不夠、掃描線會跳
+    HOLO_TIME.value = t % 1000;
     flyers.forEach((f, i) => {
       const p = flyerPose(f.lane, f.dir, f.phase, t);
       m4.compose(pos.set(p.x, p.y, p.z), q.setFromAxisAngle(up, p.heading), scl.set(1, 1, 1));
-      cars.forEach((im, k) => im.setMatrixAt(i, tmp.multiplyMatrices(m4, parts[k]!.at)));
+      for (const im of kinds[i % kinds.length]!) im.setMatrixAt(Math.floor(i / kinds.length), m4);
     });
-    for (const im of cars) im.instanceMatrix.needsUpdate = true;
+    for (const list of kinds) for (const im of list) im.instanceMatrix.needsUpdate = true;
   };
   update(0);
 
+  // 遠景天際線（S227）：八系列的遠景版本，正面朝城市中心，整圈照材質合成三塊
+  // 遠景天際線：同事原本的深色巨塔牆（窗光密、每隔幾層一圈霓虹帶、頂上紅色警示燈），在青綠霧裡一層層淡掉
   const addSkyline = (towers: Tower[]) => {
     if (!towers.length) return;
     const box = new THREE.BoxGeometry(1, 1, 1);
@@ -349,18 +441,15 @@ export function makeCyberCity(layout: CityLayout, kit: CyberKit | null, plate: n
       im.setMatrixAt(i, m4.compose(pos.set(t.x, -1, t.z), q.identity(), scl.set(t.w, t.h + 1, t.d)));
       beacons.setMatrixAt(i, m4.compose(pos.set(t.x, t.h - 1, t.z), q.identity(), scl.set(0.6, 3, 0.6)));
     });
-    // 一半的塔面向城市那面掛一塊巨大的全息廣告（2077 夜城大樓側面的大廣告）
-    const ads = towers.filter((_, i) => i % 2 === 0).map((t, i) => {
+    // 廣告用 S227 的呈現：只有高塔、每三棟一塊（使用者 2026-12-03 偏好），其餘巨塔靠窗光與霓虹帶
+    const ads = towers.filter((t) => t.h >= 46).filter((_, i) => i % 3 === 0).map((t, i) => {
       const nx = Math.abs(t.x) > Math.abs(t.z) ? -Math.sign(t.x) : 0;
       const nz = nx ? 0 : -Math.sign(t.z);
       const half = nx ? t.w / 2 : t.d / 2;
       const w = (nx ? t.d : t.w) * 0.75;
       return { x: t.x + nx * (half + 0.3), y: t.h * (0.45 + (i % 3) * 0.1) - plate, z: t.z + nz * (half + 0.3), ry: Math.atan2(nx, nz), w, h: w * 1.5, seed: i * 1.7 + 0.3 };
     });
-    if (ads.length) {
-      const geo = planes(ads, (g, h) => g.setAttribute('seed', new THREE.Float32BufferAttribute(new Array(g.getAttribute('position').count).fill(h.seed), 1)));
-      add(new THREE.Mesh(geo, holoMat)).renderOrder = 2;
-    }
+    addAdverts(ads);
   };
 
   return {
@@ -375,66 +464,67 @@ export function makeCyberCity(layout: CityLayout, kit: CyberKit | null, plate: n
   };
 }
 
-/**
- * 賽博龐克城市的市政大樓換成企業總部（2077 荒坂塔那種）：同一塊占地（cityHall.ts 的 cityHallBodies，擋人照舊）上一座深色台座、
- * 往上收的黑色高塔、四角紅色霓虹直條、每隔幾層一圈紅帶、正面上方發光的 IINI 招牌、塔頂紅燈。原點在廣場中心、街區面上，正面 +z。
- * 在 city 群組裡，clearCity 照常釋放幾何材質；招牌貼圖記在 userData.disposeMap。
- */
-export function makeCorpTower(): THREE.Group {
-  const g = new THREE.Group();
-  g.name = 'corp-tower';
+/** AI 城市政中心（S227）：幾何在 futureBuildings 的 civicHallGeometry，占地與大門口同 cityHallBodies；plazaEnd 是廣場前緣（本地 z） */
+export function makeFutureCityHall(plazaEnd: number): THREE.Group {
+  const group = new THREE.Group();
+  group.name = 'future-city-hall';
   const [main, steps] = cityHallBodies();
-  const dark = new THREE.MeshLambertMaterial({ color: '#14151b' });
-  const red = new THREE.MeshBasicMaterial({ color: NEON[2], toneMapped: false });
-  const box = (mat: THREE.Material, w: number, h: number, d: number, x: number, y: number, z: number) => {
-    const m = new THREE.Mesh(new THREE.BoxGeometry(w, h, d), mat);
-    m.position.set(x, y + h / 2, z);
-    g.add(m);
-    return m;
-  };
-  const w = main!.maxX - main!.minX;
-  const d = main!.maxZ - main!.minZ;
-  const cz = (main!.maxZ + main!.minZ) / 2;
-  // 台座與前面的低階廣場
-  box(dark, w, 1.2, d, 0, 0, cz);
-  const rim = (y: number, ww: number, dd: number) => {
-    for (const sz of [-1, 1]) box(red, ww + 0.06, 0.06, 0.06, 0, y, cz + (sz * dd) / 2);
-    for (const sx of [-1, 1]) box(red, 0.06, 0.06, dd + 0.06, (sx * ww) / 2, y, cz);
-  };
-  rim(1.14, w, d);
-  box(dark, steps!.maxX - steps!.minX, 0.12, steps!.maxZ - steps!.minZ, 0, 0, (steps!.maxZ + steps!.minZ) / 2);
-  // 兩段塔身往上收
-  const tiers = [{ w: w * 0.5, d: d * 0.75, h: 11 }, { w: w * 0.36, d: d * 0.55, h: 6 }];
-  const wall = towerMaterial();
-  let y = 1.2;
-  for (const t of tiers) {
-    box(wall, t.w, t.h, t.d, 0, y, cz);
-    for (const sx of [-1, 1]) for (const sz of [-1, 1]) box(red, 0.08, t.h, 0.08, (sx * t.w) / 2, y, cz + (sz * t.d) / 2);
-    for (let k = 3; k < t.h; k += 3.5) rim(y + k, t.w, t.d);
-    y += t.h;
+  const geo = civicHallGeometry(main!, steps!, plazaEnd);
+  const mats = seriesMaterials(FLOOR_HEIGHT, 0.5, 0.7);
+  for (const k of FINISHES) {
+    const g = geo[k];
+    if (!g) {
+      mats[k].dispose();
+      continue;
+    }
+    const mesh = new THREE.Mesh(g, mats[k]);
+    if (k === 'holo') mesh.renderOrder = 2;
+    group.add(mesh);
   }
-  box(dark, 0.12, 2.4, 0.12, 0, y, cz);
-  box(red, 0.3, 0.3, 0.3, 0, y + 2.4, cz);
-  // 招牌：正面第一段塔身上方
-  const c = document.createElement('canvas');
-  c.width = 512;
-  c.height = 160;
-  const ctx = c.getContext('2d');
-  if (ctx) {
-    ctx.fillStyle = '#000';
-    ctx.fillRect(0, 0, c.width, c.height);
-    ctx.fillStyle = NEON[2]!;
-    ctx.font = 'bold 120px sans-serif';
-    ctx.textAlign = 'center';
-    ctx.textBaseline = 'middle';
-    ctx.fillText('IINI', c.width / 2, c.height / 2 + 6);
+  return group;
+}
+
+/** 商店樣本外殼，以世界單位製作，正面朝本地 +z。 */
+export function futureShopFacade(width: number, height: number, depth: number) {
+  const batches = new Map<string, THREE.BufferGeometry[]>();
+  const box = (color: string, w: number, h: number, d: number, x: number, y: number, z: number) => {
+    const items = batches.get(color) ?? [];
+    items.push(new THREE.BoxGeometry(w, h, d).translate(x, y + h / 2, z));
+    batches.set(color, items);
+  };
+  const front = depth / 2;
+  const frame = '#d2dad8';
+  const trim = '#345461';
+  const glass = '#4f91a5';
+  const shadowGlass = '#2e667d';
+  // 正立面橫跨上兩段，分割不同寬度的玻璃帷幕與金屬豎框。
+  const faceWidth = width * 0.83;
+  const bayWidth = faceWidth / 4;
+  for (let bay = 0; bay < 4; bay++) {
+    const x = (bay - 1.5) * bayWidth;
+    box(bay === 1 ? shadowGlass : glass, bayWidth * 0.92, height * 0.61, 0.035, x, height * 0.29, front + 0.017);
+    box(frame, bayWidth * 0.1, height * 0.66, 0.06, x - bayWidth / 2, height * 0.27, front + 0.03);
   }
-  const tex = new THREE.CanvasTexture(c);
-  tex.colorSpace = THREE.SRGBColorSpace;
-  const signW = tiers[0]!.w * 0.8;
-  const sign = new THREE.Mesh(new THREE.PlaneGeometry(signW, signW * (c.height / c.width)), new THREE.MeshBasicMaterial({ map: tex, toneMapped: false }));
-  sign.position.set(0, 1.2 + tiers[0]!.h - 1.6, cz + tiers[0]!.d / 2 + 0.03);
-  sign.userData.disposeMap = true;
-  g.add(sign);
-  return g;
+  box(frame, 0.048, height * 0.66, 0.06, faceWidth / 2, height * 0.27, front + 0.03);
+  box(frame, faceWidth + 0.06, 0.07, 0.085, 0, height * 0.9, front + 0.038);
+  box(trim, faceWidth, 0.055, 0.07, 0, height * 0.58, front + 0.032);
+
+  // 有深度的入口挑簷及兩側落地窗，中央讓出既有入口。
+  box(frame, width * 0.93, height * 0.06, 0.115, 0, height * 0.235, front + 0.035);
+  box(trim, width * 0.89, 0.035, 0.11, 0, height * 0.235 - 0.035, front + 0.036);
+  for (const side of [-1, 1]) {
+    box(trim, width * 0.275, height * 0.195, 0.042, side * width * 0.31, height * 0.02, front + 0.016);
+    box(glass, width * 0.231, height * 0.158, 0.032, side * width * 0.31, height * 0.04, front + 0.036);
+  }
+
+  // 轉角用一組淺金屬豎向遮陽片，延續正面輪廓。
+  for (let fin = 0; fin < 5; fin++) {
+    box(frame, 0.075, height * (0.61 - fin * 0.045), 0.033, width / 2 + 0.02,
+      height * 0.28, depth * (0.36 - fin * 0.14));
+  }
+  return [...batches].map(([color, pieces]) => {
+    const geometry = mergeGeometries(pieces)!;
+    pieces.forEach((piece) => piece.dispose());
+    return { color, geometry };
+  });
 }

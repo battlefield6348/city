@@ -54,6 +54,7 @@ export interface Station {
 }
 export interface Rail {
   name?: string;
+  guideway?: 'monorail' | 'suspended';
   pts: { x: number; y: number; z: number }[]; // 封閉路線（最後一點不重複第一點）
   cum: number[]; // 累積長度，cum[i] 是 pts[i]；cum[pts.length] 是總長
   length: number;
@@ -396,6 +397,45 @@ export function mountainBranch(ring: Rail, target: Point, gondola: Point, clear:
   return { name: '八卦山支線', pts, cum, length, stations, pillars, blocks, towers, cuts: [], tunnel: empty, hall: empty, opening: empty, legs, period: legs.reduce((t, l) => t + l.time + DWELL, 0) };
 }
 
+/** 以既有雙站轉乘路徑、車廂高度與月台座標構成 AI 城懸吊線。 */
+export function suspendedBranch(ring: Rail, clear: (p: Point) => boolean, free: (p: Point) => boolean): Rail | null {
+  for (const anchor of ring.stations.filter((station) => !station.under)) {
+    for (const offset of [0, 9, -9, 18, -18]) {
+      const target = {
+        x: anchor.center.x + anchor.side.x * 46 + anchor.dir.x * offset,
+        z: anchor.center.z + anchor.side.z * 46 + anchor.dir.z * offset
+      };
+      const trialRing = { ...ring, stations: ring.stations.map((station) => ({ ...station })) };
+      const branch = mountainBranch(trialRing, target, anchor.center, () => true, free);
+      if (!branch || branch.pts.some((point) => !free(point))) continue;
+      const terminus = branch.stations.find((station) => !station.transfer)!;
+      if (!clear(terminus.entry) || branch.towers.some((box) => [box.minX, box.maxX]
+        .some((x) => [box.minZ, box.maxZ].some((z) => !free({ x, z }))))) continue;
+      terminus.name = '外環站';
+      const transfer = ring.stations.find((station) => trialRing.stations.some((trial) => trial.transfer && trial.name === station.name));
+      if (transfer) transfer.transfer = 'stairs';
+      const supports = branch.pillars.flatMap((point) => {
+        const index = branch.pts.findIndex((sample) => sample.x === point.x && sample.z === point.z);
+        if (index < 0) return [];
+        const { heading } = railPose(branch, branch.cum[index]!);
+        for (const side of [1.25, -1.25]) {
+          const foot = { x: point.x + Math.cos(heading) * side, z: point.z - Math.sin(heading) * side };
+          if (clear(foot) && free(foot) && ![...ring.blocks, ...branch.towers].some((box) =>
+            foot.x >= box.minX - 0.3 && foot.x <= box.maxX + 0.3 && foot.z >= box.minZ - 0.3 && foot.z <= box.maxZ + 0.3)) {
+            return [{ ...point, cx: foot.x, cz: foot.z }];
+          }
+        }
+        return [];
+      });
+      return {
+        ...branch, name: 'B 線', guideway: 'suspended', pillars: supports,
+        blocks: [...branch.towers, ...supports.map(({ cx, cz }) => boxOf([{ x: cx, z: cz }], 0.22))]
+      };
+    }
+  }
+  return null;
+}
+
 /** 路線上 s 那一點的位置、方向、坡度。 */
 export function railPose(r: Rail, s: number): RailPose {
   s = ((s % r.length) + r.length) % r.length;
@@ -434,6 +474,32 @@ export function trainsAt(r: Rail, t: number): TrainAt[] {
     }
     return { s: r.legs[0]!.from, stop: 0, left: DWELL }; // 浮點誤差剛好跑完一圈
   });
+}
+
+/** 最近一班抵達本站的剩餘秒數。 */
+export function railArrival(r: Rail, station: number, time: number): number {
+  const arrival = r.legs.slice(0, station).reduce((total, leg) => total + DWELL + leg.time, 0);
+  const gap = r.period / TRAINS;
+  return ((arrival - time) % gap + gap) % gap;
+}
+
+/** 車廂行駛中最接近的前方停站。 */
+export function nextRailStop(r: Rail, train: TrainAt): Station | undefined {
+  if (train.stop !== null) return r.stations[(train.stop + 1) % r.stations.length];
+  let next = -1;
+  let remaining = Infinity;
+  r.legs.forEach(({ from }, index) => {
+    const distance = (from - train.s + r.length) % r.length;
+    if (distance < remaining) {
+      next = index;
+      remaining = distance;
+    }
+  });
+  return r.stations[next];
+}
+
+export function atRailExit(station: Station, along: number, across: number): boolean {
+  return along >= station.foot - 0.75 && across >= PLAT_OUT && across <= STAIR_OUT;
 }
 
 /** 車門開多少（0 關、1 全開）：停站後 0.8 秒內打開，開車前 0.4 秒起 0.8 秒內關好。 */

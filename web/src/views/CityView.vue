@@ -83,7 +83,7 @@ import { cookingHud, type CookingHudData } from '@/city/homeCooking';
 import { canListenTab, listenTab, type TabBeat } from '@/city/tabBeat';
 import { BLACKOUT_AT, STAGGER_FROM, SWAY_FROM } from '@/city/drink';
 import { packDisco, packHomeEnv, packScreen, packTv, parseDisco, parseHomeEnv, parseScreen, parseTv, tvPause, tvPlay, tvResume, tvSeek, tvStop, TV_OFF, type HomeTvState, type TvSource } from '@/city/homeTv';
-import { loadMyVehicle, saveMyVehicle, type MyVehicle } from '@/city/myVehicle';
+import { isMoto, loadMyMoto, loadMyVehicle, saveMyMoto, saveMyVehicle, type MyVehicle } from '@/city/myVehicle';
 import type { TrackKind } from '@/city/raceTrack';
 import { useCityRace } from '@/city/useCityRace';
 import { layoutCity, type Building } from '@/city/layout';
@@ -124,6 +124,13 @@ function pickVehicle(v: MyVehicle) {
   saveMyVehicle(v);
   scene.value?.setMyVehicle(v);
 }
+// 我的機車（S226）：兩輪的另外一款，C 輪盤「🏍️ 我的機車」叫
+const myMoto = ref<MyVehicle>(loadMyMoto());
+function pickMoto(v: MyVehicle) {
+  myMoto.value = v;
+  saveMyMoto(v);
+  scene.value?.setMyMoto(v);
+}
 // 客廳電視播 YouTube（2026-11-20 使用者）：手機的「電視」分頁控制，只有人在住家裡才能按；狀態放進城市狀態 tv 廣播，取最新的
 const homeTv = ref<HomeTvState>(TV_OFF);
 const tvInHome = ref(false);
@@ -143,14 +150,27 @@ const studyDockOpen = ref(false);
 const carModBay = ref(false);
 const garageLift = ref<'down' | 'up' | null>(null); // S222 站在（開車停在）升降平台上
 const carModOpen = ref<{ vehicle: string; mods: Record<string, CarMod> } | null>(null); // S224：每款車各一份，面板可以換車款
+// S226 改裝畫面切光線：暫時固定遊戲時間，關掉面板放回原本的（開發時網址 ?time= 固定的也照放回）
+let carModClock: { before: number | null } | null = null;
+function carModLight(minute: number | null) {
+  if (!scene.value) return;
+  carModClock ??= { before: scene.value.clockFixed };
+  scene.value.setClockOverride(minute ?? carModClock.before);
+}
+function restoreCarModClock() {
+  if (carModClock) scene.value?.setClockOverride(carModClock.before);
+  carModClock = null;
+}
 function closeCarMod() {
   carModOpen.value = null;
   scene.value?.setCarModDraft(null);
+  restoreCarModClock();
 }
 function saveCarModNow(vehicle: string, mod: CarMod) {
   const pick = scene.value?.saveCarMod(vehicle, mod);
+  restoreCarModClock();
   carModOpen.value = null;
-  if (pick) pickVehicle(pick as MyVehicle);
+  if (pick) (isMoto(pick) ? pickMoto : pickVehicle)(pick as MyVehicle);
 }
 const homeLightMode = ref<'off' | 'warm' | 'bright'>((() => {
   try {
@@ -792,6 +812,7 @@ onMounted(async () => {
     }
   });
   scene.value.setMyVehicle(myVehicle.value);
+  scene.value.setMyMoto(myMoto.value);
   if (import.meta.env.DEV) (window as unknown as { __city: CityScene }).__city = scene.value;
   scene.value.setTheme(theme.isDark || cityTheme.value.night);
   // 開發時的測試用：網址 ?time=21:30 固定遊戲時間、?season=winter 指定季節。正式版不開（使用者要求：不讓使用者自己選季節、也不顯示時間，
@@ -2075,7 +2096,7 @@ onBeforeUnmount(offChange);
           @open-lab="openLabFromStudy"
           @close="studyDockOpen = false"
         />
-        <CityCarMod v-if="carModOpen" :mods="carModOpen.mods" :vehicle="carModOpen.vehicle" @preview="(v, m) => scene?.setCarModDraft(v, m)" @save="saveCarModNow" @close="closeCarMod" />
+        <CityCarMod v-if="carModOpen" :mods="carModOpen.mods" :vehicle="carModOpen.vehicle" @preview="(v, m) => scene?.setCarModDraft(v, m)" @save="saveCarModNow" @close="closeCarMod" @light="carModLight" @focus="(t, a) => scene?.setShowroomFocus(t, a)" />
         <CityQuitCalc v-if="quitCalcOpen" @close="quitCalcOpen = false" />
         <CityNotebook v-if="notebookOpen" :players="notebookPlayers" @close="notebookOpen = false" @write="writeDeathNote" />
         <CityOffboardingScroll v-if="offboardingScrollOpen" @close="closeOffboardingScroll" />
@@ -2141,8 +2162,8 @@ onBeforeUnmount(offChange);
             {{ towerText }}
           </div>
           <transition name="fade">
-            <div v-if="carHint && !dead && !templeOpen && (!piloting || driveHintShown)" class="car-hint" data-testid="car-hint">
-              {{ promptLabel ?? CAR_HINT_TEXT[carHint] }}
+            <div v-if="(carHint || promptLabel) && !dead && !templeOpen && (!piloting || driveHintShown)" class="car-hint" data-testid="car-hint">
+              {{ promptLabel ?? (carHint ? CAR_HINT_TEXT[carHint] : '') }}
             </div>
           </transition>
           <div v-if="cityMode === 'walk' && !rebuildHud && carHint !== 'gunnery' && !locked && !cookView && !view2d && !viewRetro && !retroLabOn && !phoneOpen && !mapOpen && !templeOpen && !gossipOpen && !ps6Open && !workOpen && !arcadeSession && !studyDockOpen && !carModOpen && !quitCalcOpen && !springBoardOpen && !springScanning && !dead" class="walk-resume" data-testid="walk-resume">點一下繼續走 · Q 回到俯瞰</div>
@@ -2205,7 +2226,7 @@ onBeforeUnmount(offChange);
         >
           <template v-if="PLAY" #hop><HopApp :scene="scene" /></template>
           <template #gossip><CityGossipReader @count="scene?.setGossipCount($event)" @read="markGossipRead" /></template>
-          <template v-if="PLAY" #garage><city-garage-app :selected="myVehicle" @pick="pickVehicle" /></template>
+          <template v-if="PLAY" #garage><city-garage-app :selected="myVehicle" :moto="myMoto" @pick="pickVehicle" @pick-moto="pickMoto" /></template>
           <template v-if="PLAY && inOffice" #club><city-tv-app club :in-home="inOffice" :state="clubTv" :screen-on="clubScreenOn" @screen="toggleClubScreen" @play="clubPlaySrc" @pause="clubPauseNow" @resume="clubResumeNow" @stop="clubStopNow" /></template>
           <template v-if="PLAY" #tv><city-tv-app :in-home="tvInHome" :state="homeTv" :beat-on="beatOn" @beat="toggleBeat" @play="tvPlaySrc" @pause="tvPauseNow" @resume="tvResumeNow" @seek="tvSeekNow" @stop="tvStopNow" /></template>
           <template v-if="PLAY && auth.canEdit" #messages>

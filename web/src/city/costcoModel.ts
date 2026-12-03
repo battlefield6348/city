@@ -46,6 +46,7 @@ import {
   GARAGE_DOOR_TOP,
 } from './costco';
 import { hazard } from './garageHallModel';
+import { holoMaterial } from './futureBuildings';
 
 function makeSignTexture(
   title: string,
@@ -1221,7 +1222,7 @@ function marbleTexture(): THREE.CanvasTexture | null {
   return marbleTex;
 }
 
-export function makeHomeView(home: Home, arcades = new HomeArcades()): HomeView {
+export function makeHomeView(home: Home, arcades = new HomeArcades(), futureLook = false): HomeView {
   const root = new THREE.Group();
   root.position.set(home.center.x, 0, home.center.z);
 
@@ -1944,6 +1945,49 @@ export function makeHomeView(home: Home, arcades = new HomeArcades()): HomeView 
     ext(dw + 0.5, 0.012, 0.32, '#c9c5bd', 0, 0, z - 0.16);
     ext(1.35, 0.07, 0.7, '#2b2e33', 0, 0.78, z - 0.35);
     for (const x of [-0.6, -0.53, -0.46]) ext(0.025, 0.78, 0.03, '#88694c', x, 0, z - 0.66);
+    if (futureLook) ext(1.35, 0.012, 0.02, '#f2c46d', 0, 0.772, z - 0.69, true);
+  }
+  // S227 AI 城住家外觀：屋頂與樓層腰帶、車庫屋簷、北面兩角加青色燈條，門前兩棵全息樹；只加外觀，牆體、碰撞、屋內不動
+  if (futureLook) {
+    const CY = '#64cbd3';
+    const ring = (w: number, d: number, cx: number, cz: number, y: number, faces: ('n' | 's' | 'e' | 'w')[]) => {
+      for (const f of faces) {
+        if (f === 'n' || f === 's') ext(w, 0.022, 0.012, CY, cx, y, cz + (f === 'n' ? -1 : 1) * (d / 2 + 0.006), true);
+        else ext(0.012, 0.022, d, CY, cx + (f === 'w' ? -1 : 1) * (w / 2 + 0.006), y, cz, true);
+      }
+    };
+    ring(W + E + 0.3, D + 0.3, E / 2, 0, H + 0.035, ['n', 's', 'e', 'w']);
+    ring(W + E + T + 0.04, D + T + 0.04, E / 2, 0, story - 0.012, ['n', 's', 'e']);
+    ring(gw + 0.2, gd + 0.2, gcx, gcz, GH + 0.03, ['n', 's', 'w']);
+    for (const x of [-W / 2 - T / 2 - 0.01, R + T / 2 + 0.01]) ext(0.018, H - 0.04, 0.018, CY, x, 0.02, oz - 0.015, true);
+    const holo = holoMaterial(0.75);
+    const projector = new THREE.MeshBasicMaterial({ color: CY, toneMapped: false });
+    for (const x of [-1.45, 1.45]) {
+      const tree = new THREE.Group();
+      tree.position.set(x, 0, -2.85);
+      const base = new THREE.Mesh(new THREE.CylinderGeometry(0.11, 0.13, 0.05, 20), mat('#23344a'));
+      base.position.y = 0.025;
+      const ringGlow = new THREE.Mesh(new THREE.TorusGeometry(0.1, 0.008, 6, 28), projector);
+      ringGlow.rotation.x = Math.PI / 2;
+      ringGlow.position.y = 0.052;
+      const stem = new THREE.Mesh(new THREE.CylinderGeometry(0.008, 0.012, 0.32, 6), projector);
+      stem.position.y = 0.2;
+      const crown = (r: number) => {
+        // 全息材質吃頂點色
+        const g = new THREE.IcosahedronGeometry(r, 1);
+        const c = new THREE.Color('#4cbbaa');
+        g.setAttribute('color', new THREE.Float32BufferAttribute(Array.from({ length: g.getAttribute('position').count }, () => [c.r, c.g, c.b]).flat(), 3));
+        return new THREE.Mesh(g, holo);
+      };
+      const low = crown(0.2);
+      low.position.y = 0.42;
+      low.scale.set(1, 0.8, 1);
+      const top = crown(0.13);
+      top.position.y = 0.62;
+      for (const m of [low, top]) m.renderOrder = 2;
+      tree.add(base, ringGlow, stem, low, top);
+      exterior.add(tree);
+    }
   }
   for (const wall of home.partitions) {
     const b = wall.box;

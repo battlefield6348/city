@@ -61,7 +61,9 @@ export const HORSE: Handling = { body: { len: 0.32, w: 0.1 }, top: 5.2, accel: 5
 export const isHorse = (variant: number | null | undefined) => variant === HORSE_VARIANT;
 /** 人力的（腳踏車、滑板車、辦公椅），還有馬：沒有大燈、H 是車鈴、撞人只推開、哪裡都能下車。 */
 export const isPedaled = (variant: number | null | undefined) => isBicycle(variant) || isScooter(variant) || isChair(variant) || isHorse(variant);
-export const isMotorcycle = (variant: number | null | undefined) => variant === MOTO_VARIANT || variant === NSR_VARIANT || isPedaled(variant);
+// 小綿羊（S226 台灣常見車款）：接在展廳六台車後面（CityScene 的 TAIWAN_CARS 第一款，載入時檢查編號對得上）；騎法同摩托車
+export const SCOOTER125_VARIANT = MOTO_VARIANT + 15;
+export const isMotorcycle = (variant: number | null | undefined) => variant === MOTO_VARIANT || variant === NSR_VARIANT || variant === SCOOTER125_VARIANT || isPedaled(variant);
 export const handlingOf = (variant: number) => (isHorse(variant) ? HORSE : isBicycle(variant) ? BICYCLE : isScooter(variant) ? SCOOTER : isChair(variant) ? CHAIR : isMotorcycle(variant) ? MOTO : CAR);
 const LEAN = 0.05; // 摩托車轉彎傾斜：每（弧度/秒 × 單位/秒）傾斜幾弧度
 export const MAX_LEAN = 0.6;

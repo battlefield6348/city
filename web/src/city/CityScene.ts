@@ -46,7 +46,7 @@ import type { PixelMover } from './pixel/moverPixel';
 import { markScenery, sceneryMeshes } from './pixel/scenerySprites';
 import { remoteCops } from './pixel/remoteCops';
 import { PixelMountain, mountainMeshes } from './pixel/mountainPixel';
-import { CLUB, CLUB_SLOTS, CLUB_LOTS, cityHallDoorAt, onCivicPlaza } from './cityHall';
+import { CLUB, CLUB_SLOTS, CLUB_LOTS, cityHallBodies, cityHallDoorAt, onCivicPlaza } from './cityHall';
 import { makeCityHall } from './cityHallModel';
 import {
   CARRY_LOOT_SLOW,
@@ -139,7 +139,7 @@ import { markSite, siteMeshes } from './pixel/SitePixel';
 import { NPC_CHAR } from './pixel/npcSprite';
 import { disposeGondolaKit, gondolaKit, GondolaModel, type GondolaKit } from './gondolaModel';
 import { boardAt, BOARD_POINT, CABIN, cabinAt, cabinStep, DOOR_PASS, fenceAt, fenceOut, fromCabin, gondolaFor, openCabinAt, toCabin, type CabinPoint, type Gondola } from './gondola';
-import { mountainVehicle } from './mountainVehicles';
+import { bakeBike, mountainVehicle } from './mountainVehicles';
 import { KR, paintSubRoad } from './subRoadModel';
 import { mountainGround, mountainPaved, mountainSurface } from './mountain';
 import { drawBeach, WATER_Y, type BeachView, type SeaSun } from './beachModel';
@@ -198,13 +198,17 @@ import { KAIJU_CLAW_DMG, ROBOT_SHELL_BLAST, ROBOT_SHELL_SPEED, beamHitsRobot, KA
 import { COMBINE, TITLE_AT } from './combinerParts';
 import { CSS3DObject, CSS3DRenderer } from 'three/examples/jsm/renderers/CSS3DRenderer.js';
 import { DrunkFx } from './drunkFx';
+import { NeonBloom } from './neonBloom';
 import { addDrink, blackedOut, BLACKOUT_SECONDS, drunkAt, DRINKS, SOBER, stagger, swayAngles, swayOf, type Drunk } from './drink';
 import { mediaKind, SCREEN_DEFAULT, tvAdvance, tvKey, tvOn, tvPosition, TV_OFF, type HomeTvState, type ScreenState } from './homeTv';
 
 import type { IssueStatus, IssueType } from '@/api/issues';
 import { DECOR_MODELS, decorSpots, type DecorKind } from './decor';
-import { skylineTowers } from './cyberpunk';
-import { CYBER_KIT_URL, cyberKit, disposeCyberKit, makeCorpTower, makeCyberCity, type CyberCity, type CyberKit } from './cyberpunkModel';
+import { downtownSample, skylineTowers } from './cyberpunk';
+import { futureBuildings, keySeed, type FutureScope, type Series } from './futureCity';
+import { FINISHES, glassHook, holoMaterial, seriesGeometry } from './futureBuildings';
+import { futureVehicle } from './futureVehicles';
+import { CYBER_KIT_URL, cyberKit, disposeCyberKit, futureShopFacade, makeFutureCityHall, makeCyberCity, type CyberCity, type CyberKit } from './cyberpunkModel';
 import { DOOR_DIR, FLOOR_HEIGHT, MODELS, STACKS, doorSide, pickModel, setUrbanOnly, type Kit as ModelKit, type ModelPlacement, type Side } from './model';
 import { cumulative, isGrand, MIN_FLOORS, relative, type Offset, type Rebuild } from './rebuild';
 import { HANG, release, startGame, stepGame, type RebuildGame } from './rebuildGame';
@@ -212,10 +216,11 @@ import { makeCarpet, makeHook, makePlaque, makeSearchlights, makeSpire } from '.
 import { lampPosts, LOT_PAD, ROAD, ROADSIDE, type Building, type CityLayout, type District, type SignalPost } from './layout';
 import { AVATARS, SCOUT_BASE, avatarModelUrl, type Avatar } from './avatars';
 import { addCar, carPose, carUnder, createTraffic, LANE_OFFSET, signalColor, stepTraffic, type Car, type Obstacle, type Traffic } from './traffic';
-import { CAR_HALF_LEN, CAR_HALF_W, CAR_MODELS, CAR_RADIUS, carBox, carExtent, carsOverlap, drive, handlingOf, KILL_SPEED, knock, lean, MOTO, rammed, MOTO_VARIANT, AE86_VARIANT, NSR_VARIANT, BICYCLE, BICYCLE_VARIANT, HORSE_VARIANT, isHorse, SCOOTER, SCOOTER_VARIANT, CHAIR, CHAIR_VARIANT, isChair, isBicycle, isPedaled, isScooter, isMotorcycle, runOver, scrape, slide, stopAtCars, stopAtPeople, stronger, touchesCar, type DriveInput, type DriveState, type Handling, type Pose, type Slide } from './drive';
+import { CAR_HALF_LEN, CAR_HALF_W, CAR_MODELS, CAR_RADIUS, carBox, carExtent, carsOverlap, drive, handlingOf, KILL_SPEED, knock, lean, MOTO, rammed, MOTO_VARIANT, AE86_VARIANT, NSR_VARIANT, SCOOTER125_VARIANT, BICYCLE, BICYCLE_VARIANT, HORSE_VARIANT, isHorse, SCOOTER, SCOOTER_VARIANT, CHAIR, CHAIR_VARIANT, isChair, isBicycle, isPedaled, isScooter, isMotorcycle, runOver, scrape, slide, stopAtCars, stopAtPeople, stronger, touchesCar, type DriveInput, type DriveState, type Handling, type Pose, type Slide } from './drive';
 import { BIKE_RESPAWN, bikeSpots } from './bikes';
 import { roadTiles, type TileKind } from './roadTiles';
-import { DEFAULT_VEHICLE, MY_VEHICLES, SUMMON_COOLDOWN } from './myVehicle';
+import { DEFAULT_MOTO, DEFAULT_VEHICLE, isMoto, MY_VEHICLES, SUMMON_COOLDOWN } from './myVehicle';
+import { addFinish, FINISH_CODE, LIVERY_CODE, NO_FINISH, setFinish, WRAP_CODE, type FinishLook } from './carFinish';
 import { bodyParts, isStock, loadCarMods, paintFactor, saveCarMods, STOCK_MOD, type CarMod, type NeonFx, type RimStyle } from './carMod';
 import { HALL, HALL_SLOTS, HALL_TURNTABLE, HALL_Y, fromHall, garageLiftPose, hallBounds, hallLiftPose, inHall, liftAt, onGarageLift, onHallLift, onTurntable, type LiftDir } from './garageHall';
 import { buildHall, dropHall, type HallView } from './garageHallModel';
@@ -261,7 +266,7 @@ import type { Kill, KillHow } from './kills';
 import { makeReaper, poseReaper, REAPER_SECONDS } from './shinigamiModel';
 import { BOAT_SEATS, HELI_SEATS, PLANE_SEATS, SEND_EVERY, STILL, approach, motionOf, packNpcKaiju, parsePeer, predict, type NpcKaiju, type AvatarPose, type Motion, type PeerState, type PeerWire, type PingKind, pingSlot } from './peers';
 import { blessLeft } from './blessing';
-import { addBeach, inSea, inShallow, onSand, keepAshore, type Ground, groundUnder, type Hill, hillGrid, hillY, plantSpots, type Plaza, SITE_GROUND, slopeY, onSuburb, onSuburbRoad, PLAZA, plazaAt, pushOntoSuburb,  siteBoxes, siteCenter, SITE_SIZE, suburbHeight, suburbsFor, tooSteep, type SiteKind, type Suburbs } from './suburbs';
+import { addBeach, inSea, inShallow, onSand, keepAshore, type Ground, groundUnder, type Hill, hillGrid, hillY, plantSpots, type Plaza, SITE_GROUND, slopeY, onSuburb, PLAZA, plazaAt, pushOntoSuburb,  siteBoxes, siteCenter, SITE_SIZE, suburbHeight, suburbsFor, tooSteep, type SiteKind, type Suburbs } from './suburbs';
 import { JIAO_LABELS, MAX_LAMPS } from './mazu';
 import { lightLamps, makeMazu, makeSansa, type MazuModel } from './sacredModel';
 import { MAX_CANDLES, nearestSeat, PEW_SEATS } from './church';
@@ -271,7 +276,7 @@ import { TRACK_ROAD_W, type TrackKind } from './raceTrack';
 const TRACK_CARS = 2; // 賽道入口停車場（S134）：前兩格停跑車（updateLots 補），後兩格是機車停車點（bikes）
 const TITAN_GONE_MS = 1500; // 巨人變身的音樂（S188）：別人的巨人一時沒收到狀態多久才算消失（毫秒）
 import { inPolygon, roadDist, siteToWorld, underLowDeck } from './suburbs';
-import { CAR_GAP as TRAIN_GAP, CAR_LEN as TRAIN_CAR, CARS as TRAIN_CARS, doorsOpen, FLOOR, PLAT_IN, PLAT_OUT, PLATFORM_LEN, mountainBranch, railFor, railPose, RAIL_Y, type Rail, STAIR_OUT, type Station, stationFloor, TRAIN_LEN as TRAIN_LEN_ALL, trainOver, trainsAt, TRANSFER_GAP, UNDER_Y } from './rail';
+import { CAR_GAP as TRAIN_GAP, CAR_LEN as TRAIN_CAR, CARS as TRAIN_CARS, atRailExit, doorsOpen, FLOOR, PLAT_IN, PLAT_OUT, PLATFORM_LEN, mountainBranch, nextRailStop, railArrival, railFor, railPose, RAIL_Y, type Rail, STAIR_OUT, type Station, stationFloor, suspendedBranch, TRAIN_LEN as TRAIN_LEN_ALL, trainOver, trainsAt, TRANSFER_GAP, UNDER_Y } from './rail';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import { SACRED_SPOTS, spotPath } from './sacredSpots';
 import { npcGreeting, npcPlacement, npcReaction, type NpcEvent } from './npcs';
@@ -346,6 +351,8 @@ const NIGHT: Palette = {
   street: { curb: '#76808F', marking: '#C9CCD3', pole: '#9AA3B2', lamp: '#FFD68A', glow: 0.5 }
 };
 
+// AI 城系列模組的範圍（S227）：使用者 2026-12-03 要整個市區換掉，預設全城；網址 ?future=block 只換代表街廓（對照用）
+const FUTURE_SCOPE: FutureScope = typeof location !== 'undefined' && new URLSearchParams(location.search).get('future') === 'block' ? 'block' : 'all';
 const PLATE_TOP = 0.05; // 街區人行道的高度（約 19 公分，跟真的路緣差不多；太高走在路上像站在溝裡）
 const FLOOR_GAP = 0.06; // 樓層之間留一點縫，看得出幾層
 const DIM_MIX = 0.88; // 變淡的建築往天空色混多少
@@ -702,11 +709,75 @@ const DOOR_SNAP = 0.4; // 離門中心這麼近就順著對準門口走進走出
 const BED_HALF = 0.65; // 道床半寬（addRail 畫 1.3 寬）：月台邊跳下軌道後走得到的範圍
 const RAIL_PIER = 0.36; // 鐵路橋墩柱寬（addRail）
 const RAIL_DECK = 0.24; // 道床在軌面下多厚（addRail）
+const MONORAIL_HALF = 0.41;
+const MONORAIL_DEPTH = 0.4;
+const SUSPENDED_BEAM_Y = 1.14; // 相對車廂原點的懸吊軌梁中心
+const SUSPENDED_BEAM_H = 0.18;
 const RAIL_TOP = 0.1; // 鋼軌頂在軌面上多高
 const RAIL_THIRD = 2.5; // 車站裡第三人稱鏡頭往後多遠（雨棚、地下車站天花板底下）
 interface TrainCar {
   g: THREE.Group;
   leaves: { m: THREE.Mesh; side: number; z: number; dz: number }[]; // 車門：哪一側、門中心、往哪邊滑開
+  led?: TrainLed; // AI 城車廂裡的下一站看板（S227）
+}
+// 車廂 LED 看板：一張小畫布，文字變了才重畫
+interface TrainLed {
+  ctx: CanvasRenderingContext2D;
+  tex: THREE.CanvasTexture;
+  color: string;
+  text: string;
+}
+const drawTrainLed = (led: TrainLed, text: string) => {
+  if (led.text === text) return;
+  led.text = text;
+  const g = led.ctx;
+  const { width: w, height: h } = g.canvas;
+  g.fillStyle = '#0b1018';
+  g.fillRect(0, 0, w, h);
+  g.fillStyle = led.color;
+  g.fillRect(0, 0, 10, h);
+  g.font = `bold ${Math.round(h * 0.58)}px "Microsoft JhengHei", "Noto Sans TC", sans-serif`;
+  g.textBaseline = 'middle';
+  g.fillStyle = '#ffd88a';
+  g.fillText(text, 22, h / 2, w - 30);
+  led.tex.needsUpdate = true;
+};
+// 車門上方的路線圖：站名一排、線色連起來；轉乘站畫雙圈
+function trainRouteMap(rail: Rail, line: string, color: string) {
+  const cv = document.createElement('canvas');
+  cv.width = 512;
+  cv.height = 96;
+  const g = cv.getContext('2d');
+  if (g) {
+    g.fillStyle = '#edf0e4';
+    g.fillRect(0, 0, 512, 96);
+    g.fillStyle = color;
+    g.fillRect(0, 0, 512, 22);
+    g.font = 'bold 16px "Microsoft JhengHei", "Noto Sans TC", sans-serif';
+    g.fillStyle = '#131e30';
+    g.textBaseline = 'middle';
+    g.fillText(line, 10, 11);
+    const n = rail.stations.length;
+    const x = (i: number) => 30 + (i * 452) / Math.max(1, n - 1);
+    g.fillStyle = color;
+    g.fillRect(x(0), 46, x(n - 1) - x(0), 6);
+    g.font = '15px "Microsoft JhengHei", "Noto Sans TC", sans-serif';
+    g.textAlign = 'center';
+    rail.stations.forEach((st, i) => {
+      g.beginPath();
+      g.arc(x(i), 49, st.transfer ? 9 : 7, 0, Math.PI * 2);
+      g.fillStyle = '#ffffff';
+      g.fill();
+      g.lineWidth = 3;
+      g.strokeStyle = st.transfer ? '#354653' : color;
+      g.stroke();
+      g.fillStyle = '#131e30';
+      g.fillText(st.name, x(i), 78, 452 / Math.max(1, n - 1) + 10);
+    });
+  }
+  const tex = new THREE.CanvasTexture(cv);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  return tex;
 }
 const FLASH_MIN = 0.5; // 按一下 H 至少亮多久（秒）：別人每 0.1 秒才收一次狀態
 const HEADLIGHT = { side: 0.2, up: 0.14, front: 0.62, size: 0.7 }; // 大燈離車中心左右、離路面、往前多遠，光暈多大（車身 1.2 × 0.6）
@@ -1921,10 +1992,13 @@ const LOT_NEAR = 8; // 停車場這麼近有人就先不補（不要在人眼前
 // 碰撞一律照汽車車身 1.2 × 0.6（drive.ts），貨車、皮卡畫得比較長一點
 const CAR_LENGTH: Record<string, number> = {
   sedan: 1.2, taxi: 1.2, suv: 1.25, van: 1.3, 'hatchback-sports': 1.2, police: 1.25, delivery: 1.35, supercar: 1.2,
-  'classic-super': 1.2, 'muscle-modern': 1.3, 'muscle-classic': 1.3, 'jdm-gt': 1.25, 'jdm-rotary': 1.15, 'luxury-sedan': 1.35
+  'classic-super': 1.2, 'muscle-modern': 1.3, 'muscle-classic': 1.3, 'jdm-gt': 1.25, 'jdm-rotary': 1.15, 'luxury-sedan': 1.35,
+  // S226 台灣常見車款：碰撞照舊 1.2 × 0.6，公車、垃圾車畫得長（寬剛好約 0.6～0.75）
+  'kei-truck': 1.15, 'one-ton': 1.45, 'city-car': 1.1, 'taxi-tw': 1.22, 'garbage-truck': 1.6, 'city-bus': 1.9
 };
 // 展廳新車（S222）哪幾塊材質是車身（烤漆換這些）：自動挑（carMod.bodyParts）會把深紅的車身當成暗色零件跳過，直接指定
 const SHOWROOM_BODY: Record<string, string[]> = {
+  scooter125: ['HARDblue'], // S226 小綿羊：淺藍那塊是車殼
   'classic-super': ['bodywork'], 'muscle-modern': ['Body'], 'muscle-classic': ['Red_Chasis'], 'jdm-gt': ['chasis', 'chasis_NONE'], 'jdm-rotary': ['Body_paint'], 'luxury-sedan': ['car']
 };
 // 展廳新車零件很多（Challenger 五十幾塊）：同材質、同貼圖的合成一塊（輪子另外一組，之後改輪框用），draw call 從上百降到每台十幾個；
@@ -2068,8 +2142,24 @@ const HOP_CREW_LOOK = {
 // 救護車（Poly Pizza「Ambulance」by jeremy，CC-BY 3.0）、拖吊車（皮卡加拖架）只給 Hop 事故畫面用（S191），排在最後
 // 馬（S197，調查兵團角色叫的）排在最後；carKit 沒有它（骨架動畫另外畫，updateHorses），編號要等於 drive.ts 的 HORSE_VARIANT
 // 地下車庫展廳的新車（S222，Poly Pizza CC-BY 3.0，作者見 License.txt；檔名不寫品牌）排在馬後面：只停在展廳、可以開、能當我的車，車流不生
+// 改裝畫面各類別的鏡頭（S226）：a 是相對車頭的角度（0 正前方、π/2 車的左側〔模型 +x〕）、r 距離、y 鏡頭高、ly 看的高度
+type ShowFocus = { a: number; r: number; y: number; ly: number };
+const SHOW_FOCUS: Record<string, ShowFocus> = {
+  paint: { a: 0.75, r: 2.1, y: 0.55, ly: 0.18 },
+  rim: { a: 1.35, r: 1.35, y: 0.22, ly: 0.1 },
+  stance: { a: Math.PI / 2, r: 1.9, y: 0.16, ly: 0.12 },
+  aero: { a: Math.PI - 0.6, r: 1.9, y: 0.6, ly: 0.22 },
+  light: { a: 0.3, r: 1.5, y: 0.28, ly: 0.14 },
+  glass: { a: 1.05, r: 1.7, y: 0.42, ly: 0.24 },
+  neon: { a: Math.PI / 2 + 0.35, r: 1.9, y: 0.1, ly: 0.04 }
+};
 const SHOWROOM_CARS = ['classic-super', 'muscle-modern', 'muscle-classic', 'jdm-gt', 'jdm-rotary', 'luxury-sedan'];
-const VEHICLES = [...CAR_MODELS, 'motorcycle', 'ae86', 'nsr250r', 'bicycle', 'scooter', 'officeChair', 'ambulance', 'towtruck', 'horse', ...SHOWROOM_CARS];
+// S226 台灣常見車款（使用者挑；只當我的車／我的機車、改裝預覽，不進車流）：第一款小綿羊是兩輪（drive.ts 的 SCOOTER125_VARIANT）；
+// Kenney 的兩款（發財車、垃圾車）在 car-kit，其他在 poly-pizza
+const TAIWAN_CARS = ['scooter125', 'kei-truck', 'one-ton', 'city-car', 'taxi-tw', 'garbage-truck', 'city-bus'];
+const TAIWAN_FILES: Record<string, string> = { 'kei-truck': 'car-kit/truck-flat', 'garbage-truck': 'car-kit/garbage-truck' };
+const VEHICLES = [...CAR_MODELS, 'motorcycle', 'ae86', 'nsr250r', 'bicycle', 'scooter', 'officeChair', 'ambulance', 'towtruck', 'horse', ...SHOWROOM_CARS, ...TAIWAN_CARS];
+if (VEHICLES.indexOf('scooter125') !== SCOOTER125_VARIANT) throw new Error('drive.ts 的 SCOOTER125_VARIANT 跟 VEHICLES 對不上');
 if (VEHICLES.indexOf('horse') !== HORSE_VARIANT) throw new Error('VEHICLES 的 horse 要跟 HORSE_VARIANT 一樣');
 const AMBULANCE_YAW = Math.PI; // 救護車模型車頭原本朝 −z
 const CHAIR_YAW = Math.PI; // 辦公椅模型原檔椅面朝 −z，轉 180 度（截圖：椅背朝房間、騎的時候椅背在人前面）
@@ -2326,7 +2416,9 @@ function dimInShader(mat: THREE.MeshLambertMaterial, sky: THREE.Color, accent?: 
       const glassCell = `cell.x == ${GLASS_CELL[0].toFixed(1)} && cell.y == ${GLASS_CELL[1].toFixed(1)}`;
       // 團隊城市主題（S225）：牆（不是點綴、不是玻璃）照 THEME.wall 壓暗
       const wall = THEME.wall === 1 ? '' : ` else if (!(${glassCell})) diffuseColor.rgb *= ${THEME.wall.toFixed(2)};`;
-      tint = `\n\tvec2 cell = vec2(floor(vMapUv.x * 8.0), ${row});\n\tif (${hit}) diffuseColor.rgb *= vAccent;${wall}`;
+      const accentColor = THEME.accentTint === 1 ? 'vAccent'
+        : `mix(vec3(0.11, 0.13, 0.15), vAccent, ${THEME.accentTint.toFixed(2)})`;
+      tint = `\n\tvec2 cell = vec2(floor(vMapUv.x * 8.0), ${row});\n\tif (${hit}) diffuseColor.rgb *= ${accentColor};${wall}`;
       // 夜間窗戶隨機亮燈（2026-12-01 使用者：生活感、不要每間每層都亮）：玻璃色格，照「哪一棟（instance 位置）× 哪一扇（glassId）」雜湊；
       // 整片落地玻璃（glassId 小數 .5）再照模型高度切一層一層。每扇各有自己開燈的夜色門檻，天黑時陸續亮起來
       glow = `
@@ -2355,10 +2447,15 @@ function dimInShader(mat: THREE.MeshLambertMaterial, sky: THREE.Color, accent?: 
 // 夜間窗戶燈（2026-12-01）：玻璃色格與帷幕切層見 kitModel.ts 的 ensureGlassIds；有人在家的棟、亮燈機率、強度、顏色照城市主題（cityThemes.ts）
 // 團隊城市主題（S225）：換城市是整頁重新載入，建場景前 setCityTheme 設一次，著色器編譯時讀
 let THEME: CityTheme = CITY_THEMES.default;
+const BLOOM = typeof location === 'undefined' || new URLSearchParams(location.search).get('bloom') !== 'off';
 export function setCityTheme(t: CityTheme) {
   THEME = t;
   setUrbanOnly(t.neon);
+  // AI 城（S227）：高架、匝道、地下道換夜色色票（KR 是模組層級的值，換城市整頁重新載入）
+  if (t.neon) Object.assign(KR, { asphalt: '#2c3b50', line: '#708398', curb: '#8fa0b3', side: '#40556d', pillar: '#40556d', ceiling: '#23344a' });
 }
+// AI 城道路零件的染色：Kenney 貼圖的灰柏油往夜色藍灰帶（#23344A～#40556D），標線跟著變淡藍
+const ROAD_TINT = new THREE.Color(0.52, 0.64, 0.78);
 /** 城市主題的去綠化（S225 2077 美術）：飽和度只留 THEME.green、亮度跟著壓暗一點；green 是 1 原樣回傳 */
 function themeGreen(hex: string): string {
   if (THEME.green === 1) return hex;
@@ -2406,6 +2503,9 @@ export class CityScene {
   private decorKit: DecorKit | null = null;
   // 賽博龐克主題（S225）：套件模型與整城的霓虹、招牌、飛行車（掛 scene 不在 city 群組，自己釋放）
   private cyberKit: CyberKit | null = null;
+  private downtownBuilding: Building | undefined;
+  private futureSet = new Map<string, Series>(); // AI 城換成系列模組的工單建築（S227）
+  private downtownKit: { meshes: KitMesh[]; size: THREE.Vector3 } | null = null;
   private cyber: CyberCity | null = null;
   private snackKit: SnackKit | null = null;
   private vendKit: KitMesh[] | null = null;
@@ -2782,7 +2882,7 @@ export class CityScene {
   // 我的車改裝（S201；S224 起每款車各一份，車款名稱 → 改裝）；面板開著時 draft 是正在預覽的車款與改裝，showroom 是展示鏡頭（繞轉盤的角度）
   private carMods: Record<string, CarMod> = loadCarMods();
   private carModDraft: { vehicle: number; mod: CarMod } | null = null;
-  private showroom: { yaw: number; dragAt: number } | null = null;
+  private showroom: { yaw: number; dragAt: number; focusAt: number; focus: ShowFocus; auto: boolean; r: number; y: number; ly: number } | null = null;
   private carModBayOn = false;
   private neonGlow: THREE.Mesh | null = null;
   // S224 改裝零件：Kenney 輪子與尾翼（載好才有），畫在我的車與轉盤上那台（key：mine／display），換設定才重建
@@ -2863,6 +2963,7 @@ export class CityScene {
   private driveBoxes: Box[] = []; // 建築與街道家具，沒加半徑（開車時照車頭方向加上車身外框）
   // 我的車（S131）：叫哪一款、上次叫出來（或開過後停下）的位置、上次叫的時間、現在開的是不是它
   private myVehicle = CAR_MODELS.indexOf(DEFAULT_VEHICLE);
+  private myMoto = VEHICLES.indexOf(DEFAULT_MOTO); // S226 我的機車
   // id 是那台車的編號；不是主機時要等主機停好、下一包車流才知道，先是 null（floor：主機給的編號一定不小於它）
   private summoned: { id: number | null; x: number; z: number; v: number; floor: number; sentAt: number; announce: boolean } | null = null;
   private summonAt = -Infinity;
@@ -3149,6 +3250,7 @@ export class CityScene {
   // OFFICE 資訊業紓壓遊樂場（S162）：側門在哪一棟、招牌、地圖底下的房間、家具模型、自己在不在裡面
   private drunk: Drunk = SOBER; // 夜店吧檯喝了多少（S185，見 drink.ts）
   private drunkFx: DrunkFx | null = null; // 第一次喝醉才建
+  private neonBloom: NeonBloom | null = null; // S227 AI 城泛光，第一次畫才建；網址 ?bloom=off 關掉
   private blackoutAt: number | null = null; // 斷片倒地的時間（秒），送回家床上就清掉
   private bartender: { root: THREE.Object3D; mixer: THREE.AnimationMixer; idle: THREE.AnimationAction; pour: THREE.AnimationAction } | null = null;
   private clubObj: THREE.Group | null = null; // 市政大樓後方的夜店外觀（S185）
@@ -3451,6 +3553,28 @@ export class CityScene {
           km.map?.dispose();
           km.map = null;
         }
+        if (THEME.neon) {
+          // 改造商業模型的樓體網格：中樓向頂部退縮，高樓上段向一側收束。
+          // 保留底部入口、建築高度與原始 UV。可疊款從重複樓層上方才開始收束。
+          for (const name of names) {
+            const model = MODELS[name]!;
+            if (model.kit !== 'commercial' || model.floors < 4) continue;
+            const start = Math.max(model.height * 0.35, STACKS[name]?.cut ?? 0);
+            for (const { geo } of meshes[name]!) {
+              const position = geo.getAttribute('position');
+              for (let i = 0; i < position.count; i++) {
+                const y = position.getY(i);
+                const rise = Math.max(0, Math.min(1, (y - start) / (model.height - start)));
+                const x = position.getX(i);
+                const z = position.getZ(i);
+                position.setXYZ(i, x * (1 - 0.19 * rise) + (model.floors >= 7 ? model.halfX * 0.1 * rise : 0), y, z * (1 - 0.16 * rise));
+              }
+              geo.computeVertexNormals();
+              geo.computeBoundingBox();
+              geo.computeBoundingSphere();
+            }
+          }
+        }
         // 能疊的摩天樓先切成三段：cut 以下、一層標準層、cut 以上（addModels 照 extra 疊）
         for (const [n, { cut, period }] of Object.entries(STACKS)) {
           const part = (key: string, lo: number, hi: number) => (meshes[`${n}#${key}`] = meshes[n]!.map((km) => ({ ...km, geo: sliceY(km.geo, lo, hi) })));
@@ -3466,9 +3590,25 @@ export class CityScene {
       .catch((err) => console.error('街景裝飾模型載入失敗，不畫樹', err)));
     const tiles = Object.keys(ROAD_TILES) as (keyof RoadKit)[];
     this.track(Promise.all(tiles.map((k) => loadMeshes(loader, `${ROAD_URL}${ROAD_TILES[k]}.glb`)))
-      .then((all) => this.useKit(Object.fromEntries(tiles.map((k, i) => [k, all[i]!])) as RoadKit, disposeKit, (k) => (this.roadKit = k)))
+      .then((all) => {
+        if (THEME.neon) for (const meshes of all) for (const m of meshes) m.color = m.color.clone().multiply(ROAD_TINT);
+        this.useKit(Object.fromEntries(tiles.map((k, i) => [k, all[i]!])) as RoadKit, disposeKit, (k) => (this.roadKit = k));
+      })
       .catch((err) => console.error('街道零件載入失敗，照舊畫標線', err)));
     if (THEME.neon) {
+      this.track(loadMeshes(loader, `${import.meta.env.BASE_URL}models/future-downtown/building-small-1.glb`)
+        .then((meshes) => {
+          const bounds = new THREE.Box3();
+          for (const { geo } of meshes) {
+            geo.computeBoundingBox();
+            bounds.union(geo.boundingBox!);
+          }
+          const size = bounds.getSize(new THREE.Vector3());
+          const center = bounds.getCenter(new THREE.Vector3());
+          for (const { geo } of meshes) geo.translate(-center.x, -bounds.min.y, -center.z);
+          this.useKit({ meshes, size }, (kit) => disposeKit({ downtown: kit.meshes }), (kit) => (this.downtownKit = kit));
+        })
+        .catch((err) => console.error('未來街角樣本載入失敗，沿用現有模型', err)));
       this.track(loadMeshes(loader, CYBER_KIT_URL)
         .then((m) => this.useKit(cyberKit(m), disposeCyberKit, (k) => (this.cyberKit = k)))
         .catch((err) => console.error('賽博龐克套件載入失敗，只畫霓虹', err)));
@@ -3476,13 +3616,17 @@ export class CityScene {
     // 遊玩模式關閉（S52）：城市只畫靜態街景，車、飛機、零食、販賣機的模型都不載（沒有 carKit 就不建車流）
     if (!PLAY) return;
     // 摩托車載入失敗只是沒有摩托車（停車點照樣有，但看不到），不拖累汽車
-    const moto = loadMeshes(loader, `${POLY_URL}motorcycle.glb`)
+    const motoRaw = loadMeshes(loader, `${POLY_URL}motorcycle.glb`)
       .then(fitVehicle(Math.PI, 2 * MOTO.body.len))
       .catch((err) => (console.error('摩托車模型載入失敗', err), null));
+    const moto = motoRaw.then((meshes) => (meshes ? bakeBike(meshes) : null)); // S226：貼圖烤成頂點色、標出車殼（烤漆只上車殼）
     const car = (m: string) => loadMeshes(loader, `${POLY_URL}${m}.glb`).then(fitVehicle(0, CAR_LENGTH[m]!)).then(splitWheels);
-    const cars = CAR_MODELS.map(car);
-    const ae86 = cars[CAR_MODELS.indexOf('hatchback-sports')]!.then(meshes => mountainVehicle(meshes, 'ae86'));
-    const nsr = moto.then(meshes => meshes ? mountainVehicle(meshes, 'nsr250r') : null);
+    // AI 城（S227）：車流與我的車換成原創未來車系，AE86、拖吊車仍從原模型改
+    const future = (m: string) => (THEME.neon ? futureVehicle(m) : null);
+    const cars = CAR_MODELS.map((m) => { const f = future(m); return f ? Promise.resolve(splitWheels(fitVehicle(0, CAR_LENGTH[m]!)(f))) : car(m); });
+    const stock = (m: string) => (future(m) ? car(m) : cars[CAR_MODELS.indexOf(m)]!);
+    const ae86 = stock('hatchback-sports').then(meshes => mountainVehicle(meshes, 'ae86'));
+    const nsr = motoRaw.then(meshes => meshes ? mountainVehicle(meshes, 'nsr250r') : null);
     // 腳踏車（S158）載入失敗只是沒有腳踏車
     const bicycle = loadMeshes(loader, `${POLY_URL}bicycle.glb`)
       .then(fitVehicle(BICYCLE_YAW, 2 * BICYCLE.body.len))
@@ -3497,7 +3641,7 @@ export class CityScene {
     const ambulance = loadMeshes(loader, `${POLY_URL}ambulance.glb`)
       .then(fitVehicle(AMBULANCE_YAW, 1.4))
       .catch((err) => (console.error('救護車模型載入失敗', err), null));
-    const tow = cars[CAR_MODELS.indexOf('van')]!.then((meshes) => towTruck(meshes)).catch(() => null);
+    const tow = stock('van').then((meshes) => towTruck(meshes)).catch(() => null);
     // 展廳新車（S222）：馬沒有 carKit（null 佔位），新車接在後面；載入失敗只是展廳少那台
     // 改裝零件（S224）：不擋載入畫面，載好就有（沒有的話輪框造型、尾翼照原廠）
     {
@@ -3511,7 +3655,14 @@ export class CityScene {
         .catch((err) => console.error('改裝零件載入失敗，輪框造型、尾翼照原廠', err));
     }
     const showroom = SHOWROOM_CARS.map((m) => loadMeshes(loader, `${POLY_URL}${m}.glb`).then((meshes) => splitWheels(fitVehicle(0, CAR_LENGTH[m]!)(showroomCar(meshes)))).catch((err) => (console.error(`展廳車款 ${m} 載入失敗`, err), null)));
-    this.track(Promise.all([...cars, moto, ae86, nsr, bicycle, scooter, chair, ambulance, tow, null, ...showroom])
+    const taiwan = TAIWAN_CARS.map((m) => {
+      const f = future(m);
+      if (f) return Promise.resolve(splitWheels(fitVehicle(0, CAR_LENGTH[m]!)(f)));
+      const url = `${import.meta.env.BASE_URL}models/${TAIWAN_FILES[m] ?? `poly-pizza/${m}`}.glb`;
+      const len = m === 'scooter125' ? 2 * MOTO.body.len : CAR_LENGTH[m]!;
+      return loadMeshes(loader, url).then((meshes) => splitWheels(fitVehicle(0, len)(showroomCar(meshes)))).catch((err) => (console.error(`車款 ${m} 載入失敗`, err), null));
+    });
+    this.track(Promise.all([...cars, moto, ae86, nsr, bicycle, scooter, chair, ambulance, tow, null, ...showroom, ...taiwan])
       .then((all) => this.useKit(Object.fromEntries(VEHICLES.flatMap((m, i) => (all[i] ? [[m, all[i]]] : []))), disposeKit, (k) => (this.carKit = k)))
       .catch((err) => console.error('車的模型載入失敗，路上不畫車', err)));
     this.track(Promise.all(['helicopter', 'jet'].map((n) => loadMeshes(loader, `${POLY_URL}${n}.glb`)))
@@ -4404,7 +4555,7 @@ export class CityScene {
     this.home = nextHome;
     if (this.home && PLAY) {
       this.homeGarage = { open: 0, hold: 0 };
-      this.homeView = makeHomeView(this.home, retained);
+      this.homeView = makeHomeView(this.home, retained, THEME.neon);
       this.homePig = createHomePig(this.home);
       this.homeView.syncPig(this.homePig);
       this.homeCat = createHomeCat(this.home);
@@ -4447,14 +4598,19 @@ export class CityScene {
       this.sprayHeld = false;
     }
     this.addStreets(layout);
-    if (this.decorKit && !THEME.neon) this.addTrees(this.decorKit, layout); // 賽博龐克畫全息樹（cyberpunkModel.ts）
+    if (this.decorKit && !THEME.neon) this.addTrees(this.decorKit, layout); // AI 城畫全息樹（cyberpunkModel.ts）
     if (this.carKit) this.addCars(this.carKit, layout);
     const shown = this.rebuildHide.size ? layout.buildings.filter((b) => !this.rebuildHide.has(b.key)) : layout.buildings;
+    const downtown = this.downtownKit && this.models ? downtownSample({ buildings: shown, districts: layout.districts }) : undefined;
+    this.downtownBuilding = downtown && !this.activeRebuild(downtown) ? downtown : undefined;
+    // AI 城八系列模組（S227）：代表街廓（?future=all 整城）的完工建築；擺盪重蓋過的照重蓋的畫
+    this.futureSet = THEME.neon ? futureBuildings({ buildings: shown, districts: layout.districts }, FUTURE_SCOPE, this.downtownBuilding?.key) : new Map();
+    for (const b of shown) if (this.futureSet.has(b.key) && this.activeRebuild(b)) this.futureSet.delete(b.key);
     this.addBuildings(shown, layout.districts);
     this.paint();
     // 賽博龐克（S225）：霓虹、招牌、全息看板、飛行車。shortcut: 不跟著倒塌、不進 layers（點不到、打不到、篩選不變淡），2D 不畫；要互動再併進建築
     this.cyber?.dispose();
-    this.cyber = THEME.neon ? makeCyberCity({ ...layout, buildings: shown }, this.cyberKit, PLATE_TOP) : null;
+    this.cyber = THEME.neon ? makeCyberCity({ ...layout, buildings: shown.filter((b) => b !== this.downtownBuilding && !this.futureSet.has(b.key)) }, this.cyberKit, PLATE_TOP) : null;
     if (this.cyber) this.scene.add(this.cyber.root);
 
     this.buildingBoxes = blockers(layout);
@@ -4499,6 +4655,26 @@ export class CityScene {
       const L = this.leisure;
       const branchClear = (p: Point) => !!L && clear(p) && mountainRoadDistance(L, p) > L.hill.road.w / 2 + 0.6 && !insideBox(L.hill.lot, p);
       this.branch = this.rail && L ? mountainBranch(this.rail, L.hill.branchStop, L.hill.gondolaBase, branchClear, (p) => !inArea(p) && !onBlock(p)) : null;
+      if (this.rail && THEME.neon) {
+        this.rail.guideway = 'monorail';
+        const base = sub.base?.area;
+        const baseBounds = base?.length ? {
+          minX: Math.min(...base.map((p) => p.x)), maxX: Math.max(...base.map((p) => p.x)),
+          minZ: Math.min(...base.map((p) => p.z)), maxZ: Math.max(...base.map((p) => p.z))
+        } : null;
+        this.branch = suspendedBranch(this.rail, clear, (p) =>
+          !onBlock(p) && !inArea(p) && (!baseBounds || !insideBox(baseBounds, p)));
+        if (this.branch) {
+          const b = sub.bounds;
+          for (const p of [...this.branch.pts, ...this.branch.stations.map((station) => station.entry)]) {
+            b.minX = Math.min(b.minX, p.x - 5);
+            b.maxX = Math.max(b.maxX, p.x + 5);
+            b.minZ = Math.min(b.minZ, p.z - 5);
+            b.maxZ = Math.max(b.maxZ, p.z + 5);
+          }
+          sub.zone = [{ x: b.minX, z: b.minZ }, { x: b.maxX, z: b.minZ }, { x: b.maxX, z: b.maxZ }, { x: b.minX, z: b.maxZ }];
+        }
+      }
       this.addHighway(this.highway);
       for (const r of this.railways) {
         const cars = this.addRail(r);
@@ -4751,6 +4927,10 @@ export class CityScene {
 
   setClockOverride(minute: number | null) {
     this.clockOverride = minute;
+  }
+  /** 固定的時刻（沒固定是 null）；改裝畫面切光線前記下來，關掉時放回（S226）。 */
+  get clockFixed(): number | null {
+    return this.clockOverride;
   }
 
   // 每格：照遊戲時間更新天空、霧、光線與會發光的東西。timeMix 在 0（照調色盤）與 1（照遊戲時間）之間漸變
@@ -5347,6 +5527,7 @@ export class CityScene {
   private roofTops = new WeakMap<Building, number>();
   private roofTop(b: Building) {
     if (this.collapses.has(b.key)) return this.groundAt(b) + (b.builtFloors * FLOOR_HEIGHT) * RUBBLE; // 倒塌到重建好之前都當瓦礫（S63）
+    if (b === this.downtownBuilding || this.futureSet.has(b.key)) return PLATE_TOP + b.builtFloors * FLOOR_HEIGHT;
     let y = this.roofTops.get(b);
     if (y === undefined) this.roofTops.set(b, (y = this.groundAt(b) + roofHeight(b, this.layout!)));
     return y;
@@ -5886,7 +6067,8 @@ export class CityScene {
   // F：開車時下車；走路時上最近的那台車（開著的、停著的都行），那台車離開車流
   private toggleCar() {
     if (this.driving && this.racing()) return; // 比賽中不能下車（S88-4）
-    if (this.driving) return this.onSuburbRoad() ? undefined : this.getOut(true);
+    // 郊區公路上原本不能下車（S38）；2026-11-03 起走路不限範圍、2026-12-02 使用者回報我的車下不了車，改成哪裡都能下
+    if (this.driving) return this.getOut(true);
     this.stopAiming();
     const tr = this.traffic?.state;
     const cop = this.nearCruiser();
@@ -6098,6 +6280,14 @@ export class CityScene {
     if (this.traffic && this.carKit) this.redrawCars(); // 展廳轉盤上那台跟著換（多留的那一格在換的那款）
   }
 
+  /** 我的機車（S226）：C 輪盤「🏍️ 我的機車」叫哪一款；改裝一樣套在它身上 */
+  setMyMoto(name: string) {
+    const v = VEHICLES.indexOf(name);
+    if (v < 0 || v === this.myMoto) return;
+    this.myMoto = v;
+    this.placeCars();
+  }
+
   // 叫自己的車（S131）：走在地面那層（不在載具、頂樓、高架、地下道、聖地、變身中）時，停一台在身旁；
   // 同時只留一台：上一台還停在叫出來（或你開過後停下）的地方就收掉。停車沿用下車的 park 事件、收車沿用 take
   // 叫車輪盤（S144）：叫不到的地方不開，直接說為什麼；開著時鏡頭不轉、滑鼠移動是選格子（同武器選盤）
@@ -6121,6 +6311,7 @@ export class CityScene {
     if (!choose) return;
     const kind = summonSlot(sw.dx, sw.dy, summonSlots(this.scoutUniform));
     if (!kind) return this.summonCar(this.myVehicle);
+    if (kind === 'moto') return this.summonCar(this.myMoto); // S226 我的機車
     if (kind === 'horse') return this.summonCar(HORSE_VARIANT); // 調查兵團（S197）：叫一匹馬到身旁，F 騎上去
     if (kind === 'car' || kind === 'supercar') return this.summonCar(VEHICLES.indexOf(kind === 'car' ? randomCar() : 'supercar'));
     this.summonSpecial(kind);
@@ -6152,7 +6343,7 @@ export class CityScene {
 
   // 叫特殊載具（S144）：直升機、飛機、坦克、戰鬥機都只有固定那幾台，叫來放到身旁就直接坐上去——
   // 直升機不是主機的話停著會被主機的位置（hl）拉回停機坪，所以不停著等你按 F；坦克、戰鬥機借基地停著的那台，下車照舊開回基地
-  private summonSpecial(kind: Exclude<SummonKind, 'car' | 'supercar' | 'horse'>) {
+  private summonSpecial(kind: Exclude<SummonKind, 'car' | 'supercar' | 'horse' | 'moto'>) {
     const now = performance.now() / 1000;
     if (this.summonBlocked()) return this.events.summon?.('blocked');
     const left = this.summonAt + SUMMON_COOLDOWN - now;
@@ -7593,9 +7784,14 @@ export class CityScene {
   // 機身底在 y、高 top，pad 是機身半寬。shortcut: 市區柱頂伸向軌道的橫樑、高架站的月台與雨棚沒算，要準再照 addRail 的方塊算
   private railHit(p: Point, y: number, top: number, pad: number) {
     for (const r of this.railways) {
-      for (const q of r.pillars) if (y < q.y && Math.hypot(p.x - q.cx, p.z - q.cz) < RAIL_PIER / 2 + pad) return true;
+      const suspended = r.guideway === 'suspended';
+      const beamOffset = suspended ? SUSPENDED_BEAM_Y : 0;
+      const mono = r.guideway === 'monorail';
+      const trackHalf = suspended ? 0.19 : mono ? MONORAIL_HALF : BED_HALF;
+      const trackDepth = suspended ? SUSPENDED_BEAM_H / 2 : mono ? MONORAIL_DEPTH : RAIL_DECK;
+      for (const q of r.pillars) if (y < q.y + beamOffset && Math.hypot(p.x - q.cx, p.z - q.cz) < RAIL_PIER / 2 + pad) return true;
       // 路線每 1 取一點，照最近的點量會多算最多半格寬
-      for (const q of r.pts) if (q.y > 0 && y < q.y + RAIL_TOP && y + top > q.y - RAIL_DECK && Math.hypot(p.x - q.x, p.z - q.z) < BED_HALF + pad + 0.5) return true;
+      for (const q of r.pts) if (q.y > 0 && y < q.y + beamOffset + RAIL_TOP && y + top > q.y + beamOffset - trackDepth && Math.hypot(p.x - q.x, p.z - q.z) < trackHalf + pad + 0.5) return true;
     }
     return false;
   }
@@ -9497,15 +9693,36 @@ export class CityScene {
   /** 改裝展示鏡頭（S224）：繞著轉盤上的車、低角度看車身；沒拖曳時自己慢慢轉；夾在展廳裡。 */
   private stepShowroom(dt: number) {
     const sr = this.showroom!;
-    if (performance.now() - sr.dragAt > 2500) sr.yaw += dt * 0.18;
     const c = this.turntableCar();
+    const now = performance.now();
+    // S226（使用者：一般改車畫面車是停著、鏡頭跑到改的那個部位）：選類別時鏡頭轉到那個部位，拖曳過就照拖的；
+    // 打開「自動旋轉」才像 S224 那樣沒拖曳 2.5 秒後慢慢繞
+    const k = Math.min(1, dt * 4);
+    const f = sr.focus;
+    const size = Math.min(1.3, Math.max(0.65, handlingOf(this.carModDraft?.vehicle ?? this.myVehicle).body.len / 0.6)); // 機車小、鏡頭靠近一點
+    if (sr.auto && now - sr.dragAt > 2500) sr.yaw += dt * 0.18;
+    else if (!sr.auto && sr.dragAt < sr.focusAt) {
+      const want = c.heading + f.a;
+      sr.yaw += Math.atan2(Math.sin(want - sr.yaw), Math.cos(want - sr.yaw)) * k;
+    }
+    sr.r += (f.r * size - sr.r) * k;
+    sr.y += (f.y * size - sr.y) * k;
+    sr.ly += (f.ly * size - sr.ly) * k;
     const room = hallBounds(0.15);
-    const R = 2.1;
-    const x = Math.min(room.maxX, Math.max(room.minX, c.x + Math.sin(sr.yaw) * R));
-    const z = Math.min(room.maxZ, Math.max(room.minZ, c.z + Math.cos(sr.yaw) * R));
-    this.camera.position.set(x, HALL_Y + 0.55, z);
-    this.camera.lookAt(c.x, HALL_Y + 0.18, c.z);
+    const x = Math.min(room.maxX, Math.max(room.minX, c.x + Math.sin(sr.yaw) * sr.r));
+    const z = Math.min(room.maxZ, Math.max(room.minZ, c.z + Math.cos(sr.yaw) * sr.r));
+    this.camera.position.set(x, HALL_Y + sr.y, z);
+    this.camera.lookAt(c.x, HALL_Y + sr.ly, c.z);
     this.myPose = 'idle';
+  }
+
+  /** 改裝畫面選了哪個類別（S226）：鏡頭轉到那個部位；`auto` 是自動旋轉（轉盤跟著轉）。 */
+  setShowroomFocus(tab: string, auto: boolean) {
+    const sr = this.showroom;
+    if (!sr) return;
+    sr.focus = SHOW_FOCUS[tab] ?? SHOW_FOCUS.paint!;
+    sr.focusAt = performance.now();
+    sr.auto = auto;
   }
 
   /** 展廳裡停著的車擋人擋車的方框（不含自己在開的）。 */
@@ -10275,8 +10492,9 @@ export class CityScene {
     if (!g) return;
     // 上樓是往 −dir 走；面向 −dir 的右手邊 = (dir.z, −dir.x)。支線軌道在 side 那側
     const branchRight = st.dir.z * st.side.x - st.dir.x * st.side.z > 0;
-    const ring = { name: '環狀線', to: '往各站・機場' };
-    const branch = { name: '八卦山支線', to: '往八卦山站' };
+    const ring = { name: this.rail?.name ?? '環狀線', to: '往各站・機場' };
+    const branch = this.branch?.guideway === 'suspended'
+      ? { name: this.branch.name ?? '支線', to: '往外環站' } : { name: '八卦山支線', to: '往八卦山站' };
     const [left, right] = branchRight ? [ring, branch] : [branch, ring];
     // 樓梯口夾在兩邊月台中間，牌子要跟樓梯一樣窄（太寬兩端的箭頭會被月台擋住，使用者截圖看到）：上下兩行，左邊那條在上
     g.fillStyle = '#1f3b57';
@@ -10334,18 +10552,63 @@ export class CityScene {
     return rail && i >= 0 ? { rail, i, st: rail.stations[i]! } : null;
   }
 
-  // 在月台：車門開著就上車（站到最近的車門裡面），沒車就出站回樓梯口；在車廂：停站開門就在這站下車
+  private lastRailNotice: string | null = null;
+  private railPrompt(): string | null {
+    const walk = this.railWalk;
+    const rail = this.activeRail;
+    if (!rail?.guideway || !walk || this.mode !== 'walk' || this.paused || walk.kind === 'track') {
+      this.lastRailNotice = null;
+      return null;
+    }
+    const line = rail.name ?? '環狀線';
+    const now = this.railClock();
+    const trains = trainsAt(rail, now);
+    const station = walk.kind === 'station' ? rail.stations[walk.st] : undefined;
+    if (station && walk.kind === 'station' && atRailExit(station, walk.a, walk.b)) {
+      this.lastRailNotice = null;
+      return `${line} · ${station.name} · 按 F 出站`;
+    }
+    const occupying = walk.kind === 'station' ? trains.find((train) => train.stop === walk.st) : trains[walk.k];
+    if (occupying?.stop != null) {
+      const open = doorsOpen(occupying) >= 0.7;
+      const closing = occupying.left <= 3;
+      const phase = closing ? 'closing' : open ? 'open' : 'arriving';
+      const notice = `${line}:${occupying.stop}:${phase}`;
+      if (notice !== this.lastRailNotice) {
+        if (phase === 'open') playSacred('railArrival', { gain: 0.38 });
+        if (phase === 'closing') playSacred('railClosing', { gain: 0.38 });
+        this.lastRailNotice = notice;
+      }
+      const name = rail.stations[occupying.stop]?.name;
+      if (!open) return `${line} · ${name} · ${closing ? '車門關閉' : '列車進站'}`;
+      const seconds = Math.max(0, Math.ceil(occupying.left - 1.2));
+      const action = walk.kind === 'train' ? ' · F 下車' : walk.b < PLAT_OUT ? ' · F 上車' : '';
+      return `${line} · ${name} · ${seconds} 秒後關門${action}`;
+    }
+    this.lastRailNotice = null;
+    if (station && walk.kind === 'station') {
+      const seconds = Math.ceil(railArrival(rail, walk.st, now));
+      return `${line} · ${station.name} · 約 ${seconds} 秒後到站${station.transfer ? ' · E 轉乘' : ''}`;
+    }
+    const next = occupying && nextRailStop(rail, occupying);
+    return next ? `${line} · 下一站 ${next.name}` : line;
+  }
+
+  // AI 城在樓梯口才接受 F 出站，月台的 F 只用來上車。
   private railF() {
     const w = this.railWalk!;
     const r = this.activeRail!;
     if (w.kind === 'station') {
-      const k = this.openTrainAt(w.st);
-      if (k !== null) {
+      const st = r.stations[w.st];
+      if (!st) return;
+      const atExit = !!r.guideway && atRailExit(st, w.a, w.b);
+      const k = atExit ? null : this.openTrainAt(w.st);
+      if (k !== null && (!r.guideway || w.b < PLAT_OUT)) {
         const car = this.activeTrains[k]?.[0]?.g;
         this.railWalk = { kind: 'train', k, a: this.nearestDoor(TRAIN_LEN_ALL / 2 - w.a), x: 0, h: car?.rotation.y ?? 0 };
         return;
       }
-      const st = r.stations[w.st]!;
+      if (r.guideway && !atExit) return;
       const p = this.stationPoint(st, st.foot + 0.5, (PLAT_OUT + STAIR_OUT) / 2);
       this.railWalk = null;
       this.eye.set(p.x, this.groundAt(p, 0) + EYE_HEIGHT, p.z);
@@ -10353,7 +10616,7 @@ export class CityScene {
     }
     if (w.kind === 'train') {
       const t = trainsAt(r, this.railClock())[w.k];
-      if (!t || t.stop == null || doorsOpen(t) <= 0) return;
+      if (!t || t.stop == null || doorsOpen(t) < (r.guideway ? 0.7 : Number.EPSILON)) return;
       this.railWalk = { kind: 'station', st: t.stop, a: TRAIN_LEN_ALL / 2 - w.a, b: PLAT_IN + PLAYER_RADIUS + 0.3 };
     }
   }
@@ -11191,17 +11454,6 @@ export class CityScene {
   }
 
   // 開在郊區公路上（不在平台、城市、高架）：不能下車，下了就困在公路上
-  private onSuburbRoad() {
-    const d = this.driving;
-    if (!d || !this.suburbs || !this.cityArea) return false;
-    if (this.highway && highwayHeight(this.highway, d.state) != null) return false;
-    // 腳踏車、滑板車（S158）哪裡都下得了車；任何車停在海邊自行車道上也下得了（郊區其他地方照舊不行）
-    if (isPedaled(d.car.variant) || onBikeway(this.suburbs.bikeway, this.suburbs.beach, d.state)) return false;
-    // 住家（S201）：在城市外面、本來算郊區草地下不了車；車庫、門前庭院要能停進來下車
-    if (onHome(this.home, d.state)) return false;
-    return onSuburbRoad(this.suburbs, d.state, this.cityArea);
-  }
-
   // 左鍵：拿拳頭出拳、拿槍開槍
   private attack() {
     if (this.lying()) return; // 躺椅上（S132）不出手；照樣打得到你，起身才能還手
@@ -18248,6 +18500,44 @@ export class CityScene {
   }
 
   private stationTags: CSS2DObject[] = [];
+  // AI 城月台到站看板（S227）：照線別存，重建城市時整條換掉
+  private arrivalBoards = new Map<NonNullable<Rail['guideway']>, { i: number; led: TrainLed }[]>();
+
+  private addArrivalBoard(r: Rail, i: number, g: THREE.Group, x: number, z: number) {
+    const color = r.guideway === 'monorail' ? '#4cbbaa' : '#d9965b';
+    const cv = document.createElement('canvas');
+    cv.width = 320;
+    cv.height = 48;
+    const ctx = cv.getContext('2d');
+    if (!ctx || !r.guideway) return;
+    const tex = new THREE.CanvasTexture(cv);
+    tex.colorSpace = THREE.SRGBColorSpace;
+    const led: TrainLed = { ctx, tex, color, text: '' };
+    drawTrainLed(led, r.stations[i]?.name ?? '');
+    const board = new THREE.Group();
+    board.position.set(x, 0, z);
+    const face = new THREE.MeshBasicMaterial({ map: tex, toneMapped: false });
+    for (const ry of [0, Math.PI]) {
+      const m = new THREE.Mesh(new THREE.PlaneGeometry(0.6, 0.09), face);
+      m.position.set(0, 0.98, ry ? -0.021 : 0.021);
+      m.rotation.y = ry;
+      m.userData.disposeMap = true;
+      board.add(m);
+    }
+    const frame = new THREE.MeshLambertMaterial({ color: '#354653' });
+    const back = new THREE.Mesh(new THREE.BoxGeometry(0.64, 0.12, 0.04), frame);
+    back.position.y = 0.98;
+    const strip = new THREE.Mesh(new THREE.BoxGeometry(0.64, 0.008, 0.045), new THREE.MeshBasicMaterial({ color }));
+    strip.position.y = 0.917;
+    board.add(back, strip);
+    for (const dx of [-0.22, 0.22]) {
+      const rod = new THREE.Mesh(new THREE.BoxGeometry(0.015, 0.2, 0.015), frame);
+      rod.position.set(dx, 1.13, 0);
+      board.add(rod);
+    }
+    g.add(board);
+    this.arrivalBoards.get(r.guideway)!.push({ i, led });
+  }
   private updateSigns() {
     // 在住家（含車庫）裡：外面的路牌、站名不畫（CSS2D 標籤不會被牆擋，原本透進屋裡疊在牆上，2026-11-19 使用者截圖）
     const h = this.home;
@@ -20851,6 +21141,7 @@ export class CityScene {
   dispose() {
     this.cyber?.dispose();
     if (this.cyberKit) disposeCyberKit(this.cyberKit);
+    if (this.downtownKit) disposeKit({ downtown: this.downtownKit.meshes });
     this.lowRes?.dispose();
     this.culler?.dispose();
     this.dropCombinerView();
@@ -20864,6 +21155,7 @@ export class CityScene {
     this.dropBouncers();
     this.clearHopCars();
     this.drunkFx?.dispose();
+    this.neonBloom?.dispose();
     this.cookingAudio.dispose();
     this.rushView?.dispose();
     this.tvLayer?.domElement.remove();
@@ -21027,8 +21319,33 @@ export class CityScene {
 
     // 市政廣場（市中心）：市政大樓（S130 起開放，俯瞰點它開市政功能選單），路牌只寫名稱
     if (d.civic) {
-      const hall = THEME.neon ? makeCorpTower() : makeCityHall(); // 賽博龐克（S225）：企業總部，占地同市政大樓
-      mergeStatic(hall); // 整棟不會動的方塊照材質合併（2026-11-30 效能：原本 93 塊各畫一次）
+      if (THEME.neon) {
+        // 廣場主步道與兩側休息帶平貼於廣場，不佔用行走或工單用地。
+        const [, stairs] = cityHallBodies();
+        const centerX = d.x + d.width / 2;
+        const centerZ = d.z + d.depth / 2;
+        const start = centerZ + stairs!.maxZ;
+        const end = d.z + d.depth - 0.24;
+        const width = Math.min(stairs!.maxX - stairs!.minX, d.width * 0.52);
+        const pave = new THREE.MeshLambertMaterial({ color: '#a5afb6' });
+        const border = new THREE.MeshLambertMaterial({ color: '#5b747d' });
+        const size = 0.56;
+        const rows = Math.floor((end - start) / size);
+        if (rows > 0) {
+          const path = Array.from({ length: rows }, (_, row) => ({ x: centerX, y: PLATE_TOP + 0.006,
+            z: start + (row + 0.5) * size, sx: width, sy: 0.012, sz: size - 0.025 }));
+          const edges = [-1, 1].map((side) => ({ x: centerX + side * (width / 2 + 0.21), y: PLATE_TOP + 0.005,
+            z: (start + end) / 2, sx: 0.34, sy: 0.01, sz: end - start }));
+          this.addDecor(new THREE.BoxGeometry(1, 1, 1), pave, path);
+          this.addDecor(new THREE.BoxGeometry(1, 1, 1), border, edges);
+        } else {
+          pave.dispose();
+          border.dispose();
+        }
+      }
+      const hall = THEME.neon ? makeFutureCityHall(d.depth / 2 - 0.24) : makeCityHall(); // AI 城（S227）：雙塔市政中心，占地同市政大樓
+      // 整棟不會動的方塊照材質合併（2026-11-30 效能：原本 93 塊各畫一次）；AI 城市政中心本來就只有三塊，而且牆與窗格玻璃的材質鍵一樣，合了玻璃會變牆
+      if (!THEME.neon) mergeStatic(hall);
       hall.position.set(d.x + d.width / 2, PLATE_TOP, d.z + d.depth / 2);
       this.city.add(hall);
       this.hallObj = hall;
@@ -21329,12 +21646,15 @@ export class CityScene {
    * 引道兩側擋土牆、高架站（月台、雨棚、樓梯塔）、機場站地面入口、站名，以及列車（trains，每格 updateTrains 擺）；都在 city 群組。
    */
   private addRail(r: Rail) {
+    if (r.guideway) this.arrivalBoards.set(r.guideway, []);
     const railStart = this.city.children.length;
     const lambert = (color: string) => new THREE.MeshLambertMaterial({ color });
-    const night = this.palette === NIGHT;
     const unit = new THREE.BoxGeometry(1, 1, 1);
     const concrete: Decor[] = [];
     const rails: Decor[] = [];
+    const strips: Decor[] = [];
+    const suspended = r.guideway === 'suspended';
+    const mono = r.guideway === 'monorail';
     const n = r.pts.length;
     for (let i = 0; i < n; i++) {
       const a = r.pts[i]!;
@@ -21344,16 +21664,30 @@ export class CityScene {
       const rx = -Math.atan2(b.y - a.y, len);
       const seg = Math.hypot(len, b.y - a.y) + 0.06;
       const mid = { x: (a.x + b.x) / 2, y: (a.y + b.y) / 2, z: (a.z + b.z) / 2 };
-      concrete.push({ ...mid, y: mid.y - 0.12, sx: 1.3, sy: 0.24, sz: seg, ry, rx });
-      for (const side of [-0.28, 0.28]) rails.push({ x: mid.x + Math.cos(ry) * side, y: mid.y + 0.03, z: mid.z - Math.sin(ry) * side, sx: 0.05, sy: 0.06, sz: seg, ry, rx });
+      // AI 城軌道梁兩側各一條線色光條（A 青綠、B 琥珀）
+      const strip = (y: number, half: number) => {
+        if (THEME.neon) for (const side of [-half, half]) strips.push({ x: mid.x + Math.cos(ry) * side, y, z: mid.z - Math.sin(ry) * side, sx: 0.012, sy: 0.022, sz: seg, ry, rx });
+      };
+      if (suspended) strip(mid.y + SUSPENDED_BEAM_Y + SUSPENDED_BEAM_H * 0.5, 0.196);
+      else if (mono) strip(mid.y - 0.07, MONORAIL_HALF + 0.006);
+      if (suspended) {
+        concrete.push({ ...mid, y: mid.y + SUSPENDED_BEAM_Y, sx: 0.38, sy: SUSPENDED_BEAM_H, sz: seg, ry, rx });
+        rails.push({ ...mid, y: mid.y + SUSPENDED_BEAM_Y - 0.11, sx: 0.19, sy: 0.055, sz: seg, ry, rx });
+      } else if (mono) {
+        concrete.push({ ...mid, y: mid.y - MONORAIL_DEPTH / 2, sx: MONORAIL_HALF * 2, sy: MONORAIL_DEPTH, sz: seg, ry, rx });
+      } else {
+        concrete.push({ ...mid, y: mid.y - 0.12, sx: 1.3, sy: 0.24, sz: seg, ry, rx });
+        for (const side of [-0.28, 0.28]) rails.push({ x: mid.x + Math.cos(ry) * side, y: mid.y + 0.03, z: mid.z - Math.sin(ry) * side, sx: 0.05, sy: 0.06, sz: seg, ry, rx });
+      }
       // 接地下那段（離地不到 PILLAR_MIN）：底下整段填實（整段擋人擋車，見 rail.blocks）
       if (mid.y > 0 && mid.y < 1.7) concrete.push({ ...mid, y: (mid.y - 0.24) / 2, sx: 1.2, sy: Math.max(0.01, mid.y - 0.24), sz: seg, ry });
     }
     for (const p of r.pillars) {
-      concrete.push({ x: p.cx, y: (p.y - RAIL_DECK) / 2, z: p.cz, sx: RAIL_PIER, sy: p.y - RAIL_DECK, sz: RAIL_PIER });
+      const column = p.y + (suspended ? SUSPENDED_BEAM_Y + 0.13 : mono ? -MONORAIL_DEPTH : -RAIL_DECK);
+      concrete.push({ x: p.cx, y: column / 2, z: p.cz, sx: RAIL_PIER, sy: column, sz: RAIL_PIER });
       // 市區的柱子立在外圍道路外，伸一根橫樑到軌道底下
       const reach = Math.hypot(p.cx - p.x, p.cz - p.z);
-      if (reach > 0.01) concrete.push({ x: (p.x + p.cx) / 2, y: p.y - 0.4, z: (p.z + p.cz) / 2, sx: 0.3, sy: 0.32, sz: reach + 0.3, ry: Math.atan2(p.cx - p.x, p.cz - p.z) });
+      if (reach > 0.01) concrete.push({ x: (p.x + p.cx) / 2, y: p.y + (suspended ? SUSPENDED_BEAM_Y + 0.13 : -0.4), z: (p.z + p.cz) / 2, sx: 0.3, sy: 0.32, sz: reach + 0.3, ry: Math.atan2(p.cx - p.x, p.cz - p.z) });
     }
     // 高架軌道與貼地橋墩分批：整批混在一起會因外框碰地而漏掉 HIGH_LAYER，
     // 2D 畫高速公路時便蓋住本來應在它上面的軌道；地下段仍留在底層。
@@ -21370,8 +21704,9 @@ export class CityScene {
       // addDecor 只加入 city，不會像 addHigh 自動標圖層。
       elevated?.layers.enable(HIGH_LAYER);
     };
-    railBatch(lambert('#b8bcc2'), concrete, true);
-    railBatch(lambert('#6b6f75'), rails);
+    railBatch(lambert(THEME.neon ? '#40556d' : '#b8bcc2'), concrete, true);
+    if (rails.length) railBatch(lambert(THEME.neon ? '#23344a' : '#6b6f75'), rails);
+    if (strips.length) railBatch(new THREE.MeshBasicMaterial({ color: suspended ? '#f2c46d' : '#4cbbaa', toneMapped: false }), strips);
     unit.dispose();
     // 機場地下段：天花板（地面從下面看不到）、兩側牆、地下車站（比較寬、月台、天花板燈）
     const slab = (b: { minX: number; maxX: number; minZ: number; maxZ: number }, y0: number, y1: number, mat: THREE.Material) => {
@@ -21422,6 +21757,7 @@ export class CityScene {
     const roofMat = lambert('#e7ebef');
     const postMat = lambert('#cfd4da');
     const green = lambert('#2f8a6e');
+    const canopyFrame = THEME.neon ? lambert('#97b2bf') : null;
     const rail = lambert('#5c6670');
     const steps: Decor[] = [];
     // 車站：群組放在站中心、月台面高度，照行車方向轉；本地 z 是站座標 a、x 是 sign × b（月台那側）
@@ -21489,12 +21825,45 @@ export class CityScene {
         // 雨棚蓋住軌道、月台與樓梯頂（轉乘站支線那邊只蓋到自己月台，不跟環狀線的疊在一起）
         const roofOut = shared ? PLAT_OUT : STAIR_OUT;
         const roofW = roofOut + 0.85;
-        const roof = box(roofW, 0.1, PLATFORM_LEN + 0.6, (roofOut - 0.85) / 2, 1.35, 0, roofMat);
-        roof.castShadow = true;
-        box(roofW + 0.06, 0.06, PLATFORM_LEN + 0.66, (roofOut - 0.85) / 2, 1.42, 0, green);
-        for (const a of [-L + 0.3, 0, L - 0.3]) box(0.08, 1.3, 0.08, PLAT_OUT, 0.65, a, postMat);
+        const roofCenter = (roofOut - 0.85) / 2;
+        if (canopyFrame) {
+          const span = roofW / 2;
+          const shell = (thickness: number) => {
+            const profile = new THREE.Shape();
+            profile.moveTo(-span, 1.25);
+            profile.quadraticCurveTo(0, 2.14, span, 1.25);
+            profile.lineTo(span, 1.25 - thickness);
+            profile.quadraticCurveTo(0, 2.14 - thickness, -span, 1.25 - thickness);
+            profile.closePath();
+            return profile;
+          };
+          const canopy = new THREE.Mesh(new THREE.ExtrudeGeometry(shell(0.035), {
+            depth: PLATFORM_LEN + 0.6, bevelEnabled: false, curveSegments: 8
+          }), new THREE.MeshLambertMaterial({ color: '#64aec8', transparent: true, opacity: 0.6, depthWrite: false, side: THREE.DoubleSide }));
+          canopy.position.set(sign * roofCenter, 0, -(PLATFORM_LEN + 0.6) / 2);
+          g.add(canopy);
+          for (const a of [-L, -L / 2, 0, L / 2, L]) {
+            const rib = new THREE.Mesh(new THREE.ExtrudeGeometry(shell(0.09), {
+              depth: 0.075, bevelEnabled: false, curveSegments: 8
+            }), canopyFrame);
+            rib.position.set(sign * roofCenter, 0, a);
+            g.add(rib);
+            box(0.065, 1.23, 0.065, roofOut - 0.04, 0.615, a, canopyFrame);
+          }
+          for (const side of [-1, 1]) {
+            const edge = roofCenter + side * span;
+            box(0.12, 0.1, PLATFORM_LEN + 0.65, edge, 1.23, 0, canopyFrame);
+            box(0.035, 0.025, PLATFORM_LEN + 0.52, edge, 1.16, 0, lamp);
+          }
+        } else {
+          const roof = box(roofW, 0.1, PLATFORM_LEN + 0.6, roofCenter, 1.35, 0, roofMat);
+          roof.castShadow = true;
+          box(roofW + 0.06, 0.06, PLATFORM_LEN + 0.66, roofCenter, 1.42, 0, green);
+          for (const a of [-L + 0.3, 0, L - 0.3]) box(0.08, 1.3, 0.08, PLAT_OUT, 0.65, a, postMat);
+        }
         // 月台底下的柱子（在外圍道路外緣外）
         for (const a of [-L + 0.4, L - 0.4]) box(0.3, st.floor, 0.3, 1.7, -st.floor / 2, a, postMat);
+        if (THEME.neon && r.guideway) this.addArrivalBoard(r, r.stations.indexOf(st), g, sign * mid, L * 0.45);
       }
       this.addHigh(g);
       if (st.transfer === 'stairs') this.addTransferSign(st);
@@ -21502,7 +21871,8 @@ export class CityScene {
       if (shared) continue;
       const el = document.createElement('div');
       el.className = 'city-peer-tag';
-      el.textContent = st.transfer ? `${st.name}（轉乘八卦山支線）` : `${r.name ?? '環狀線'} ${st.name}`;
+      const lineName = r.name ?? '環狀線';
+      el.textContent = st.transfer ? `${lineName} ${st.name}（轉乘${this.branch?.name ?? ''}）` : `${lineName} ${st.name}`;
       const tag = new CSS2DObject(el);
       tag.position.set(st.entry.x, st.under ? 1.4 : RAIL_Y + 1.8, st.entry.z);
       this.addHigh(tag);
@@ -21510,7 +21880,10 @@ export class CityScene {
       this.stationTags.push(tag);
     }
     this.addDecor(new THREE.BoxGeometry(1, 1, 1), deckMat, steps, true);
-    const cars = trainsAt(r, 0).map(() => Array.from({ length: TRAIN_CARS }, (_, c) => this.makeTrainCar(c === 0, c === TRAIN_CARS - 1, night)));
+    const carLine = r.name ?? '環狀線';
+    const lineColor = r.guideway === 'monorail' ? '#4cbbaa' : '#d9965b';
+    const routeMap = THEME.neon && r.guideway ? trainRouteMap(r, carLine, lineColor) : null;
+    const cars = trainsAt(r, 0).map(() => Array.from({ length: TRAIN_CARS }, (_, c) => this.makeTrainCar(c === 0, c === TRAIN_CARS - 1, r.guideway, routeMap && { line: carLine, color: lineColor, map: routeMap })));
     for (const train of cars) for (const car of train) this.addHigh(car.g);
     for (const o of this.city.children.slice(railStart)) if (!(o instanceof CSS2DObject)) markScenery(o, 'rail');
     return cars;
@@ -21520,13 +21893,35 @@ export class CityScene {
    * 一節車廂（本地 x 往右、z 往前、原點在軌道中心）：地板、車頂、兩側牆（窗是半透明玻璃）、每邊兩個門（左右兩片往外滑開）、
    * 長椅、車頂燈；頭尾兩節有端牆（中間的車廂相通）。同材質的幾何合併成一個 mesh。
    */
-  private makeTrainCar(front: boolean, rear: boolean, night: boolean): TrainCar {
+  private makeTrainCar(front: boolean, rear: boolean, guideway: Rail['guideway'], info?: { line: string; color: string; map: THREE.Texture } | null): TrainCar {
+    const suspended = guideway === 'suspended';
     const lambert = (color: string) => new THREE.MeshLambertMaterial({ color });
     const part = (w: number, h: number, d: number, x: number, y: number, z: number) => new THREE.BoxGeometry(w, h, d).translate(x, y, z);
     const L = TRAIN_CAR / 2;
     const white: THREE.BufferGeometry[] = [part(0.95, 0.13, TRAIN_CAR, 0, 0.185, 0)];
-    const glass: THREE.BufferGeometry[] = [part(0.95, 0.05, TRAIN_CAR, 0, 0.775, 0)]; // 車頂是玻璃（2026-11-06 使用者要求），從上面看得到車廂裡
+    const glass: THREE.BufferGeometry[] = [part(THEME.neon ? 0.45 : 0.95, 0.05, TRAIN_CAR, 0, 0.775, 0)];
+    const windowFrames: THREE.BufferGeometry[] = [];
+    if (THEME.neon) {
+      for (const side of [-1, 1]) {
+        const shoulder = new THREE.Shape();
+        shoulder.moveTo(side * 0.225, 0.75);
+        shoulder.lineTo(side * 0.225, 0.8);
+        if (suspended) {
+          shoulder.quadraticCurveTo(side * 0.41, 0.8, side * 0.475, 0.68);
+        } else {
+          shoulder.lineTo(side * 0.39, 0.8);
+          shoulder.lineTo(side * 0.475, 0.73);
+        }
+        shoulder.lineTo(side * 0.44, 0.715);
+        shoulder.closePath();
+        const roof = new THREE.ExtrudeGeometry(shoulder, { depth: TRAIN_CAR, bevelEnabled: false });
+        roof.translate(0, 0, -L);
+        // BoxGeometry 是 indexed，先統一成非索引幾何再合批（見 body）。
+        white.push(roof);
+      }
+    }
     const greens: THREE.BufferGeometry[] = [];
+    const lineGlow: THREE.BufferGeometry[] = [];
     const seats: THREE.BufferGeometry[] = [];
     const segs = [[-L, -TRAIN_DOOR_Z - TRAIN_DOOR_W / 2], [-TRAIN_DOOR_Z + TRAIN_DOOR_W / 2, TRAIN_DOOR_Z - TRAIN_DOOR_W / 2], [TRAIN_DOOR_Z + TRAIN_DOOR_W / 2, L]] as const;
     for (const sx of [-1, 1]) {
@@ -21536,34 +21931,172 @@ export class CityScene {
         const zc = (z1 + z2) / 2;
         white.push(part(0.03, 0.2, d, x, 0.35, zc), part(0.03, 0.05, d, x, 0.725, zc));
         glass.push(part(0.02, 0.25, d, x, 0.575, zc));
+        if (THEME.neon) {
+          windowFrames.push(part(0.032, 0.028, d, x, 0.449, zc), part(0.032, 0.026, d, x, 0.704, zc));
+          for (const offset of [-1, 0, 1]) windowFrames.push(part(0.033, 0.25, 0.026, x, 0.575, zc + offset * (d / 2 - 0.015)));
+        }
         seats.push(part(0.12, 0.08, d - 0.1, sx * 0.38, 0.29, zc));
       }
       for (const z of [-TRAIN_DOOR_Z, TRAIN_DOOR_Z]) white.push(part(0.03, 0.05, TRAIN_DOOR_W, x, 0.725, z));
-      greens.push(part(0.006, 0.06, TRAIN_CAR, sx * 0.478, 0.33, 0));
+      // 線色帶：AI 城加寬成腰帶加窗下細線（A 青綠、B 琥珀橘），原城照舊一條細線
+      if (THEME.neon) {
+        greens.push(part(0.008, 0.11, TRAIN_CAR, sx * 0.479, 0.3, 0));
+        lineGlow.push(part(0.008, 0.014, TRAIN_CAR, sx * 0.479, 0.43, 0));
+      }
+      else greens.push(part(0.006, 0.06, TRAIN_CAR, sx * 0.478, 0.33, 0));
     }
     for (const [is, z] of [[front, L - 0.015], [rear, -L + 0.015]] as const) {
-      if (!is) continue;
+      if (!is || THEME.neon) continue;
       white.push(part(0.95, 0.2, 0.03, 0, 0.35, z), part(0.95, 0.05, 0.03, 0, 0.725, z));
       glass.push(part(0.95, 0.25, 0.02, 0, 0.575, z));
     }
     const g = new THREE.Group();
     g.rotation.order = 'YXZ';
-    const glassMat = new THREE.MeshLambertMaterial({ color: '#9fc4e0', transparent: true, opacity: 0.35, depthWrite: false });
+    if (THEME.neon && (front || rear)) {
+      const cab = new THREE.Shape();
+      if (suspended) {
+        // B 車頭是圓角膠囊，肩線接入連續弧面。
+        cab.moveTo(-0.28, 0.24);
+        cab.lineTo(0.28, 0.24);
+        cab.quadraticCurveTo(0.43, 0.24, 0.43, 0.39);
+        cab.lineTo(0.43, 0.56);
+        cab.quadraticCurveTo(0.43, 0.72, 0.26, 0.74);
+        cab.lineTo(-0.26, 0.74);
+        cab.quadraticCurveTo(-0.43, 0.72, -0.43, 0.56);
+        cab.lineTo(-0.43, 0.39);
+        cab.quadraticCurveTo(-0.43, 0.24, -0.28, 0.24);
+      } else {
+        // A 車頭寬底、上緣收窄，和車身斜肩接合。
+        cab.moveTo(-0.41, 0.225);
+        cab.lineTo(0.41, 0.225);
+        cab.lineTo(0.43, 0.41);
+        cab.lineTo(0.31, 0.7);
+        cab.lineTo(-0.31, 0.7);
+        cab.lineTo(-0.43, 0.41);
+      }
+      cab.closePath();
+      const shell = new THREE.ExtrudeGeometry(cab, {
+        depth: 0.105, bevelThickness: 0.035, bevelSize: 0.025, bevelSegments: 2, curveSegments: 8
+      });
+      shell.translate(0, 0, L - 0.14);
+      const end = new THREE.Group();
+      const cabMat = lambert(suspended ? '#d9965b' : '#dfe5e8'); // S227：B 車頭整面琥珀橘、A 車頭白
+      if (suspended) cabMat.emissive.set('#d9965b').multiplyScalar(0.25);
+      end.add(new THREE.Mesh(shell, cabMat));
+      end.add(new THREE.Mesh(part(0.95, 0.51, 0.022, 0, 0.505, L - 0.15), lambert('#253c46')));
+      const visor = new THREE.Shape();
+      const half = suspended ? 0.35 : 0.33;
+      visor.moveTo(-half, 0.435);
+      visor.lineTo(half, 0.435);
+      if (suspended) {
+        visor.quadraticCurveTo(half + 0.04, 0.66, 0.23, 0.66);
+        visor.lineTo(-0.23, 0.66);
+        visor.quadraticCurveTo(-half - 0.04, 0.66, -half, 0.435);
+      } else {
+        visor.lineTo(0.245, 0.655);
+        visor.lineTo(-0.245, 0.655);
+      }
+      visor.closePath();
+      const glazing = new THREE.ShapeGeometry(visor);
+      glazing.translate(0, 0, L + 0.002);
+      end.add(new THREE.Mesh(glazing, lambert('#274e66')));
+      const lamp = new THREE.MeshBasicMaterial({ color: front ? '#75eeff' : '#ff5d54' });
+      for (const x of [-0.26, 0.26]) {
+        end.add(new THREE.Mesh(part(0.19, 0.026, 0.02, x, 0.34, L - 0.008), lamp));
+      }
+      if (rear) end.rotation.y = Math.PI;
+      g.add(end);
+    }
+    const glassMat = new THREE.MeshLambertMaterial({ color: THEME.neon ? '#76c4de' : '#9fc4e0', transparent: true, opacity: THEME.neon ? 0.52 : 0.35, depthWrite: false });
     this.litEmissive(glassMat, '#5a5030');
-    const body = new THREE.Mesh(mergeGeometries(white), lambert('#f1f3f5'));
+    const shellParts = THEME.neon ? white.map((geometry) => geometry.index ? geometry.toNonIndexed() : geometry) : white;
+    if (guideway === 'monorail') {
+      const bogie = lambert('#35515d');
+      for (const side of [-1, 1]) {
+        g.add(new THREE.Mesh(part(0.06, 0.22, TRAIN_CAR * 0.74, side * 0.445, 0.065, 0), bogie));
+      }
+    }
+    const body = new THREE.Mesh(mergeGeometries(shellParts), lambert(suspended ? '#ece6da' : THEME.neon ? '#dfe5e8' : '#f1f3f5'));
+    if (suspended) {
+      const mounting = lambert('#294d5c');
+      for (const z of [-L * 0.53, L * 0.53]) {
+        g.add(new THREE.Mesh(part(0.29, 0.055, 0.28, 0, 0.805, z), mounting));
+        g.add(new THREE.Mesh(part(0.11, 0.25, 0.14, 0, 0.92, z), mounting));
+        g.add(new THREE.Mesh(part(0.35, 0.08, 0.19, 0, SUSPENDED_BEAM_Y - 0.1, z), mounting));
+      }
+    }
+    if (THEME.neon) {
+      new Set([...white, ...shellParts]).forEach((geometry) => geometry.dispose());
+      g.add(new THREE.Mesh(mergeGeometries(windowFrames), lambert('#263b48')));
+      windowFrames.forEach((geometry) => geometry.dispose());
+    }
     body.castShadow = body.receiveShadow = true;
-    g.add(body, new THREE.Mesh(mergeGeometries(glass), glassMat), new THREE.Mesh(mergeGeometries(greens), lambert('#2f8a6e')), new THREE.Mesh(mergeGeometries(seats), lambert('#4f6d8a')));
+    // 線色：A 青綠、B 琥珀橘；AI 城夜裡腰帶帶點自發光，窗下細線是光條
+    const lineColor = suspended ? '#d9965b' : THEME.neon ? '#4cbbaa' : '#2f8a6e';
+    const lineBand = lambert(lineColor);
+    if (THEME.neon) lineBand.emissive.set(lineColor).multiplyScalar(0.4);
+    if (lineGlow.length) {
+      g.add(new THREE.Mesh(mergeGeometries(lineGlow), new THREE.MeshBasicMaterial({ color: suspended ? '#f2c46d' : '#64cbd3', toneMapped: false })));
+      lineGlow.forEach((geometry) => geometry.dispose());
+    }
+    g.add(body, new THREE.Mesh(mergeGeometries(glass), glassMat), new THREE.Mesh(mergeGeometries(greens), lineBand), new THREE.Mesh(mergeGeometries(seats), lambert('#4f6d8a')));
     g.add(new THREE.Mesh(part(0.1, 0.01, TRAIN_CAR - 0.3, 0, 0.745, 0), new THREE.MeshBasicMaterial({ color: '#fffbe8' })));
-    const leafMat = lambert('#e3e7eb');
+    const leafMat = lambert(THEME.neon ? '#a6c3ce' : '#e3e7eb');
+    const leafWindow = THEME.neon ? lambert('#355e73') : null;
     const leaves: TrainCar['leaves'] = [];
     for (const sx of [-1, 1]) for (const z of [-TRAIN_DOOR_Z, TRAIN_DOOR_Z]) for (const dz of [-1, 1]) {
       const m = new THREE.Mesh(new THREE.BoxGeometry(0.025, 0.45, TRAIN_DOOR_W / 2), leafMat);
       m.position.set(sx * (TRAIN_WALL - 0.01), 0.475, z + (dz * TRAIN_DOOR_W) / 4);
+      if (leafWindow) {
+        const pane = new THREE.Mesh(new THREE.BoxGeometry(0.004, 0.18, TRAIN_DOOR_W * 0.34), leafWindow);
+        pane.position.set(sx * 0.014, 0.085, 0);
+        m.add(pane);
+      }
       g.add(m);
       leaves.push({ m, side: sx, z, dz });
     }
+    // AI 城車廂內裝（S227）：門邊立桿、車頂扶手、線色走道、門上路線圖、兩端下一站看板；車頭車尾外面同一塊看板
+    let led: TrainLed | undefined;
+    if (info) {
+      const poles: THREE.BufferGeometry[] = [];
+      for (const z of [-TRAIN_DOOR_Z, TRAIN_DOOR_Z]) for (const x of [-0.17, 0.17]) poles.push(new THREE.CylinderGeometry(0.012, 0.012, 0.5, 6).translate(x, 0.5, z));
+      for (const x of [-0.24, 0.24]) poles.push(new THREE.CylinderGeometry(0.01, 0.01, TRAIN_CAR - 0.2, 6).rotateX(Math.PI / 2).translate(x, 0.71, 0));
+      g.add(new THREE.Mesh(mergeGeometries(poles), lambert('#a9b8c3')));
+      poles.forEach((geometry) => geometry.dispose());
+      g.add(new THREE.Mesh(part(0.08, 0.004, TRAIN_CAR - 0.1, 0, 0.252, 0), new THREE.MeshBasicMaterial({ color: info.color })));
+      const mapMat = new THREE.MeshBasicMaterial({ map: info.map, toneMapped: false });
+      const mapGeo = new THREE.PlaneGeometry(TRAIN_DOOR_W * 0.95, (TRAIN_DOOR_W * 0.95 * 96) / 512);
+      for (const sx of [-1, 1]) for (const z of [-TRAIN_DOOR_Z, TRAIN_DOOR_Z]) {
+        const m = new THREE.Mesh(mapGeo, mapMat);
+        m.position.set(sx * (TRAIN_WALL - 0.02), 0.7, z);
+        m.rotation.y = -sx * Math.PI / 2;
+        m.userData.disposeMap = true;
+        g.add(m);
+      }
+      const cv = document.createElement('canvas');
+      cv.width = 320;
+      cv.height = 48;
+      const ctx = cv.getContext('2d');
+      if (ctx) {
+        const tex = new THREE.CanvasTexture(cv);
+        tex.colorSpace = THREE.SRGBColorSpace;
+        led = { ctx, tex, color: info.color, text: '' };
+        drawTrainLed(led, info.line);
+        const ledMat = new THREE.MeshBasicMaterial({ map: tex, toneMapped: false });
+        const signs: [number, number, number][] = [[0.4, L - 0.25, Math.PI], [0.4, -L + 0.25, 0]];
+        if (front) signs.push([0.34, L + 0.006, 0]);
+        if (rear) signs.push([0.34, -L - 0.006, Math.PI]);
+        for (const [w, z, ry] of signs) {
+          const m = new THREE.Mesh(new THREE.PlaneGeometry(w, w * 0.15), ledMat);
+          m.position.set(0, Math.abs(z) > L ? 0.69 : 0.7, z);
+          m.rotation.y = ry;
+          m.userData.disposeMap = true;
+          g.add(m);
+        }
+      }
+    }
     g.userData.mover = true; // 會動：不進靜態陰影圖（S135）
-    return { g, leaves };
+    return { g, leaves, led };
   }
 
   // 列車照電腦時間擺（俯瞰、行走都跑；每個分頁一樣，不用同步）；停站時月台那側的車門滑開
@@ -21583,9 +22116,22 @@ export class CityScene {
   private updateTrains() {
     for (const r of this.railways) {
       const cars = r === this.branch ? this.branchTrains : this.trains;
-      trainsAt(r, this.railClock()).forEach((t, k) => {
+      const now = this.railClock();
+      const trains = trainsAt(r, now);
+      for (const { i, led } of (r.guideway && this.arrivalBoards.get(r.guideway)) || []) {
+        const here = trains.find((t) => t.stop === i);
+        const name = r.stations[i]?.name ?? '';
+        drawTrainLed(led, here ? `${name} · ${here.left <= 3 ? '車門關閉中' : '列車停靠'}` : `${name} · 下一班 ${Math.ceil(railArrival(r, i, now))} 秒`);
+      }
+      trains.forEach((t, k) => {
         const open = doorsOpen(t);
         const side = open > 0 ? this.doorSide(t.stop!, r) : 0;
+        if (cars[k]?.[0]?.led) {
+          const here = t.stop !== null ? r.stations[t.stop] : undefined;
+          const next = nextRailStop(r, t)?.name ?? '';
+          const text = !here ? `下一站 ${next}` : t.left <= 3 ? `${here.name} · 車門即將關閉` : `${here.name} 到了 · 下一站 ${next}`;
+          for (const car of cars[k]!) if (car.led) drawTrainLed(car.led, text);
+        }
         cars[k]?.forEach((car, c) => {
           const p = railPose(r, t.s - TRAIN_CAR / 2 - c * (TRAIN_CAR + TRAIN_GAP));
           car.g.position.set(p.x, p.y, p.z);
@@ -21679,7 +22225,9 @@ export class CityScene {
       const now = this.railClock();
       // 跳下軌道（使用者要求）：月台邊往列車那側、月台那麼長的道床，列車在的地方跳不下去；人在道床上時列車開過來就撞死
       const bed = st.floor - FLOOR;
-      const onBed = (a: number, b: number) => b >= -BED_HALF + R && b < PLAT_IN + R && Math.abs(a) <= PLATFORM_LEN / 2 - R;
+      const bedHalf = r.guideway === 'monorail' ? MONORAIL_HALF : BED_HALF;
+      const bedEdge = r.guideway === 'monorail' ? bedHalf - R : PLAT_IN + R;
+      const onBed = (a: number, b: number) => r.guideway !== 'suspended' && b >= -bedHalf + R && b < bedEdge && Math.abs(a) <= PLATFORM_LEN / 2 - R;
       if (this.eye.y - EYE_HEIGHT < st.floor - 0.1 && onBed(w.a, w.b) && trainOver(r, st.s + w.a, now, R)) return this.die('hit', { by: null, how: 'train' });
       // 月台邊往列車那段：開著的門附近才走得過去（站座標 a ↔ 列車座標 TRAIN_LEN_ALL / 2 − a）
       const door = (a: number) => (k === null ? null : TRAIN_LEN_ALL / 2 - this.nearestDoor(TRAIN_LEN_ALL / 2 - a));
@@ -21698,7 +22246,7 @@ export class CityScene {
       const da = dx * st.dir.x + dz * st.dir.z;
       if (y0 === bed && Math.abs(w.a + da) > PLATFORM_LEN / 2 - R) {
         // 沿軌道走出月台那段：換成整條路線上走（off 用列車本地 x 的方向，同 doorSide）
-        this.railWalk = { kind: 'track', s: st.s + w.a + da, off: this.doorSide(w.st) * Math.min(w.b, BED_HALF - R) };
+        this.railWalk = { kind: 'track', s: st.s + w.a + da, off: this.doorSide(w.st) * Math.min(w.b, bedHalf - R) };
         return this.walkRail(0);
       }
       for (const [a, b] of [[w.a + (dx * st.dir.x + dz * st.dir.z), w.b + (dx * st.side.x + dz * st.side.z)], [w.a + (dx * st.dir.x + dz * st.dir.z), w.b], [w.a, w.b + (dx * st.side.x + dz * st.side.z)]] as const) {
@@ -21738,11 +22286,16 @@ export class CityScene {
       floor = floorAt(w.a, w.b) ?? st.floor;
       this.eye.set(p.x, floor + EYE_HEIGHT, p.z);
     } else if (w.kind === 'track') {
+      if (r.guideway === 'suspended') {
+        this.railWalk = null;
+        return this.settle();
+      }
       // 整條軌道上走（使用者要求）：路線座標 s、往右偏 off（道床寬內），高架、引道、隧道都照軌面高；列車蓋到就撞死
       if (trainOver(r, w.s, this.railClock(), R)) return this.die('hit', { by: null, how: 'train' });
       const h0 = railPose(r, w.s).heading;
       w.s = (((w.s + dx * Math.sin(h0) + dz * Math.cos(h0)) % r.length) + r.length) % r.length;
-      w.off = Math.max(-(BED_HALF - R), Math.min(BED_HALF - R, w.off + dx * Math.cos(h0) - dz * Math.sin(h0)));
+      const offsetLimit = (r.guideway === 'monorail' ? MONORAIL_HALF : BED_HALF) - R;
+      w.off = Math.max(-offsetLimit, Math.min(offsetLimit, w.off + dx * Math.cos(h0) - dz * Math.sin(h0)));
       for (const [i, st] of r.stations.entries()) {
         let a = w.s - st.s;
         a -= Math.round(a / r.length) * r.length;
@@ -22293,6 +22846,7 @@ export class CityScene {
   private addTrees(kit: DecorKit, layout: CityLayout) {
     const byKind = new Map<DecorKind, Decor[]>();
     for (const s of decorSpots(layout)) {
+      if (THEME.neon && s.kind === 'planter') continue; // AI 城花台由 makeCyberCity 繪製
       const scale = DECOR_MODELS[s.kind].scale;
       const arr = byKind.get(s.kind) ?? [];
       arr.push({ x: s.x, y: PLATE_TOP, z: s.z, ry: s.rotY, sx: scale, sy: scale, sz: scale });
@@ -22362,6 +22916,9 @@ export class CityScene {
         mesh.frustumCulled = false;
         return mesh;
       });
+      const carBox3 = new THREE.Box3(); // 整台車的模型座標外框（S226 拉花、花紋照它）
+      for (const km of meshes) { km.geo.computeBoundingBox(); carBox3.union(km.geo.boundingBox!); }
+      body.forEach((k) => group[k] && addFinish(group[k]!, carBox3)); // 漆面、拉花、貼膜（S226）只補車身
       const { parts, wheelR, shape } = carLook(meshes);
       this.carGroups.push({ meshes: group, cars: mine, lift, body, paint, display, parts, wheelR, shape, name });
     });
@@ -22501,7 +23058,7 @@ export class CityScene {
   /** 這台車要畫的改裝（S201）：改裝面板開著時正在開的那台照預覽，我的車照存下來的；其他原廠 */
   private modFor(c: Car): CarMod | null {
     // 只套在手機選的那一款（使用者選：改裝綁「我的車」）；C 輪盤叫的隨機車、超跑、馬不套；S224 起照那款自己的那份
-    if (!this.isMyCar(c) || c.variant !== this.myVehicle) return null;
+    if (!this.isMyCar(c) || (c.variant !== this.myVehicle && c.variant !== this.myMoto)) return null; // S226 我的機車也套
     const mod = this.carMods[VEHICLES[c.variant] ?? ''];
     return mod && !isStock(mod) ? mod : null;
   }
@@ -22516,6 +23073,13 @@ export class CityScene {
     const tmp = this.modMat;
     const col = this.modCol;
     const coat = mod?.paint ? paint(mod.paint) : null;
+    // 漆面、拉花、貼膜（S226）：燒黑的、原廠的不畫；拉花要有第二色才畫
+    const look: FinishLook = !mod || flat ? NO_FINISH : {
+      surface: mod.wrap !== 'none' ? WRAP_CODE[mod.wrap] : FINISH_CODE[mod.finish],
+      livery: mod.paint2 ? LIVERY_CODE[mod.livery] : 0,
+      painted: !!coat,
+      color2: mod.paint2 ? paint(mod.paint2) : null
+    };
     const kitWheels = !!mod && mod.rimStyle !== 'stock' && !!this.modKit && grp.shape.wheels.length > 0; // 換成 Kenney 的輪子：原廠的藏起來
     if (mod && this.modKit) this.drawModExtras(key, grp, m, mod);
     meshes.forEach((mesh, k) => {
@@ -22542,6 +23106,7 @@ export class CityScene {
         else if (part.kind === 'light' && mod.light) color = this.partTint(col, mod.light, part);
       }
       mesh.setColorAt(i, color);
+      setFinish(mesh, i, look);
     });
   }
   /** 改裝零件（S224）：換造型的四個輪子與尾翼，掛在跟車同一個矩陣下（模型座標），設定變了才重建。 */
@@ -22643,7 +23208,7 @@ export class CityScene {
     this.carModDraft = { vehicle: this.myVehicle, mod: { ...(this.carMods[name] ?? STOCK_MOD) } };
     // 展示鏡頭（S224）：從人站的那一側開始繞著轉盤上的車
     const tt = fromHall(HALL_TURNTABLE);
-    this.showroom = { yaw: Math.atan2(this.eye.x - tt.x, this.eye.z - tt.z), dragAt: 0 };
+    this.showroom = { yaw: Math.atan2(this.eye.x - tt.x, this.eye.z - tt.z), dragAt: 0, focusAt: performance.now(), focus: SHOW_FOCUS.paint!, auto: false, r: 2.1, y: 0.55, ly: 0.18 };
     this.events.carMod?.(name, structuredClone(this.carMods));
     return true;
   }
@@ -22671,7 +23236,9 @@ export class CityScene {
     this.showroom = null;
     // 存下來的那款變成我的車（手機的選擇跟著換）；選不到的車款只存改裝
     const pick = MY_VEHICLES.some((v) => v.name === vehicle) ? vehicle : null;
-    if (pick) this.myVehicle = VEHICLES.indexOf(pick); // 不走 setMyVehicle：它也會 redraw，下面只重建一次
+    // 不走 setMyVehicle：它也會 redraw，下面只重建一次；兩輪的變成我的機車（S226）
+    if (pick && isMoto(pick)) this.myMoto = VEHICLES.indexOf(pick);
+    else if (pick) this.myVehicle = VEHICLES.indexOf(pick);
     if (this.traffic && this.carKit) this.redrawCars();
     return pick;
   }
@@ -22687,6 +23254,33 @@ export class CityScene {
       const door = d ? doorSide(b, d) : 's';
       const p = pickModel(b, door);
       if (!p) continue;
+      const series = this.futureSet.get(b.key);
+      if (series) {
+        this.addFutureBuilding(b, p.rotY, series);
+        continue;
+      }
+      if (b === this.downtownBuilding && this.downtownKit) {
+        const { meshes, size } = this.downtownKit;
+        const scale = b.size * 0.88 / Math.max(size.x, size.z);
+        const height = b.builtFloors * FLOOR_HEIGHT;
+        const item = { b, x: b.x, y: PLATE_TOP, z: b.z, ry: p.rotY + Math.PI,
+          sx: scale, sy: height / size.y, sz: scale, color: new THREE.Color('#ffffff') };
+        for (const model of meshes) {
+          const masonry = model.mat === 'MI_RedBrick_Pale';
+          const material = new THREE.MeshLambertMaterial({
+            color: masonry ? '#b1bfc0' : model.color, map: masonry ? null : model.map, transparent: model.opacity < 1,
+            opacity: model.opacity, depthWrite: model.opacity === 1
+          });
+          this.addLayer(model.geo.clone(), material, [item], { pickable: true, dimInShader: true });
+        }
+        for (const { color, geometry } of futureShopFacade(size.x * scale, height, size.z * scale)) {
+          this.addLayer(geometry, new THREE.MeshLambertMaterial({ color }),
+            [{ ...item, sx: 1, sy: 1, sz: 1 }], { pickable: true, dimInShader: true });
+        }
+        this.addLayer(new THREE.BoxGeometry(b.size * 0.22, 0.045, b.size * 0.22),
+          new THREE.MeshLambertMaterial(), [{ b, x: b.x, y: PLATE_TOP + height, z: b.z, color: this.roofColor(b) }], { pickable: true });
+        continue;
+      }
       // 擺盪重蓋過的（S189）、正在重蓋的另外畫
       const rb = this.activeRebuild(b);
       if (rb) {
@@ -22739,6 +23333,37 @@ export class CityScene {
       })))),
       { shadow: true }
     );
+  }
+
+  /** AI 城系列模組（S227）：一棟三塊（牆、窗格玻璃、燈具），點選、篩選、懸停、倒塌照 layers；正面朝門 */
+  private addFutureBuilding(b: Building, rotY: number, series: Series) {
+    const w = b.size * 0.9;
+    const geo = seriesGeometry(series, { w, d: w, h: b.builtFloors * FLOOR_HEIGHT, seed: keySeed(b.key), floor: FLOOR_HEIGHT, owner: this.roofColor(b) });
+    const item = { b, x: b.x, y: PLATE_TOP, z: b.z, ry: rotY + Math.PI, color: new THREE.Color('#ffffff') };
+    for (const k of FINISHES) {
+      const g = geo[k];
+      if (!g) continue;
+      if (k === 'holo') {
+        this.addLayer(g, holoMaterial(), [item], { pickable: false });
+        continue;
+      }
+      if (k === 'glow') {
+        this.addLayer(g, new THREE.MeshBasicMaterial({ vertexColors: true, toneMapped: false }), [item], { pickable: true });
+        continue;
+      }
+      const mat = new THREE.MeshLambertMaterial({ vertexColors: true });
+      this.addLayer(g, mat, [item], { pickable: true, dimInShader: true });
+      if (k !== 'glass') continue;
+      // 窗格接在篩選變淡後面
+      const dim = mat.onBeforeCompile.bind(mat);
+      const dimKey = mat.customProgramCacheKey();
+      const glass = glassHook(FLOOR_HEIGHT, 0.42, 0.62, true);
+      mat.onBeforeCompile = (sh, r) => {
+        dim(sh, r);
+        glass.hook(sh);
+      };
+      mat.customProgramCacheKey = () => `${dimKey}|${glass.key}`;
+    }
   }
 
   /**
@@ -24576,7 +25201,7 @@ export class CityScene {
     this.updateBlackout(performance.now() / 1000);
     if (this.officeRoom && (this.inOfficeRoom || this.followSpot() === 'club')) updateOfficeRoom(this.officeRoom, performance.now() / 1000); // 夜店舞廳燈常駐（S185）
     this.hallLight.intensity = this.inHall ? 1.6 : 0;
-    if (this.hallView && this.inHall) this.hallView.turntable.rotation.y += dt * HALL_TURNTABLE.speed; // 展廳轉盤（S222）慢慢轉，上面停著的車 placeCars 跟著轉
+    if (this.hallView && this.inHall && (!this.showroom || this.showroom.auto)) this.hallView.turntable.rotation.y += dt * HALL_TURNTABLE.speed; // 展廳轉盤（S222）慢慢轉，上面停著的車 placeCars 跟著轉
     if (this.beachView) this.beachView.update(Date.now() / 1000, this.nightness(), this.seaSunNow());
     this.portView?.update(Date.now() / 1000, this.mode === 'walk' && !!this.port && (inPort(this.port, this.eye) || !!this.seaLife?.warning));
     if (this.church) flickerCandles(this.church, performance.now() / 1000);
@@ -24603,7 +25228,7 @@ export class CityScene {
     // 車這格動完才算提示，跟按 F 時看到的車位置一致
     this.checkRunOver();
     this.updateCarHint();
-    const label = this.hopHint() ?? this.costcoPromptLabel();
+    const label = this.hopHint() ?? this.railPrompt() ?? this.costcoPromptLabel();
     if (label !== this.lastPromptLabel) {
       this.lastPromptLabel = label;
       this.events.promptLabel?.(label);
@@ -24733,6 +25358,8 @@ export class CityScene {
         if (retro) this.renderRetro(retro, dt, now);
         else if (this.retroCloseup) this.renderRetroCloseup();
         else if (sway) (this.drunkFx ??= new DrunkFx()).render(this.renderer, this.scene, this.camera, sway, now / 1000);
+        // 客廳電視要在畫布挖透明洞，泛光的中間圖沒有透明，電視亮著時照舊直接畫
+        else if (THEME.neon && BLOOM && !this.tvHole.visible) (this.neonBloom ??= new NeonBloom(this.renderer)).render(this.scene, this.camera);
         else this.renderer.render(this.scene, this.camera);
         // 合體駕駛艙（S207）：城市畫完清掉深度再畫，外面的機體不會穿進來
         if (this.cbPilot && this.mode === 'walk') {

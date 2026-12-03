@@ -19,7 +19,8 @@ export const BLADE_TEXTS = ['拉麵', '網咖', '夜市', '義體', '電腦', '�
 const NEON_COLORS = 3; // 2077 的招牌黃、青、警示紅（cyberpunkModel.ts 的 NEON）
 
 /** 霓虹燈條：方塊中心與尺寸（y 從街區面算） */
-export interface Neon { x: number; y: number; z: number; w: number; h: number; d: number; color: number }
+export interface FacadePiece { x: number; y: number; z: number; w: number; h: number; d: number; color: number }
+export type Neon = FacadePiece;
 /** 直立招牌：垂直於外牆伸出去的一片，ry 照 three 的 rotateY（平面原本朝 +z） */
 export interface Blade { x: number; y: number; z: number; ry: number; w: number; h: number; text: number; color: number }
 /** 全息看板：貼在外牆前面一片，會閃、會捲 */
@@ -27,7 +28,9 @@ export interface Holo { x: number; y: number; z: number; ry: number; w: number; 
 /** 套件模型：原點擺在 (x, y, z)，ry 讓模型正面朝外，s 等比縮放 */
 export interface KitProp { kind: KitName; x: number; y: number; z: number; ry: number; s: number }
 
-export interface CyberDecor { neons: Neon[]; blades: Blade[]; holos: Holo[]; props: KitProp[] }
+export const FACADE_COLORS = [0x626b70, 0x35555d, 0x8b6340] as const;
+
+export interface CyberDecor { facades: FacadePiece[]; neons: Neon[]; blades: Blade[]; holos: Holo[]; props: KitProp[] }
 
 /** 每棟固定的亂數（照單號），城市重建、別人電腦算出來都一樣 */
 function rng(key: string) {
@@ -57,7 +60,7 @@ export function footprint(b: Building, side: Side) {
 }
 
 export function cyberDecor(layout: CityLayout): CyberDecor {
-  const out: CyberDecor = { neons: [], blades: [], holos: [], props: [] };
+  const out: CyberDecor = { facades: [], neons: [], blades: [], holos: [], props: [] };
   const byKey = new Map(layout.districts.map((d) => [d.key, d]));
   for (const b of layout.buildings) {
     const d = byKey.get(b.districtKey);
@@ -77,6 +80,52 @@ export function cyberDecor(layout: CityLayout): CyberDecor {
     const pick = <T>(list: readonly T[]) => list[Math.floor(r() * list.length)]!;
     const others = SIDES.filter((s) => s !== door);
     const color = Math.floor(r() * NEON_COLORS);
+
+    // 以樓高區分街邊店面、中型辦公樓與高樓的街道立面。
+    // 門口上方保留通行高度，側牆裝飾從二樓起，避免佔用地面動線。
+    const piece = (s: Side, u: number, y: number, width: number, height: number, depth: number, finish: number) => {
+      const fc = face(s);
+      const center = at(fc, u, depth * 0.4);
+      out.facades.push({
+        ...center, y, w: fc.n.x ? depth : width, h: height,
+        d: fc.n.x ? width : depth, color: finish
+      });
+    };
+    const front = face(door);
+    // 門楣照明伸出牆面，保留門口與人行道的淨空。
+    const entryLight = at(front, 0, floors <= 3 ? 0.186 : 0.036);
+    const lightWidth = front.half * (floors <= 3 ? 1.55 : 0.9);
+    out.neons.push({
+      ...entryLight, y: 0.6,
+      w: front.n.x ? NEON_T : lightWidth, h: NEON_T, d: front.n.x ? lightWidth : NEON_T,
+      color: 0
+    });
+    if (floors <= 3) {
+      piece(door, 0, 0.63, front.half * 1.76, 0.065, 0.22, 2);
+      // 雨棚下的支肋貼在兩側，中央保留入口。
+      for (const side of [-1, 1]) {
+        piece(door, side * front.half * 0.74, 0.565, front.half * 0.14, 0.07, 0.16, 0);
+      }
+    } else if (floors <= 7) {
+      for (const s of others) {
+        const fc = face(s);
+        for (let floor = 1; floor < floors; floor++) {
+          const y = floor * FLOOR_HEIGHT + 0.12;
+          piece(s, 0, y, fc.half * 1.68, 0.09, 0.15, 0);
+          for (const side of [-1, 1]) {
+            piece(s, side * fc.half * 0.65, y + 0.11, fc.half * 0.22, 0.13, 0.11, 1);
+          }
+        }
+      }
+    } else {
+      for (const s of others) {
+        const fc = face(s);
+        const base = FLOOR_HEIGHT;
+        for (const sign of [-1, 1]) {
+          piece(s, sign * fc.half * 0.78, (base + f.roof) / 2, fc.half * 0.24, f.roof - base, 0.19, 1);
+        }
+      }
+    }
 
     // 屋頂邊一圈燈條：在屋頂面（模型頂含屋頂上的機房，照它放會浮在半空）
     if (floors >= 2) {
@@ -107,13 +156,13 @@ export function cyberDecor(layout: CityLayout): CyberDecor {
         out.blades.push({ x: c.x, y: 0.4 + h / 2 + r() * Math.max(0, f.top - h - 0.6), z: c.z, ry: Math.atan2(fc.t.x, fc.t.z), w: BLADE_W, h, text: Math.floor(r() * BLADE_TEXTS.length), color: Math.floor(r() * NEON_COLORS) });
       }
     }
-    // 全息看板：高樓的一面（不在門那面）
-    if (floors >= 7 && r() < 0.75) {
-      const fc = face(pick(others));
-      const w = 2 * fc.half * 0.8;
-      const h = Math.min(w * 0.75, f.top * 0.3);
+    // 電子看板面向街道，底部留在入口上方。
+    if (floors >= 4 && r() < 0.78) {
+      const fc = face(door);
+      const w = 2 * fc.half * 0.82;
+      const h = Math.min(w * (floors >= 8 ? 1.42 : 0.8), f.top * 0.36);
       const c = at(fc, 0, 0.04);
-      out.holos.push({ x: c.x, y: f.top * (0.45 + r() * 0.25), z: c.z, ry: faceRy(fc), w, h, seed: Math.floor(r() * 1000) });
+      out.holos.push({ x: c.x, y: Math.max(1.15, f.top * (0.38 + r() * 0.18)), z: c.z, ry: faceRy(fc), w, h, seed: Math.floor(r() * 1000) });
     }
     // 套件：門旁邊的招牌（門在正面中間，放中間會擋住門口）
     {
@@ -195,7 +244,7 @@ export function flyerPose(lane: SkyLane, dir: 1 | -1, phase: number, t: number) 
 export interface Tower { x: number; z: number; w: number; d: number; h: number }
 export const SKYLINE_GAP = 14;
 const SKYLINE_STEP = 16; // 沿外框每隔多遠一棟（再左右亂偏）
-const SKYLINE_ROW = 20; // 第二圈再往外多遠
+const SKYLINE_ROW = 20; // 第二圈再往外多遠（S227 使用者偏好同事原本的兩圈巨塔牆，照原樣保留）
 
 export function skylineTowers(box: Box, sea: { out: { x: number; z: number }; sand: number } | null): Tower[] {
   const r = rng('skyline');
@@ -225,4 +274,23 @@ export function skylineTowers(box: Box, sea: { out: { x: number; z: number }; sa
     }
   }
   return out;
+}
+
+/** P0 樣本只佔一棟已完工且鄰街的真實工單。 */
+export function downtownSample(layout: Pick<CityLayout, 'buildings' | 'districts'>): Building | undefined {
+  let nearest = Infinity;
+  let sample: Building | undefined;
+  const districts = new Map(layout.districts.map((district) => [district.key, district]));
+  for (const building of layout.buildings) {
+    if (building.stage !== 'done' || building.builtFloors < 3 || building.builtFloors > 6) continue;
+    const district = districts.get(building.districtKey);
+    if (!district) continue;
+    const distance = Math.min(building.x - district.x, district.x + district.width - building.x,
+      building.z - district.z, district.z + district.depth - building.z);
+    if (distance < nearest) {
+      nearest = distance;
+      sample = building;
+    }
+  }
+  return sample;
 }

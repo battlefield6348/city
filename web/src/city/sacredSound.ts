@@ -17,9 +17,10 @@ export type SacredSound =
   | 'fwLaunch' // 煙火升空（S137）：咻——往上滑的哨音加嘶嘶聲
   | 'fwBoom' // 煙火炸開（S137）：低沉的碰加一串劈哩啪啦
   | 'bikeBell' // 腳踏車鈴（S158）：叮鈴兩聲
+  | 'railArrival' | 'railClosing'
   | 'flush'; // 馬桶沖水（S200）：嘩——的水聲由大到小、尾巴咕嚕
 
-export const SACRED_SOUNDS: readonly SacredSound[] = ['bell', 'chime', 'moktak', 'jiao', 'sticks', 'fire', 'bead', 'churchBell', 'shrineBell', 'clap', 'fwLaunch', 'fwBoom', 'bikeBell', 'flush'];
+export const SACRED_SOUNDS: readonly SacredSound[] = ['bell', 'chime', 'moktak', 'jiao', 'sticks', 'fire', 'bead', 'churchBell', 'shrineBell', 'clap', 'fwLaunch', 'fwBoom', 'bikeBell', 'railArrival', 'railClosing', 'flush'];
 
 const MUTE_KEY = 'iini.city.muted';
 const MASTER = 0.5;
@@ -234,6 +235,8 @@ const SEND: Record<SacredSound, number> = {
   fwLaunch: 0.2,
   fwBoom: 0.6,
   bikeBell: 0.15,
+  railArrival: 0.12,
+  railClosing: 0.08,
   flush: 0.2
 };
 
@@ -289,6 +292,14 @@ const rand = (a: number, b: number) => a + Math.random() * (b - a);
 
 type Synth = (b: Bus, out: AudioNode, t: number, duration: number) => number;
 const SYNTH: Record<SacredSound, Synth> = {
+  railArrival(b, out, t) {
+    partial(b, out, t, 523.25, 0.35, 0.28, 'triangle');
+    return partial(b, out, t + 0.18, 659.25, 0.28, 0.34, 'triangle');
+  },
+  railClosing(b, out, t) {
+    partial(b, out, t, 760, 0.3, 0.12);
+    return partial(b, out, t + 0.19, 760, 0.24, 0.16);
+  },
   bell(b, out, t) {
     // 梵鐘：基音和差 0.3 Hz 的另一個疊出嗡嗡的拍頻，敲擊點一聲悶響
     const f = 98;

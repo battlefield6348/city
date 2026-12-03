@@ -1,3 +1,6 @@
+import type { Finish, Livery, Wrap } from './carFinish';
+export type { Finish, Livery, Wrap };
+
 /**
  * 我的車改裝（S201，使用者：車身烤漆、底盤霓虹燈；S224 加輪框、懸吊、車燈、隔熱紙、霓虹效果，每款車各一份；只有自己看得到、存在這台電腦）。
  * 改裝綁在「我的車」：手機選的那款、按 C 叫出來的那台都照這份畫；在車庫改裝區開什麼車都能預覽，存下來那台就變成我的車。
@@ -19,9 +22,13 @@ export interface CarMod {
   tint: number; // 隔熱紙深淺 0～1（S224）
   rimStyle: RimStyle; // 輪框造型（S224）
   spoiler: Spoiler; // 尾翼（S224）
+  finish: Finish; // 漆面質感（S226）：原廠、亮面、金屬、珍珠、緞面、消光
+  livery: Livery; // 拉花（S226）：無、上下雙色、雙條紋、側邊飾條、車頭異色
+  paint2: string | null; // 拉花的第二色（S226），null 是沒選（拉花不畫）
+  wrap: Wrap; // 貼膜（S226）：蓋過烤漆與漆面
 }
 
-export const STOCK_MOD: CarMod = { paint: null, neon: null, neonFx: 'steady', rim: null, wheel: 1, height: 0, camber: 0, light: null, tint: 0, rimStyle: 'stock', spoiler: null };
+export const STOCK_MOD: CarMod = { paint: null, neon: null, neonFx: 'steady', rim: null, wheel: 1, height: 0, camber: 0, light: null, tint: 0, rimStyle: 'stock', spoiler: null, finish: 'stock', livery: 'none', paint2: null, wrap: 'none' };
 
 export const PAINTS: { name: string; hex: string }[] = [
   { name: '珍珠白', hex: '#f4f4f0' },
@@ -36,6 +43,30 @@ export const PAINTS: { name: string; hex: string }[] = [
   { name: '寶藍', hex: '#1f3fae' },
   { name: '紫', hex: '#7b3fbf' },
   { name: '櫻花粉', hex: '#f08cb5' }
+];
+
+export const FINISHES: { name: string; value: Finish }[] = [
+  { name: '原廠', value: 'stock' },
+  { name: '亮面', value: 'gloss' },
+  { name: '金屬漆', value: 'metallic' },
+  { name: '珍珠漆', value: 'pearl' },
+  { name: '緞面', value: 'satin' },
+  { name: '消光', value: 'matte' }
+];
+
+export const LIVERIES: { name: string; value: Livery }[] = [
+  { name: '無', value: 'none' },
+  { name: '上下雙色', value: 'twotone' },
+  { name: '雙條紋', value: 'stripes' },
+  { name: '側邊飾條', value: 'side' },
+  { name: '車頭異色', value: 'hood' }
+];
+export const WRAPS: { name: string; value: Wrap }[] = [
+  { name: '無', value: 'none' },
+  { name: '電鍍鏡面', value: 'chrome' },
+  { name: '變色龍', value: 'chameleon' },
+  { name: '碳纖維', value: 'carbon' },
+  { name: '迷彩', value: 'camo' }
 ];
 
 export const NEONS: { name: string; hex: string }[] = [
@@ -123,7 +154,11 @@ export function parseCarMod(raw: unknown): CarMod {
     light: color(o.light),
     tint: pick(o.tint, TINTS, STOCK_MOD.tint),
     rimStyle: pick(o.rimStyle, RIM_STYLES, STOCK_MOD.rimStyle),
-    spoiler: pick(o.spoiler, SPOILERS, STOCK_MOD.spoiler)
+    spoiler: pick(o.spoiler, SPOILERS, STOCK_MOD.spoiler),
+    finish: pick(o.finish, FINISHES, STOCK_MOD.finish),
+    livery: pick(o.livery, LIVERIES, STOCK_MOD.livery),
+    paint2: color(o.paint2),
+    wrap: pick(o.wrap, WRAPS, STOCK_MOD.wrap)
   };
 }
 

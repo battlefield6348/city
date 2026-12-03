@@ -1,13 +1,14 @@
 <script setup lang="ts">
-// 改裝展示畫面（S201 面板；S224 2026-12-01 使用者附賽車遊戲改裝畫面：展示鏡頭繞車、左邊類別、右邊選項、‹ › 換車款）。
+// 改裝展示畫面（S201 面板；S224 展示鏡頭繞車、‹ › 換車款；S226 2026-12-02 使用者附賽車遊戲改裝畫面改版型：
+// 右上一格格圖示選類別、底下說明卡、畫面底部一排選項卡片、右下按鈕；左上車輛資訊與光線切換〔看漆面在各種光線下的樣子〕）。
 // 展廳轉盤旁按 E 打開；點了馬上預覽在轉盤上那台（只有自己看得到），每款車各存一份（carMod.ts，存在這台電腦），
-// 儲存後這款變成我的車；取消或 Esc 不存。鏡頭在場景（拖曳畫面繞著車轉）。
+// 儲存後這款變成我的車；取消或 Esc 不存。鏡頭在場景（拖曳畫面繞著車轉）。只做外觀（使用者 2026-12-02 再確認：性能不做）。
 import { computed, reactive, ref, watch } from 'vue';
-import { MY_VEHICLES } from './myVehicle';
-import { CAMBERS, HEIGHTS, LIGHTS, NEON_FX, NEONS, PAINTS, RIM_STYLES, RIMS, SPOILERS, STOCK_MOD, TINTS, WHEEL_SIZES, sameMod, type CarMod } from './carMod';
+import { isMoto, MY_VEHICLES } from './myVehicle';
+import { CAMBERS, FINISHES, HEIGHTS, LIGHTS, LIVERIES, NEON_FX, NEONS, PAINTS, RIM_STYLES, RIMS, SPOILERS, STOCK_MOD, TINTS, WHEEL_SIZES, WRAPS, sameMod, type CarMod } from './carMod';
 
 const props = defineProps<{ mods: Record<string, CarMod>; vehicle: string }>();
-const emit = defineEmits<{ preview: [vehicle: string, mod: CarMod]; save: [vehicle: string, mod: CarMod]; close: [] }>();
+const emit = defineEmits<{ preview: [vehicle: string, mod: CarMod]; save: [vehicle: string, mod: CarMod]; close: []; light: [minute: number | null]; focus: [tab: string, auto: boolean] }>();
 
 const list = MY_VEHICLES;
 const index = ref(Math.max(0, list.findIndex((v) => v.name === props.vehicle)));
@@ -25,160 +26,269 @@ watch([index, draft], () => emit('preview', current.value.name, { ...draft.value
 
 const step = (d: number) => (index.value = (index.value + d + list.length) % list.length);
 
+// 一個類別有幾個「項目」（slot），每個項目一排選項卡片
+type Key = keyof CarMod;
+type Opt = { name: string; value: unknown; color?: string; glow?: boolean; desc?: string };
+// custom：最後多一張「自訂」卡片，點了開調色盤（S226，色票以外的顏色）
+type Slot = { key: Key; label: string; desc: string; options: Opt[]; off?: (d: CarMod) => string | null; custom?: boolean };
 type Tab = 'paint' | 'rim' | 'stance' | 'aero' | 'light' | 'glass' | 'neon';
-const TABS: { key: Tab; label: string; icon: string }[] = [
-  { key: 'paint', label: '車身', icon: '🎨' },
-  { key: 'rim', label: '輪框', icon: '⚙️' },
-  { key: 'stance', label: '懸吊', icon: '🛞' },
-  { key: 'aero', label: '空力', icon: '🏁' },
-  { key: 'light', label: '燈光', icon: '💡' },
-  { key: 'glass', label: '車窗', icon: '🪟' },
-  { key: 'neon', label: '霓虹', icon: '✨' }
+const colors = (list: { name: string; hex: string }[], stock: string, glow = false): Opt[] => [{ name: stock, value: null }, ...list.map((c) => ({ name: c.name, value: c.hex, color: c.hex, glow }))];
+const FINISH_DESC: Record<string, string> = {
+  stock: '模型原本的樣子，不加反光。',
+  gloss: '多一層透明清漆，迎著陽光有一道亮光。',
+  metallic: '反光帶著車身的顏色，高光裡有亮片在閃。',
+  pearl: '換個角度看，顏色會微微偏移。',
+  satin: '柔和的大片高光，介於亮面與消光之間。',
+  matte: '完全不反光，顏色稍微偏灰。'
+};
+const LIVERY_DESC: Record<string, string> = {
+  none: '不畫拉花。',
+  twotone: '車身下半段換成第二色。',
+  stripes: '從車頭經過車頂到車尾的兩條賽車條紋。',
+  side: '車身側面一條橫向飾條。',
+  hood: '車頭那一段換成第二色。'
+};
+const WRAP_DESC: Record<string, string> = {
+  none: '不貼膜。',
+  chrome: '像鏡子一樣反射天空；有烤漆就是那個顏色的電鍍。',
+  chameleon: '換個角度在紫、青、金之間變色。',
+  carbon: '黑色斜紋碳纖維，帶一層亮面。',
+  camo: '叢林四色迷彩，不反光。'
+};
+const CATS: { key: Tab; label: string; icon: string; slots: Slot[] }[] = [
+  { key: 'paint', label: '車身', icon: '🎨', slots: [
+    { key: 'paint', label: '烤漆', desc: '整片車身換成這個顏色；機車只上在車殼。最後一張可以自己調顏色。', options: colors(PAINTS, '原廠'), custom: true },
+    { key: 'finish', label: '漆面', desc: '漆面質感，白天晚上反光會跟著變；左上可以切光線看。', options: FINISHES.map((f) => ({ name: f.name, value: f.value, desc: FINISH_DESC[f.value] })), off: (d) => (d.wrap !== 'none' ? '貼了膜，漆面看不到' : null) },
+    { key: 'livery', label: '拉花', desc: '用第二色畫拉花；先在「第二色」選顏色才看得到。', options: LIVERIES.map((l) => ({ name: l.name, value: l.value, desc: LIVERY_DESC[l.value] })) },
+    { key: 'paint2', label: '第二色', desc: '拉花用的顏色。', options: colors(PAINTS, '無'), custom: true, off: (d) => (d.livery === 'none' ? '先選一種拉花' : null) },
+    { key: 'wrap', label: '貼膜', desc: '整台包膜，蓋過烤漆的漆面；拉花照樣畫在上面。', options: WRAPS.map((w) => ({ name: w.name, value: w.value, desc: WRAP_DESC[w.value] })) }
+  ] },
+  { key: 'rim', label: '輪框', icon: '⚙️', slots: [
+    { key: 'rimStyle', label: '造型', desc: '換成整組改裝輪框。', options: RIM_STYLES.map((r) => ({ name: r.name, value: r.value })) },
+    { key: 'rim', label: '顏色', desc: '原廠輪框的顏色。', options: colors(RIMS, '原廠'), off: (d) => (d.rimStyle !== 'stock' ? '只有原廠輪框能換色' : null) },
+    { key: 'wheel', label: '尺寸', desc: '輪框大小，車身跟著抬高。', options: WHEEL_SIZES.map((w) => ({ name: w.name, value: w.value })) }
+  ] },
+  { key: 'stance', label: '懸吊', icon: '🛞', slots: [
+    { key: 'height', label: '車身高度', desc: '趴低或墊高。', options: HEIGHTS.map((h) => ({ name: h.name, value: h.value })) },
+    { key: 'camber', label: '外傾角', desc: '輪子上緣往內倒的八字。', options: CAMBERS.map((c) => ({ name: c.name, value: c.value })) }
+  ] },
+  { key: 'aero', label: '空力', icon: '🏁', slots: [{ key: 'spoiler', label: '尾翼', desc: '尾翼跟車身同色，沒有烤漆是碳纖黑。', options: SPOILERS.map((s) => ({ name: s.name, value: s.value })) }] },
+  { key: 'light', label: '燈光', icon: '💡', slots: [{ key: 'light', label: '大燈', desc: '大燈的顏色。', options: LIGHTS.map((l) => ({ name: l.name, value: l.hex, color: l.hex ?? undefined, glow: true })) }] },
+  { key: 'glass', label: '車窗', icon: '🪟', slots: [{ key: 'tint', label: '隔熱紙', desc: '車窗深淺。', options: TINTS.map((t) => ({ name: t.name, value: t.value })) }] },
+  { key: 'neon', label: '霓虹', icon: '✨', slots: [
+    { key: 'neon', label: '顏色', desc: '底盤霓虹燈。', options: colors(NEONS, '關', true) },
+    { key: 'neonFx', label: '效果', desc: '恆亮、呼吸或跑馬換色。', options: NEON_FX.map((f) => ({ name: f.name, value: f.value })), off: (d) => (d.neon ? null : '先選霓虹燈顏色') }
+  ] }
 ];
+// 兩輪的（摩托車、NSR）模型是一整塊：輪框、懸吊、空力沒作用（S224 審查），格子打叉
+const TWO_WHEEL = MY_VEHICLES.filter((v) => isMoto(v.name)).map((v) => v.name as string); // 兩輪的（myVehicle.ts 的 moto）
+const locked = (key: Tab) => TWO_WHEEL.includes(current.value.name) && ['rim', 'stance', 'aero'].includes(key);
 const tab = ref<Tab>('paint');
-// 兩輪的（摩托車、NSR）模型是一整塊：輪框、懸吊、空力沒作用（S224 審查），只留車身、燈光、車窗、霓虹
-const TWO_WHEEL = ['motorcycle', 'nsr250r'];
-const tabs = computed(() => (TWO_WHEEL.includes(current.value.name) ? TABS.filter((t) => !['rim', 'stance', 'aero'].includes(t.key)) : TABS));
-watch(tabs, (ts) => { if (!ts.some((t) => t.key === tab.value)) tab.value = 'paint'; });
+const slotIdx = ref(0);
+const cat = computed(() => CATS.find((c) => c.key === tab.value)!);
+const slot = computed(() => cat.value.slots[slotIdx.value] ?? cat.value.slots[0]!);
+watch(tab, () => (slotIdx.value = 0));
+watch(current, () => { if (locked(tab.value)) tab.value = 'paint'; });
+
+const valueOf = (key: Key) => draft.value[key] as unknown;
+const pick = (key: Key, v: unknown) => ((draft.value as Record<Key, unknown>)[key] = v);
+const listed = computed(() => slot.value.options.find((o) => o.value === valueOf(slot.value.key)));
+// 自訂顏色：值是顏色、但不在色票裡
+const customPicked = computed(() => !!slot.value.custom && !listed.value && typeof valueOf(slot.value.key) === 'string');
+const picked = computed<Opt>(() => listed.value ?? (customPicked.value ? { name: `自訂 ${String(valueOf(slot.value.key))}`, value: valueOf(slot.value.key) } : slot.value.options[0]!));
+const installed = (o: Opt) => o.value === (saved(current.value.name)[slot.value.key] as unknown);
+const offReason = computed(() => slot.value.off?.(draft.value) ?? null);
+
+// 改裝清單：跟原廠不一樣的項目
+const changes = computed(() =>
+  CATS.flatMap((c) => (locked(c.key) ? [] : c.slots.filter((s) => draft.value[s.key] !== STOCK_MOD[s.key]).map((s) => ({ cat: c.label, slot: s.label, name: s.options.find((o) => o.value === draft.value[s.key])?.name ?? (s.custom ? `自訂 ${String(draft.value[s.key])}` : '—') }))))
+);
+const showList = ref(false);
 const dirty = computed(() => !sameMod(draft.value, saved(current.value.name)) || current.value.name !== props.vehicle);
+
+// 光線（只是看的，關掉面板就回到現在的時間）
+const LIGHTINGS: { name: string; minute: number | null }[] = [
+  { name: '現在', minute: null },
+  { name: '早晨', minute: 7 * 60 + 30 },
+  { name: '正午', minute: 12 * 60 },
+  { name: '黃昏', minute: 17 * 60 + 50 },
+  { name: '夜晚', minute: 22 * 60 }
+];
+const lighting = ref<number | null>(null);
+watch(lighting, (m) => emit('light', m));
+// 鏡頭（S226）：選類別鏡頭轉到那個部位；自動旋轉預設關（使用者：一般改車畫面車是停著的）
+const autoSpin = ref(false);
+watch([tab, autoSpin], () => emit('focus', tab.value, autoSpin.value), { immediate: true });
+
+// 底部卡片列：一次排得下就不捲，排不下用 ‹ › 捲
+const strip = ref<HTMLElement | null>(null);
+const scrollStrip = (d: number) => strip.value?.scrollBy({ left: d * 300, behavior: 'smooth' });
 </script>
 
 <template>
   <div class="car-mod" role="dialog" aria-label="改裝我的車" data-testid="car-mod">
-    <div class="car-mod-top">
-      <button type="button" class="arrow" aria-label="上一款" data-testid="car-mod-prev" @click="step(-1)">‹</button>
-      <div class="car-name">
-        <div class="car-name-label">{{ current.label }}</div>
-        <div class="car-name-sub">{{ index + 1 }} / {{ list.length }} · 拖曳畫面繞著車看</div>
+    <header class="car-mod-head">
+      <span class="badge">🔧 改裝</span>
+      <div class="switcher">
+        <button type="button" class="arrow" aria-label="上一款" data-testid="car-mod-prev" @click="step(-1)">‹</button>
+        <div class="car-name">
+          <div class="car-name-label">{{ current.label }}</div>
+          <div class="car-name-sub">{{ index + 1 }} / {{ list.length }}</div>
+        </div>
+        <button type="button" class="arrow" aria-label="下一款" data-testid="car-mod-next" @click="step(1)">›</button>
       </div>
-      <button type="button" class="arrow" aria-label="下一款" data-testid="car-mod-next" @click="step(1)">›</button>
-    </div>
+    </header>
+    <button type="button" class="close" aria-label="關閉（Esc）" data-testid="car-mod-cancel" @click="emit('close')">✕</button>
 
-    <nav class="car-mod-tabs" aria-label="改裝類別">
-      <button v-for="t in tabs" :key="t.key" type="button" class="tab" :class="{ on: tab === t.key }" :data-testid="`car-mod-tab-${t.key}`" @click="tab = t.key">
-        <span class="tab-icon" aria-hidden="true">{{ t.icon }}</span>{{ t.label }}
-      </button>
-    </nav>
-
-    <section class="car-mod-panel">
-      <template v-if="tab === 'paint'">
-        <div class="group-label">車身烤漆</div>
-        <div class="swatches">
-          <button type="button" class="chip" :class="{ picked: !draft.paint }" data-testid="car-mod-paint-stock" @click="draft.paint = null">原廠</button>
-          <button v-for="p in PAINTS" :key="p.hex" type="button" class="swatch" :class="{ picked: draft.paint === p.hex }" :title="p.name" :aria-label="p.name" :style="{ background: p.hex }" :data-testid="`car-mod-paint-${p.hex.slice(1)}`" @click="draft.paint = p.hex" />
-        </div>
-      </template>
-      <template v-else-if="tab === 'rim'">
-        <div class="group-label">輪框造型</div>
-        <div class="chips">
-          <button v-for="r in RIM_STYLES" :key="r.value" type="button" class="chip" :class="{ picked: draft.rimStyle === r.value }" :data-testid="`car-mod-rimstyle-${r.value}`" @click="draft.rimStyle = r.value">{{ r.name }}</button>
-        </div>
-        <div class="group-label">輪框顏色{{ draft.rimStyle !== 'stock' ? '（只有原廠輪框能換色）' : '' }}</div>
-        <div class="swatches" :class="{ off: draft.rimStyle !== 'stock' }">
-          <button type="button" class="chip" :class="{ picked: !draft.rim }" data-testid="car-mod-rim-stock" @click="draft.rim = null">原廠</button>
-          <button v-for="r in RIMS" :key="r.hex" type="button" class="swatch" :class="{ picked: draft.rim === r.hex }" :title="r.name" :aria-label="r.name" :style="{ background: r.hex }" :data-testid="`car-mod-rim-${r.hex.slice(1)}`" @click="draft.rim = r.hex" />
-        </div>
-        <div class="group-label">輪框尺寸</div>
-        <div class="chips">
-          <button v-for="w in WHEEL_SIZES" :key="w.value" type="button" class="chip" :class="{ picked: draft.wheel === w.value }" :data-testid="`car-mod-wheel-${w.value}`" @click="draft.wheel = w.value">{{ w.name }}</button>
-        </div>
-      </template>
-      <template v-else-if="tab === 'stance'">
-        <div class="group-label">車身高度</div>
-        <div class="chips">
-          <button v-for="h in HEIGHTS" :key="h.value" type="button" class="chip" :class="{ picked: draft.height === h.value }" :data-testid="`car-mod-height-${h.value}`" @click="draft.height = h.value">{{ h.name }}</button>
-        </div>
-        <div class="group-label">外傾角（八字）</div>
-        <div class="chips">
-          <button v-for="c in CAMBERS" :key="c.value" type="button" class="chip" :class="{ picked: draft.camber === c.value }" :data-testid="`car-mod-camber-${c.value}`" @click="draft.camber = c.value">{{ c.name }}</button>
-        </div>
-      </template>
-      <template v-else-if="tab === 'aero'">
-        <div class="group-label">尾翼</div>
-        <div class="chips">
-          <button v-for="sp in SPOILERS" :key="sp.name" type="button" class="chip" :class="{ picked: draft.spoiler === sp.value }" :data-testid="`car-mod-spoiler-${sp.value ?? 'none'}`" @click="draft.spoiler = sp.value">{{ sp.name }}</button>
-        </div>
-        <p class="note">尾翼跟車身同色，沒有烤漆是碳纖黑。</p>
-      </template>
-      <template v-else-if="tab === 'light'">
-        <div class="group-label">大燈顏色</div>
-        <div class="chips">
-          <button v-for="l in LIGHTS" :key="l.name" type="button" class="chip" :class="{ picked: draft.light === l.hex }" :data-testid="`car-mod-light-${l.hex?.slice(1) ?? 'stock'}`" @click="draft.light = l.hex">
-            <span v-if="l.hex" class="dot" :style="{ background: l.hex }" />{{ l.name }}
-          </button>
-        </div>
-      </template>
-      <template v-else-if="tab === 'glass'">
-        <div class="group-label">隔熱紙</div>
-        <div class="chips">
-          <button v-for="t in TINTS" :key="t.value" type="button" class="chip" :class="{ picked: draft.tint === t.value }" :data-testid="`car-mod-tint-${t.value}`" @click="draft.tint = t.value">{{ t.name }}</button>
-        </div>
-      </template>
-      <template v-else>
-        <div class="group-label">底盤霓虹燈</div>
-        <div class="swatches">
-          <button type="button" class="chip" :class="{ picked: !draft.neon }" data-testid="car-mod-neon-off" @click="draft.neon = null">關</button>
-          <button v-for="n in NEONS" :key="n.hex" type="button" class="swatch" :class="{ picked: draft.neon === n.hex }" :title="n.name" :aria-label="n.name" :style="{ background: n.hex, boxShadow: `0 0 8px ${n.hex}` }" :data-testid="`car-mod-neon-${n.hex.slice(1)}`" @click="draft.neon = n.hex" />
-        </div>
-        <div class="group-label">效果</div>
-        <div class="chips">
-          <button v-for="f in NEON_FX" :key="f.value" type="button" class="chip" :class="{ picked: draft.neonFx === f.value }" :disabled="!draft.neon" :data-testid="`car-mod-fx-${f.value}`" @click="draft.neonFx = f.value">{{ f.name }}</button>
-        </div>
-      </template>
-      <p class="note">只有你自己看得到。儲存後這款就是你的車，按 C 叫出來也是這個樣子。</p>
+    <section class="card info-card">
+      <div class="card-title">車輛</div>
+      <dl class="rows">
+        <div><dt>類型</dt><dd>{{ TWO_WHEEL.includes(current.name) ? '機車' : '汽車' }}</dd></div>
+        <div><dt>已改裝</dt><dd>{{ changes.length }} 項</dd></div>
+      </dl>
+      <div class="card-title sub">光線</div>
+      <div class="lightings">
+        <button v-for="l in LIGHTINGS" :key="l.name" type="button" class="mini" :class="{ on: lighting === l.minute }" :data-testid="`car-mod-lighting-${l.minute ?? 'now'}`" @click="lighting = l.minute">{{ l.name }}</button>
+      </div>
+      <div class="card-title sub">鏡頭</div>
+      <div class="lightings">
+        <button type="button" class="mini" :class="{ on: autoSpin }" :aria-pressed="autoSpin" data-testid="car-mod-autospin" @click="autoSpin = !autoSpin">自動旋轉</button>
+      </div>
+      <p class="hint">拖曳畫面繞著車看；選類別鏡頭會轉到那個部位</p>
     </section>
 
-    <div class="car-mod-actions">
-      <button type="button" class="btn" data-testid="car-mod-reset" @click="Object.assign(draft, STOCK_MOD)">回原廠</button>
-      <span class="spacer" />
-      <button type="button" class="btn" data-testid="car-mod-cancel" @click="emit('close')">取消（Esc）</button>
+    <section class="card side">
+      <div class="card-title">改裝選項 <b>{{ cat.label }}</b></div>
+      <div class="grid" role="tablist" aria-label="改裝類別">
+        <button v-for="c in CATS" :key="c.key" type="button" role="tab" class="cell" :class="{ on: tab === c.key, x: locked(c.key) }" :aria-selected="tab === c.key" :disabled="locked(c.key)" :title="locked(c.key) ? `${c.label}（機車不能改）` : c.label" :data-testid="`car-mod-tab-${c.key}`" @click="tab = c.key">
+          <span class="cell-icon" aria-hidden="true">{{ locked(c.key) ? '✕' : c.icon }}</span>
+          <span class="cell-label">{{ c.label }}</span>
+        </button>
+        <span class="cell x" aria-hidden="true"><span class="cell-icon">✕</span></span>
+      </div>
+      <div v-if="cat.slots.length > 1" class="slots">
+        <button v-for="(s, i) in cat.slots" :key="s.key" type="button" class="mini" :class="{ on: slotIdx === i }" :data-testid="`car-mod-slot-${s.key}`" @click="slotIdx = i">{{ s.label }}</button>
+      </div>
+      <div class="detail">
+        <div class="detail-name">{{ slot.label }}・{{ picked.name }}</div>
+        <p class="detail-desc">{{ picked.desc ?? slot.desc }}</p>
+        <p v-if="offReason" class="detail-off">{{ offReason }}</p>
+        <p class="detail-foot">只有你自己看得到。儲存後這款就是你的車，按 C 叫出來也是這個樣子。</p>
+      </div>
+    </section>
+
+    <section class="strip-wrap" :class="{ off: offReason }" :aria-label="`${slot.label}選項`">
+      <button type="button" class="strip-arrow" aria-label="往左" @click="scrollStrip(-1)">‹</button>
+      <div ref="strip" class="strip">
+        <button v-for="o in slot.options" :key="String(o.value)" type="button" class="opt" :class="{ picked: picked === o }" :disabled="!!offReason" :data-testid="`car-mod-${slot.key}-${o.value === null ? 'stock' : String(o.value).replace('#', '')}`" @click="pick(slot.key, o.value)">
+          <span v-if="o.color" class="opt-swatch" :style="{ background: o.color, boxShadow: o.glow ? `0 0 10px ${o.color}` : undefined }" />
+          <span v-else class="opt-icon" aria-hidden="true">{{ cat.icon }}</span>
+          <span class="opt-name">{{ o.name }}</span>
+          <span v-if="installed(o)" class="opt-badge">已裝</span>
+        </button>
+        <label v-if="slot.custom" class="opt" :class="{ picked: customPicked, off: !!offReason }" :data-testid="`car-mod-${slot.key}-custom`">
+          <span class="opt-swatch custom" :style="{ background: customPicked ? String(valueOf(slot.key)) : undefined }" />
+          <span class="opt-name">自訂</span>
+          <input type="color" class="opt-color" :value="customPicked ? String(valueOf(slot.key)) : '#888888'" :disabled="!!offReason" :aria-label="`自訂${slot.label}`" @input="pick(slot.key, ($event.target as HTMLInputElement).value.toLowerCase())" />
+        </label>
+      </div>
+      <button type="button" class="strip-arrow" aria-label="往右" @click="scrollStrip(1)">›</button>
+    </section>
+
+    <div class="actions">
+      <div class="actions-row">
+        <button type="button" class="btn" data-testid="car-mod-reset" @click="Object.assign(draft, STOCK_MOD)">回原廠</button>
+        <button type="button" class="btn" :class="{ on: showList }" data-testid="car-mod-list" @click="showList = !showList">改裝清單</button>
+      </div>
       <button type="button" class="btn primary" :disabled="!dirty" data-testid="car-mod-save" @click="emit('save', current.name, { ...draft })">儲存</button>
     </div>
+
+    <section v-if="showList" class="card list-card" data-testid="car-mod-changes">
+      <div class="card-title">改裝清單 · {{ current.label }}</div>
+      <p v-if="!changes.length" class="hint">全部原廠</p>
+      <ul v-else>
+        <li v-for="c in changes" :key="c.cat + c.slot"><span>{{ c.cat }}・{{ c.slot }}</span><b>{{ c.name }}</b></li>
+      </ul>
+    </section>
   </div>
 </template>
 
 <style scoped>
-/* 城市 HUD：固定深底白字（不跟深淺主題）。中間留給車：上方車款列置中、類別在左、選項在右、按鈕在右下 */
-.car-mod { position: absolute; inset: 0; pointer-events: none; z-index: 5; color: #f3f4f6; }
+/* 城市 HUD：固定深底白字（不跟深淺主題）。車在中間最大：左上車輛資訊、右上類別格與說明、底部一排選項卡、右下按鈕 */
+.car-mod { position: absolute; inset: 0; pointer-events: none; z-index: 5; color: #f3f4f6; --pink: #ff4f9a; --panel: rgba(20, 22, 30, 0.86); }
 .car-mod > * { pointer-events: auto; }
-.car-mod-top {
-  position: absolute; top: 52px; left: 50%; transform: translateX(-50%);
-  display: flex; align-items: center; gap: 10px; padding: 6px 10px; border-radius: 12px;
-  background: linear-gradient(90deg, rgba(16, 18, 24, 0.2), rgba(16, 18, 24, 0.85), rgba(16, 18, 24, 0.2));
-}
-.arrow { width: 38px; height: 38px; border-radius: 50%; border: 1px solid rgba(255, 255, 255, 0.35); background: rgba(255, 255, 255, 0.08); color: #fff; font-size: 24px; line-height: 1; cursor: pointer; }
+.car-mod-head { position: absolute; top: 52px; left: 16px; display: flex; align-items: center; gap: 12px; }
+.badge { padding: 7px 16px; border-radius: 999px; background: var(--panel); font-weight: 700; letter-spacing: 1px; border-left: 3px solid var(--pink); }
+.switcher { display: flex; align-items: center; gap: 8px; padding: 4px 8px; border-radius: 999px; background: var(--panel); }
+.arrow { width: 32px; height: 32px; border-radius: 50%; border: 1px solid rgba(255, 255, 255, 0.35); background: rgba(255, 255, 255, 0.08); color: #fff; font-size: 20px; line-height: 1; cursor: pointer; }
 .arrow:hover { background: rgba(255, 255, 255, 0.18); }
-.car-name { min-width: 180px; text-align: center; }
-.car-name-label { font-size: 18px; font-weight: 700; letter-spacing: 1px; }
+.car-name { min-width: 140px; text-align: center; }
+.car-name-label { font-size: 16px; font-weight: 700; }
 .car-name-sub { font-size: 11px; color: #cbd5e1; }
-.car-mod-tabs {
-  position: absolute; left: 16px; top: 50%; transform: translateY(-50%);
-  display: flex; flex-direction: column; gap: 6px; padding: 8px; border-radius: 12px; background: rgba(16, 18, 24, 0.82);
-}
-.tab { display: flex; flex-direction: column; align-items: center; gap: 2px; width: 64px; padding: 8px 4px; border-radius: 8px; border: 1px solid transparent; background: transparent; color: #e5e7eb; font-size: 12px; cursor: pointer; }
-.tab-icon { font-size: 18px; }
-.tab.on { background: linear-gradient(135deg, #c8102e, #8a0b20); border-color: #ff5a6e; color: #fff; }
-.tab:focus-visible, .chip:focus-visible, .swatch:focus-visible, .btn:focus-visible, .arrow:focus-visible { outline: 2px solid #93c5fd; outline-offset: 1px; }
-.car-mod-panel {
-  position: absolute; right: 16px; top: 50%; transform: translateY(-50%);
-  width: 280px; max-width: calc(100% - 140px); padding: 14px 16px; border-radius: 12px; background: rgba(16, 18, 24, 0.86); box-shadow: 0 6px 24px rgba(0, 0, 0, 0.4);
-}
-.group-label { font-size: 13px; margin: 4px 0 8px; color: #e5e7eb; }
-.swatches.off { opacity: 0.35; pointer-events: none; }
-.swatches, .chips { display: flex; flex-wrap: wrap; gap: 6px; margin-bottom: 10px; }
-.swatch { width: 28px; height: 28px; border-radius: 6px; border: 2px solid rgba(255, 255, 255, 0.25); cursor: pointer; padding: 0; }
-.chip { display: inline-flex; align-items: center; gap: 6px; padding: 5px 10px; border-radius: 6px; border: 1px solid rgba(255, 255, 255, 0.25); background: #374151; color: #f3f4f6; font-size: 12px; cursor: pointer; }
-.chip:disabled { opacity: 0.4; cursor: default; }
-.dot { width: 10px; height: 10px; border-radius: 50%; box-shadow: 0 0 6px currentColor; }
-.swatch.picked, .chip.picked { border-color: #fbbf24; outline: 2px solid #fbbf24; outline-offset: 1px; }
-.note { margin: 6px 0 0; font-size: 11px; color: #94a3b8; line-height: 1.5; }
-.car-mod-actions { position: absolute; right: 16px; bottom: 20px; display: flex; gap: 8px; width: 312px; max-width: calc(100% - 32px); }
-.spacer { flex: 1; }
-.btn { padding: 7px 14px; border-radius: 6px; border: 1px solid rgba(255, 255, 255, 0.3); background: rgba(16, 18, 24, 0.85); color: #f3f4f6; cursor: pointer; font-size: 13px; }
-.btn.primary { background: #c8102e; border-color: #c8102e; font-weight: 700; }
+.close { position: absolute; top: 52px; right: 16px; width: 38px; height: 38px; border-radius: 50%; border: 1px solid rgba(255, 255, 255, 0.3); background: var(--panel); color: #fff; font-size: 16px; cursor: pointer; }
+
+.card { background: var(--panel); border-radius: 10px; box-shadow: 0 6px 24px rgba(0, 0, 0, 0.4); padding: 10px 12px; }
+.card-title { font-size: 13px; font-weight: 700; padding-left: 8px; border-left: 3px solid var(--pink); margin-bottom: 8px; }
+.card-title.sub { margin-top: 10px; }
+.card-title b { color: #fff; margin-left: 4px; }
+.info-card { position: absolute; top: 104px; left: 16px; width: 220px; }
+.rows { margin: 0; }
+.rows div { display: flex; justify-content: space-between; font-size: 12px; padding: 3px 0; border-bottom: 1px solid rgba(255, 255, 255, 0.08); }
+.rows dt { color: #cbd5e1; }
+.rows dd { margin: 0; }
+.lightings, .slots { display: flex; flex-wrap: wrap; gap: 5px; }
+.slots { margin: 10px 0 2px; }
+.mini { padding: 4px 9px; border-radius: 999px; border: 1px solid rgba(255, 255, 255, 0.25); background: rgba(255, 255, 255, 0.06); color: #e5e7eb; font-size: 12px; cursor: pointer; }
+.mini.on { background: var(--pink); border-color: var(--pink); color: #fff; }
+.hint { margin: 8px 0 0; font-size: 11px; color: #94a3b8; }
+
+.side { position: absolute; top: 52px; right: 64px; width: 284px; }
+.grid { display: grid; grid-template-columns: repeat(4, 1fr); gap: 6px; }
+.cell { aspect-ratio: 1; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 2px; border-radius: 8px; border: 2px solid transparent; background: #f1f3f6; color: #1f2937; cursor: pointer; padding: 0; }
+.cell-icon { font-size: 22px; line-height: 1; }
+.cell-label { font-size: 11px; }
+.cell.on { border-color: var(--pink); box-shadow: 0 0 0 2px rgba(255, 79, 154, 0.35); }
+.cell.x { background: rgba(255, 255, 255, 0.12); color: rgba(255, 255, 255, 0.45); cursor: default; }
+.detail { margin-top: 10px; padding-top: 8px; border-top: 1px solid rgba(255, 255, 255, 0.12); }
+.detail-name { font-size: 15px; font-weight: 700; }
+.detail-desc { margin: 6px 0 0; font-size: 12px; line-height: 1.6; color: #e2e8f0; min-height: 38px; }
+.detail-off { margin: 4px 0 0; font-size: 12px; color: #fbbf24; }
+.detail-foot { margin: 8px 0 0; font-size: 11px; color: #94a3b8; line-height: 1.5; }
+
+.strip-wrap { position: absolute; left: 16px; bottom: 20px; right: 240px; display: flex; align-items: center; gap: 6px; }
+.strip-wrap.off .strip { opacity: 0.4; }
+.strip { display: flex; gap: 8px; overflow-x: auto; scrollbar-width: none; padding: 4px; }
+.strip::-webkit-scrollbar { display: none; }
+.strip-arrow { flex: none; width: 30px; height: 64px; border-radius: 6px; border: 1px solid rgba(255, 255, 255, 0.25); background: var(--panel); color: #fff; font-size: 20px; cursor: pointer; }
+.opt { position: relative; flex: none; width: 96px; height: 78px; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 6px; border-radius: 8px; border: 2px solid rgba(255, 255, 255, 0.15); background: rgba(20, 22, 30, 0.9); color: #f3f4f6; cursor: pointer; padding: 4px; }
+.opt:disabled { cursor: default; }
+.opt.picked { border-color: var(--pink); box-shadow: 0 0 0 2px rgba(255, 79, 154, 0.35); }
+.opt-swatch { width: 34px; height: 34px; border-radius: 6px; border: 2px solid rgba(255, 255, 255, 0.3); }
+.opt-swatch.custom { background: conic-gradient(red, yellow, lime, cyan, blue, magenta, red); }
+.opt-color { position: absolute; inset: 0; opacity: 0; cursor: pointer; width: 100%; height: 100%; }
+.opt.off { opacity: 0.6; cursor: default; }
+.opt-icon { font-size: 26px; line-height: 1; }
+.opt-name { font-size: 12px; }
+.opt-badge { position: absolute; top: 3px; right: 3px; padding: 0 4px; border-radius: 4px; background: var(--pink); font-size: 10px; }
+
+.actions { position: absolute; right: 16px; bottom: 20px; width: 210px; display: flex; flex-direction: column; gap: 6px; }
+.actions-row { display: flex; gap: 6px; }
+.actions-row .btn { flex: 1; }
+.btn { padding: 9px 12px; border-radius: 999px; border: 1px solid rgba(255, 255, 255, 0.35); background: #eef0f3; color: #1f2937; cursor: pointer; font-size: 13px; font-weight: 600; }
+.btn.on { background: #fff; outline: 2px solid var(--pink); }
+.btn.primary { background: var(--pink); border-color: var(--pink); color: #fff; font-weight: 700; }
 .btn:disabled { opacity: 0.5; cursor: default; }
-@media (max-width: 640px) {
-  .car-mod-tabs { top: auto; bottom: 70px; transform: none; flex-direction: row; left: 8px; right: 8px; overflow-x: auto; }
-  .car-mod-panel { top: 70px; transform: none; right: 8px; left: 8px; width: auto; max-width: none; }
+.list-card { position: absolute; right: 16px; bottom: 120px; width: 210px; max-height: 40vh; overflow: auto; }
+.list-card ul { list-style: none; margin: 0; padding: 0; }
+.list-card li { display: flex; justify-content: space-between; gap: 8px; font-size: 12px; padding: 4px 0; border-bottom: 1px solid rgba(255, 255, 255, 0.08); }
+.list-card li span { color: #cbd5e1; }
+
+.cell:focus-visible, .opt:focus-visible, .btn:focus-visible, .arrow:focus-visible, .mini:focus-visible, .close:focus-visible, .strip-arrow:focus-visible { outline: 2px solid #93c5fd; outline-offset: 1px; }
+@media (max-width: 760px) {
+  .info-card { display: none; }
+  .side { top: 100px; right: 8px; left: 8px; width: auto; }
+  .strip-wrap { right: 8px; left: 8px; bottom: 110px; }
+  .actions { right: 8px; left: 8px; width: auto; }
+  .list-card { right: 8px; left: 8px; width: auto; bottom: 200px; }
 }
 </style>

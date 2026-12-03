@@ -3,6 +3,20 @@
   "checkedAt": "2026-11-30",
   "assets": [
     {
+      "id": "quaternius-future-downtown",
+      "name": "Downtown City MegaKit — Building Small 1",
+      "author": "Quaternius",
+      "source": "https://quaternius.itch.io/downtown-city-megakit",
+      "license": "CC0 1.0",
+      "version": "Standard 免費版",
+      "path": "models/future-downtown",
+      "licenseFile": "models/future-downtown/License.txt",
+      "use": "S227 AI 城單棟工單建築美術樣本",
+      "classic": "使用中",
+      "retro": "沿用",
+      "check": "通過"
+    },
+    {
       "id": "kenney-city-commercial",
       "name": "City Kit Commercial",
       "author": "Kenney",
@@ -153,7 +167,7 @@
       "version": "3.1（2026-04-02）",
       "path": "models/car-kit",
       "licenseFile": "models/car-kit/License.txt",
-      "use": "改裝輪框造型（四種輪子）與尾翼（S224，只放用到的 glb 與 Textures/colormap.png）",
+      "use": "改裝輪框造型（四種輪子）與尾翼（S224）、發財車 truck-flat 與垃圾車 garbage-truck（S226 台灣常見車款）；只放用到的 glb 與 Textures/colormap.png",
       "classic": "使用中",
       "retro": "沿用",
       "check": "通過"
@@ -185,7 +199,7 @@
       "classic": "使用中",
       "retro": "沿用",
       "check": "需標示作者",
-      "notes": "carKit 跟 Kenney Car Kit 無關，全部從這裡載。CC-BY 3.0 的要逐檔標示作者，清單以 models/poly-pizza/License.txt 為準：supercar、motorcycle（NSR250R 由它改出）、bicycle、scooter、ambulance、helicopter、jet、tank、fighter、battleship、cablecar、lift-pole、park-info-board、sprayer、hose-reel、S222 地下車庫展廳的 classic-super、muscle-modern、muscle-classic、jdm-gt、jdm-rotary、luxury-sedan，武器只有 pistol、m4、minigun（sniper、bazooka、knife、grenade 是 CC0）。目前沒有統一的作者標示頁"
+      "notes": "carKit 跟 Kenney Car Kit 無關，全部從這裡載。CC-BY 3.0 的要逐檔標示作者，清單以 models/poly-pizza/License.txt 為準：supercar、motorcycle（NSR250R 由它改出）、bicycle、scooter、ambulance、helicopter、jet、tank、fighter、battleship、cablecar、lift-pole、park-info-board、sprayer、hose-reel、S222 地下車庫展廳的 classic-super、muscle-modern、muscle-classic、jdm-gt、jdm-rotary、luxury-sedan，S226 台灣常見車款 scooter125、one-ton、city-car、taxi-tw、city-bus，武器只有 pistol、m4、minigun（sniper、bazooka、knife、grenade 是 CC0）。目前沒有統一的作者標示頁"
     },
     {
       "id": "home-furniture",

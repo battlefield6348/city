@@ -7,6 +7,10 @@ describe('carMod', () => {
     expect(parseCarMod({ paint: 'red', neon: 3, wheel: 5, height: -1, neonFx: 'disco' })).toEqual(STOCK_MOD);
     expect(parseCarMod({ paint: '#C8102E', neon: '#2ec5ff' })).toEqual({ ...STOCK_MOD, paint: '#c8102e', neon: '#2ec5ff' });
     expect(parseCarMod({ rim: '#202225', wheel: 1.12, height: -0.035, camber: 0.17, light: '#8FD8FF', tint: 0.75, neonFx: 'chase' })).toEqual({ ...STOCK_MOD, rim: '#202225', wheel: 1.12, height: -0.035, camber: 0.17, light: '#8fd8ff', tint: 0.75, neonFx: 'chase' });
+    expect(parseCarMod({ finish: 'pearl' }).finish).toBe('pearl');
+    expect(parseCarMod({ finish: 'chrome' }).finish).toBe('stock');
+    expect(parseCarMod({ livery: 'stripes', paint2: '#FFFFFF', wrap: 'carbon' })).toEqual({ ...STOCK_MOD, livery: 'stripes', paint2: '#ffffff', wrap: 'carbon' });
+    expect(parseCarMod({ livery: 'flames', paint2: 'white', wrap: 'gold' })).toEqual(STOCK_MOD);
   });
 
   it('車身是面積最大、不暗的那塊，顏色接近的一起算；玻璃輪胎燈不算', () => {

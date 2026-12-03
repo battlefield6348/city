@@ -52,3 +52,10 @@
   - jdm-rotary.glb：「Mazda RX-7」by IvOfficial — https://poly.pizza/m/SnIoWlh7S2（載入時拿掉 Logos 節點）
   - luxury-sedan.glb：「Rolls Royce」by David Sirera — https://poly.pizza/m/3DtJTlxgO_U
   - 原始檔未修改；載入時同材質零件合併、縮到全長 1.15～1.35
+
+- 台灣常見車款（S226，2026-12-02 使用者要「台灣常見車款」、捨棄要登入的來源；CC-BY 3.0 https://creativecommons.org/licenses/by/3.0/ ，須標示作者；原始檔未修改，載入時同材質零件合併、縮放）：
+  - scooter125.glb：「low poly scooter」by Thomas Saint Pierre — https://poly.pizza/m/awXCP7LUcz6（小綿羊）
+  - one-ton.glb：「Truck」by Poly by Google — https://poly.pizza/m/41Rsh7ds1om（一噸半貨車）
+  - city-car.glb：「Car」by Poly by Google — https://poly.pizza/m/75h3mi6uHuC（國民車）
+  - taxi-tw.glb：「Taxi」by Poly by Google — https://poly.pizza/m/fet47VieV0L（小黃）
+  - city-bus.glb：「Bus」by Poly by Google — https://poly.pizza/m/4CPpvEmrMoF（公車）

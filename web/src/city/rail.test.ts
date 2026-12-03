@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import type { IssueSummary } from '@/api/issues';
 import { layoutCity, type CityLayout } from './layout';
 import { highwayFor, highwayHeight } from './highway';
-import { DWELL, PLATFORM_LEN, railFor, railPose, RAIL_Y, TRAIN_LEN, trainOver, trainsAt, UNDER_Y } from './rail';
+import { atRailExit, DWELL, nextRailStop, PLAT_IN, PLAT_OUT, PLATFORM_LEN, railArrival, railFor, railPose, RAIL_Y, suspendedBranch, TRAIN_LEN, trainOver, trainsAt, UNDER_Y } from './rail';
 
 // 固定種子的亂數城市（同 highway.test）
 function cities(count: number): CityLayout[] {
@@ -112,4 +112,42 @@ describe('railFor（環狀線）', () => {
       expect(hit).toBe(true);
     }
   });
+});
+
+describe('AI 城懸吊線', () => {
+  it('不同城市規模均可用既有環線轉乘，月台高度與車廂路徑相符', () => {
+    for (const city of cities(8)) {
+      const highway = highwayFor(city)!;
+      const clear = (point: Parameters<typeof highwayHeight>[1]) => highwayHeight(highway, point) === null;
+      const ring = railFor(highway, clear)!;
+      const branch = suspendedBranch(ring, clear, () => true)!;
+      expect(branch.guideway).toBe('suspended');
+      expect(branch.stations.map((station) => station.name)).toContain('外環站');
+      const transfer = branch.stations.find((station) => station.transfer === 'platform')!;
+      expect(ring.stations.find((station) => station.name === transfer.name)?.transfer).toBe('stairs');
+      expect(branch.pillars.length).toBeGreaterThan(0);
+      for (const pillar of branch.pillars) {
+        expect(Math.hypot(pillar.cx - pillar.x, pillar.cz - pillar.z)).toBeCloseTo(1.25);
+      }
+      for (const station of branch.stations) expect(railPose(branch, station.s).y).toBeCloseTo(RAIL_Y);
+    }
+  });
+
+  it('沒有可用位置時不變更環線轉乘狀態', () => {
+    const highway = highwayFor(cities(1)[0]!)!;
+    const ring = railFor(highway, () => true)!;
+    expect(suspendedBranch(ring, () => true, () => false)).toBeNull();
+    expect(ring.stations.some((station) => station.transfer)).toBe(false);
+  });
+});
+
+it('到站資訊循環，月台等待區不屬於出站口', () => {
+  const highway = highwayFor(cities(1)[0]!)!;
+  const route = railFor(highway, () => true)!;
+  const station = route.stations[0]!;
+  expect(atRailExit(station, 0, PLAT_IN)).toBe(false);
+  expect(atRailExit(station, station.foot - 0.4, PLAT_OUT + 0.2)).toBe(true);
+  expect(railArrival(route, 0, route.period - 4)).toBeCloseTo(4);
+  expect(nextRailStop(route, trainsAt(route, 1)[0]!)?.name).toBe(route.stations[1]!.name);
+  expect(nextRailStop(route, trainsAt(route, DWELL + 1)[0]!)?.name).toBe(route.stations[1]!.name);
 });
