@@ -6,7 +6,7 @@ import { lookScale } from './futureLook';
 import { FX, NEON_HEAD, neonSwap } from './futureShaders';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 
-import { BLADE_TEXTS, FACADE_COLORS, KIT_GROUND, KIT_ROOF, cyberDecor, cyberWires, type CyberWires, FLYER_GAP, FLYER_RESPAWN, flyerFall, flyerPose, skyLanes, type KitName, type Tower } from './cyberpunk';
+import { BLADE_TEXTS, FACADE_COLORS, KIT_GROUND, KIT_ROOF, cyberDecor, cyberWires, type CyberWires, type WireFoot, FLYER_GAP, FLYER_RESPAWN, flyerFall, flyerPose, skyLanes, type KitName, type Tower } from './cyberpunk';
 import type { ModelPart } from './kitModel';
 import { cityHallBodies } from './cityHall';
 import { FLOOR_HEIGHT } from './model';
@@ -255,8 +255,8 @@ function advertAtlas() {
   return texture;
 }
 
-/** y 從街區面（plate）算 */
-export function makeCyberCity(layout: CityLayout, kit: CyberKit | null, plate: number): CyberCity {
+/** y 從街區面（plate）算；纜線照 wireLayout（含 S227 系列大樓，外框由 foot 給） */
+export function makeCyberCity(layout: CityLayout, kit: CyberKit | null, plate: number, wireLayout = layout, foot?: WireFoot): CyberCity {
   const root = new THREE.Group();
   root.name = 'cyberpunk';
   const decor = cyberDecor(layout);
@@ -281,7 +281,7 @@ export function makeCyberCity(layout: CityLayout, kit: CyberKit | null, plate: n
   };
 
   // 大樓之間的纜線、管線、霓虹管與外牆直管（2026-12-03 使用者）：每種材質合併成一塊
-  const wires = cyberWires(layout, plate);
+  const wires = cyberWires(wireLayout, plate, foot);
   const tubeMesh = (geos: THREE.BufferGeometry[], material: () => THREE.Material) => {
     if (!geos.length) return;
     const mat = material();

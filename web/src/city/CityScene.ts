@@ -4802,7 +4802,11 @@ export class CityScene {
     this.paint();
     // 賽博龐克（S225）：霓虹、招牌、全息看板、飛行車。shortcut: 不跟著倒塌、不進 layers（點不到、打不到、篩選不變淡），2D 不畫；要互動再併進建築
     this.cyber?.dispose();
-    this.cyber = THEME.neon ? makeCyberCity({ ...layout, buildings: shown.filter((b) => b !== this.downtownBuilding && !this.futureSet.has(b.key)) }, this.cyberKit, PLATE_TOP) : null;
+    // 纜線照全部大樓拉（S227 系列大樓占地是地塊九成、高度照樓層；shortcut: 不看系列的退縮，高樓上段可能懸空一點）
+    const seriesFoot = (b: Building) => (this.futureSet.has(b.key) ? { hx: b.size * 0.45, hz: b.size * 0.45, roof: b.builtFloors * FLOOR_HEIGHT } : null);
+    this.cyber = THEME.neon
+      ? makeCyberCity({ ...layout, buildings: shown.filter((b) => b !== this.downtownBuilding && !this.futureSet.has(b.key)) }, this.cyberKit, PLATE_TOP, { ...layout, buildings: shown }, seriesFoot)
+      : null;
     if (this.cyber) this.scene.add(this.cyber.root);
 
     this.buildingBoxes = blockers(layout);

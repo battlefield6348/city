@@ -327,15 +327,18 @@ const NEON_R = 0.022;
 export const WALL_PIPE_R = 0.05;
 
 /** 同街區相鄰（隔一格 CELL）的兩棟蓋好的樓之間拉 2～6 條，高度在兩棟較矮的屋頂底下；不跨馬路（飛行車航道在街上） */
-export function cyberWires(layout: CityLayout, plate: number): CyberWires {
+/** 外框覆寫：S227 系列大樓不是 MODELS 的模型，照它自己的占地與高度給；回 null 照 footprint */
+export type WireFoot = (b: Building) => { hx: number; hz: number; roof: number } | null;
+
+export function cyberWires(layout: CityLayout, plate: number, foot?: WireFoot): CyberWires {
   const out: CyberWires = { spans: [], pipes: [] };
   const byKey = new Map(layout.districts.map((d) => [d.key, d]));
-  const info = new Map<Building, NonNullable<ReturnType<typeof footprint>>>();
+  const info = new Map<Building, { hx: number; hz: number; roof: number }>();
   const at = new Map<string, Building>();
   const cell = (x: number, z: number) => `${Math.round(x * 10)},${Math.round(z * 10)}`;
   for (const b of layout.buildings) {
     const d = byKey.get(b.districtKey);
-    const f = b.builtFloors >= 2 ? footprint(b, d ? doorSide(b, d) : 's') : null;
+    const f = b.builtFloors >= 2 ? (foot?.(b) ?? footprint(b, d ? doorSide(b, d) : 's')) : null;
     if (!f) continue;
     info.set(b, f);
     at.set(cell(b.x, b.z), b);

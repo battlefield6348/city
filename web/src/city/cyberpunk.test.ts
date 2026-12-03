@@ -134,6 +134,12 @@ describe('cyberWires 大樓之間的纜線管線', () => {
     return { b, f: footprint(b, doorSide(b, d))! };
   };
 
+  it('外框覆寫（S227 系列大樓）：外牆直管高度照覆寫的屋頂（五成到滿）', () => {
+    const o = cyberWires(layout, plate, (b) => ({ hx: b.size * 0.45, hz: b.size * 0.45, roof: 9 }));
+    expect(o.spans.length).toBeGreaterThan(3);
+    expect(o.pipes.every((p) => p.top >= plate + 4.5 && p.top <= plate + 9)).toBe(true);
+  });
+
   it('有拉線、同一座城算出來一樣', () => {
     expect(w.spans.length).toBeGreaterThan(3);
     expect(w.pipes.length).toBeGreaterThan(3);
