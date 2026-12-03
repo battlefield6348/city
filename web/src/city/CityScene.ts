@@ -6651,7 +6651,7 @@ export class CityScene {
     else {
       this.eye.set(sp.x, this.groundAt(sp, 0) + EYE_HEIGHT, sp.z);
       this.jumpY = 0;
-      this.jumpVy = 0;
+      this.jumpV = 0;
     }
     this.holster();
     this.events.pigReact?.(
