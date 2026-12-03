@@ -24,7 +24,8 @@ onBeforeUnmount(() => { if (tickTimer !== null) clearInterval(tickTimer); });
 
 const currentSec = computed(() => tvPosition(props.state, nowMs.value));
 function skip(delta: number) {
-  emit('seek', Math.max(0, currentSec.value + delta));
+  nowMs.value = Date.now();
+  emit('seek', Math.max(0, tvPosition(props.state, nowMs.value) + delta));
 }
 function jumpTo() {
   const sec = parseTimestamp(seekInput.value);
@@ -34,6 +35,7 @@ function jumpTo() {
   }
   error.value = '';
   seekInput.value = '';
+  nowMs.value = Date.now();
   emit('seek', sec);
 }
 

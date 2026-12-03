@@ -216,6 +216,7 @@ function setClub(next: HomeTvState) {
 const clubPlaySrc = (src: TvSource) => setClub(tvPlay(src, Date.now()));
 const clubPauseNow = () => setClub(tvPause(clubTv.value, Date.now()));
 const clubResumeNow = () => setClub(tvResume(clubTv.value, Date.now()));
+const clubSeekNow = (sec: number) => setClub(tvSeek(clubTv.value, sec, Date.now()));
 const clubStopNow = () => setClub(tvStop(Date.now()));
 const toggleClubScreen = () => scene.value?.toggleClubScreen();
 // 舞廳燈跟著音樂（2026-11-23 使用者）：分享這個分頁的音訊、本機分析節拍，不送出去
@@ -502,8 +503,8 @@ const CAR_HINT_TEXT: Record<NonNullable<CarHint>, string> = {
   'home-study-desk': '書房電腦 · 按 E 操作電腦',
   'home-pig': '小豬 · 按 E 摸摸牠 · 按 F 拍打追打',
   'home-pig-bowl': '飼料盆 · 按 E 倒飼料叫小豬來吃',
-  'home-pig-pen': '住家小豬圈 · 按 E 摸摸小豬 / 按 F 倒飼料',
-  'home-pig-pen-gate': '豬圈柵欄門 · 按 E 開門／關門',
+  'home-pig-pen': '住家小豬圈 · 按 E 摸摸 / F 倒飼料 / G 趕豬回圈',
+  'home-pig-pen-gate': '豬圈柵欄門 · 按 E 開關門 / G 趕豬回圈',
   'home-sofa-buddy': '哆啦O夢 · 按 E 跟他聊聊',
   'home-upper-sofa': '二樓沙發 · 按 E 坐下休息',
   wildlife: '街頭動物 · 按 E 摸摸 / 按 F 餵點心跟隨',
@@ -684,7 +685,11 @@ onMounted(async () => {
     arcade: session => { arcadeSession.value = session; },
     studyPc: () => { studyDockOpen.value = true; },
     lifeBook: () => { lifeBookOpen.value = true; },
-    sofaBuddy: () => { sofaBuddyOpen.value = true; },
+    sofaBuddy: () => {
+      // 必須先按 X 關閉上一段哆啦O夢對話，再按一次 E 才會重新開啟對話
+      if (doraDialog.value) return;
+      sofaBuddyOpen.value = true;
+    },
     wildlifeFeed: (id) => { sendCity({ wf: id }); },
     pigReact: (reaction, msg) => {
       if (reaction === 'angry') message.warning(msg, { duration: 3200 });
@@ -997,10 +1002,7 @@ function submitSofaBuddy(_text: string) {
     }, 2200),
     window.setTimeout(() => {
       doraDialog.value = { text: '「關我屁事，自己想辦法！」', tone: 'sass' };
-    }, 5400),
-    window.setTimeout(() => {
-      doraDialog.value = null;
-    }, 11000)
+    }, 5400)
   );
 }
 function openOffboardingScroll() {
@@ -1474,7 +1476,7 @@ function setMap(open: boolean) {
 }
 function onPhoneKey(e: KeyboardEvent) {
   if (isEditable(e.target) || e.ctrlKey || e.metaKey || e.altKey || e.repeat) return;
-  if (e.code === 'KeyQ' && doraDialog.value && doraDialog.value.tone === 'sass') {
+  if (e.code === 'KeyX' && doraDialog.value && doraDialog.value.tone === 'sass') {
     clearDoraDialog();
     return;
   }
@@ -2160,10 +2162,10 @@ onBeforeUnmount(offChange);
               v-if="doraDialog.tone === 'sass'"
               type="button"
               class="dora-rpg-close"
-              title="按 Q 或點擊關閉"
+              title="按 X 或點擊關閉"
               @click="clearDoraDialog"
             >
-              按 Q / ✕
+              按 X / ✕
             </button>
           </div>
         </Teleport>
@@ -2293,7 +2295,7 @@ onBeforeUnmount(offChange);
           <template v-if="PLAY" #hop><HopApp :scene="scene" /></template>
           <template #gossip><CityGossipReader @count="scene?.setGossipCount($event)" @read="markGossipRead" /></template>
           <template v-if="PLAY" #garage><city-garage-app :selected="myVehicle" :moto="myMoto" @pick="pickVehicle" @pick-moto="pickMoto" /></template>
-          <template v-if="PLAY && inOffice" #club><city-tv-app club :in-home="inOffice" :state="clubTv" :screen-on="clubScreenOn" @screen="toggleClubScreen" @play="clubPlaySrc" @pause="clubPauseNow" @resume="clubResumeNow" @stop="clubStopNow" /></template>
+          <template v-if="PLAY && inOffice" #club><city-tv-app club :in-home="inOffice" :state="clubTv" :screen-on="clubScreenOn" @screen="toggleClubScreen" @play="clubPlaySrc" @pause="clubPauseNow" @resume="clubResumeNow" @seek="clubSeekNow" @stop="clubStopNow" /></template>
           <template v-if="PLAY" #tv><city-tv-app :in-home="tvInHome" :state="homeTv" :beat-on="beatOn" @beat="toggleBeat" @play="tvPlaySrc" @pause="tvPauseNow" @resume="tvResumeNow" @seek="tvSeekNow" @stop="tvStopNow" /></template>
           <template v-if="PLAY && auth.canEdit" #messages>
             <MessagesApp :account="auth.user?.id ?? null" :minute="peachMinute" :game-day="peachDay" />

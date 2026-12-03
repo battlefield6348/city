@@ -231,14 +231,37 @@ function triggerFlockTakeoff(
   leader: CityAnimal,
   dest: Point,
   destY: number,
+  destMaxBirds: number | undefined,
+  pickAltLanding: () => { x: number; z: number; y: number; maxBirds?: number } | null,
   rng: () => number
 ): void {
   if (!leader.flockId) return;
+  const isRoof = destY > 0.2;
+  let sharedLeft = isRoof ? Math.max(0, (destMaxBirds ?? 2) - 1) : 99;
   for (const mate of w.animals) {
     if (mate.id === leader.id || mate.flockId !== leader.flockId || mate.state === 'fly') continue;
-    mate.target = { x: dest.x + (rng() - 0.5) * 1.1, z: dest.z + (rng() - 0.5) * 1.1 };
-    mate.targetY = destY;
-    mate.perchOrigin = { x: dest.x, z: dest.z };
+    if (isRoof && sharedLeft <= 0) {
+      const alt = pickAltLanding();
+      if (alt) {
+        mate.target = { x: alt.x, z: alt.z };
+        mate.targetY = alt.y;
+        mate.perchOrigin = { x: alt.x, z: alt.z };
+      } else {
+        mate.target = { x: dest.x + (rng() - 0.5) * 4.5, z: dest.z + (rng() - 0.5) * 4.5 };
+        mate.targetY = 0;
+        mate.perchOrigin = { x: mate.target.x, z: mate.target.z };
+      }
+    } else {
+      if (isRoof) {
+        sharedLeft -= 1;
+        const side = (sharedLeft % 2 === 0 ? 1 : -1) * (1.05 + rng() * 0.45);
+        mate.target = { x: dest.x + side, z: dest.z };
+      } else {
+        mate.target = { x: dest.x + (rng() - 0.5) * 2.2, z: dest.z + (rng() - 0.5) * 2.2 };
+      }
+      mate.targetY = destY;
+      mate.perchOrigin = { x: mate.target.x, z: mate.target.z };
+    }
     mate.takeoffDelay = 0.08 + rng() * 0.24;
   }
 }
@@ -305,8 +328,20 @@ export function stepWildlife(
     return moved < intended * 0.45;
   };
 
+  const perchLoad = (spot: BirdRoofSpot): number => {
+    let count = 0;
+    for (const a of w.animals) {
+      if (!isBirdSpecies(a.species) || isFlyingOnlyBird(a.species)) continue;
+      const px = a.state === 'fly' ? a.target.x : a.x;
+      const pz = a.state === 'fly' ? a.target.z : a.z;
+      const py = a.state === 'fly' ? a.targetY : a.y;
+      if (Math.hypot(px - spot.x, pz - spot.z) < 1.15 && Math.abs(py - spot.y) < 0.45) count += 1;
+    }
+    return count;
+  };
+
   const pickBirdLanding = (anchor: Point, preferGround = false): { x: number; z: number; y: number; maxBirds?: number } | null => {
-    const roofs = collide?.birdRoofs ?? [];
+    const roofs = (collide?.birdRoofs ?? []).filter((rf) => perchLoad(rf) < (rf.maxBirds ?? 2));
     const opens = collide?.birdOpenSpots ?? [];
     const roofChance = preferGround ? 0.42 : 0.62;
     const preferRoof = roofs.length > 0 && (opens.length === 0 || rng() < roofChance);
@@ -428,8 +463,8 @@ export function stepWildlife(
       const count = Math.min(maxHere, pickBirdFlockSize(rng, MAX_CITY_ANIMALS - w.animals.length));
       for (let i = 0; i < count; i++) {
         const singlePin = spotCap === 1;
-        const spreadX = singlePin || i === 0 ? 0 : (i % 2 === 1 ? 1 : -1) * (isRoof ? 0.85 : 1.05) * Math.ceil(i / 2);
-        const spreadZ = singlePin || i === 0 ? 0 : (rng() - 0.5) * (isRoof ? 0.55 : 0.95);
+        const spreadX = singlePin || i === 0 ? 0 : (i % 2 === 1 ? 1 : -1) * (isRoof ? 1.05 : 1.25) * Math.ceil(i / 2);
+        const spreadZ = singlePin || i === 0 || isRoof ? 0 : (rng() - 0.5) * 1.15;
         const ox = (spot ? spot.x : anchor.x + (rng() - 0.5) * 8) + spreadX;
         const oz = (spot ? spot.z : anchor.z + (rng() - 0.5) * 8) + spreadZ;
         const py = spot ? spot.y : 3.4 + rng() * 1.4;
@@ -617,7 +652,7 @@ export function stepWildlife(
           a.target = pickRoamTarget({ x: a.x, z: a.z }, 10, rng);
           a.targetY = 3.6;
         }
-        triggerFlockTakeoff(w, a, a.target, a.targetY, rng);
+        triggerFlockTakeoff(w, a, a.target, a.targetY, landing?.maxBirds, () => pickBirdLanding({ x: a.x, z: a.z }, true), rng);
       }
     }
 
@@ -633,13 +668,19 @@ export function stepWildlife(
       const dy = wantY - a.y;
       const maxVertStep = 0.68 * step;
       a.y += Math.max(-maxVertStep, Math.min(maxVertStep, dy));
-      if (d > 0.25) {
+      const arriveDist = a.targetY > 0.2 ? 0.08 : 0.3;
+      if (d > arriveDist) {
         const spd = climbing ? 0.32 : 0.58;
-        a.x += (dx / d) * spd * step;
-        a.z += (dz / d) * spd * step;
+        const move = Math.min(d, spd * step);
+        a.x += (dx / d) * move;
+        a.z += (dz / d) * move;
         a.heading = Math.atan2(dx, dz);
       }
-      if (d <= 0.35 && Math.abs(a.y - a.targetY) < 0.16) {
+      if (d <= arriveDist && Math.abs(a.y - a.targetY) < 0.14) {
+        if (a.targetY > 0.2) {
+          a.x = a.target.x;
+          a.z = a.target.z;
+        }
         a.y = a.targetY;
         a.state = a.targetY > 0.2 ? 'sit' : 'roam';
         a.stateTimer = 6 + rng() * 8;
@@ -656,7 +697,7 @@ export function stepWildlife(
             a.target = { x: landing.x, z: landing.z };
             a.targetY = landing.y;
             a.perchOrigin = { x: landing.x, z: landing.z };
-            triggerFlockTakeoff(w, a, a.target, a.targetY, rng);
+            triggerFlockTakeoff(w, a, a.target, a.targetY, landing.maxBirds, () => pickBirdLanding({ x: a.x, z: a.z }, true), rng);
             continue;
           }
         }

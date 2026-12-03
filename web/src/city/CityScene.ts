@@ -120,7 +120,7 @@ import { cabinets, cabinetZ, nearbyCabinet, notesFor } from './arcade/catalog';
 import type { ArcadeAnchor, ArcadeSession } from './arcade/cabinets';
 import { HOME_TV_COUNT, homeTvLabel, makeCostcoView, makeHomeView, makeLootBox, type CostcoView, type DiscoMode, type HomeLightMode, type HomeView, type HomeUseState } from './costcoModel';
 import { createHomePig, feedHomePig, letPigOut, nearHomePig, nearHomePigBowl, nearHomePigMat, petHomePig, PIG_MUD, PIG_SPRAYER, shooHomePigFromMat, slapHomePig, sprayPig, stepHomePig, washProgress, washStage, type HomePig } from './homePig';
-import { createHomePigPen, feedHomePigPen, homePigPenBoxes, homePigPenExcludeBox, nearHomePigPen, nearHomePigPenGate, petHomePigPen, stepHomePigPen, toggleHomePigPenGate, type HomePigPen } from './homePigPen';
+import { createHomePigPen, feedHomePigPen, herdHomePigPen, homePigPenBoxes, homePigPenExcludeBox, nearHomePigPen, nearHomePigPenGate, petHomePigPen, pigsOutsideCount, stepHomePigPen, toggleHomePigPenGate, type HomePigPen } from './homePigPen';
 import { makeHomePigPenView, type HomePigPenView } from './homePigPenModel';
 import { HOME_UPPER_SOFA_LOCAL, makeHomeSofaBuddyView, nearHomeSofaBuddy, nearHomeUpperSofa, type HomeSofaBuddyView } from './homeSofaBuddy';
 import { makePlayerPigView, type PlayerPigView } from './homePigModel';
@@ -4657,6 +4657,7 @@ export class CityScene {
       this.homePigPenView = makeHomePigPenView(this.homePigPen);
       this.homePigPenView.root.position.set(this.homePigPen.center.x, this.groundAt(this.homePigPen.center, 0), this.homePigPen.center.z);
       this.scene.add(this.homePigPenView.root);
+      this.updateWalkBoxes();
       this.scene.add(this.pigWash.held);
       this.putSprayerBack();
       this.homeView.update(this.lootBag, this.ownedLoot);
@@ -6170,7 +6171,8 @@ export class CityScene {
     if (heli) parked.push(heli);
     const r = { x: PLAYER_RADIUS, z: PLAYER_RADIUS };
     const poolDoor = this.home && !this.homePoolDoorOpen ? grow([this.home.poolDoor], r) : [];
-    this.walkBoxes = [...this.buildingBoxes, ...this.propBoxes, ...poolDoor, ...parked, ...grow(this.underWalls.surface, r), ...this.baseParkedBoxes(PLAYER_RADIUS), ...this.bouncerBoxes(PLAYER_RADIUS)];
+    const pigPenFence = homePigPenBoxes(this.homePigPen, PLAYER_RADIUS);
+    this.walkBoxes = [...this.buildingBoxes, ...this.propBoxes, ...poolDoor, ...pigPenFence, ...parked, ...grow(this.underWalls.surface, r), ...this.baseParkedBoxes(PLAYER_RADIUS), ...this.bouncerBoxes(PLAYER_RADIUS)];
     this.walkBoxesUnder = [...this.buildingBoxes, ...this.propBoxes, ...poolDoor, ...parked, ...grow(this.underWalls.under, r)];
     // 第三人稱鏡頭只被建築和停著的車拉近：路燈桿、樹幹這種細的東西也拉的話，走過去鏡頭會一直撞到背上（審查抓到）
     this.camBoxes = [...this.buildingBoxes, ...parked, ...(this.suburbs ? siteBoxes(this.suburbs, PLAYER_RADIUS, 'camera') : []), ...homeBoxes(this.home, PLAYER_RADIUS, 'camera', true), ...poolDoor, ...this.railways.flatMap(r => r.towers), ...(this.leisure?.cafe.walls ?? [])];
@@ -13875,12 +13877,19 @@ export class CityScene {
       const onMat = this.rite?.kind === 'pew' && !!this.home && Math.hypot(this.eye.x - this.home.pigTvSpot.x, this.eye.z - this.home.pigTvSpot.z) < 0.25;
       return onMat ? '正霸佔小豬專屬地墊看電視 🐷 · WASD 起身' : '小豬專屬地墊 · 按 E 霸佔坐下（趕走小豬）';
     }
-    if (nearHomePigPenGate(this.homePigPen, this.eye, feet)) return this.homePigPen?.gateOpen ? '🚪 豬圈柵欄門（開啟中）· 按 E 關門' : '🚪 豬圈柵欄門（已關上）· 按 E 開門進入';
+    if (nearHomePigPenGate(this.homePigPen, this.eye, feet)) {
+      const out = pigsOutsideCount(this.homePigPen);
+      if (this.homePigPen?.gateOpen) return out > 0 ? `🚪 豬圈柵欄門（外面還有 ${out} 隻豬）· 按 G 趕豬回圈 / 按 E 關門` : '🚪 豬圈柵欄門（開啟中）· 按 E 關門';
+      return '🚪 豬圈柵欄門（已關上）· 按 E 開門進入';
+    }
     const wlNear = this.nearbyWildlife();
     if (wlNear) {
       return `${ANIMAL_ICON[wlNear.species]} ${ANIMAL_LABEL[wlNear.species]} · 按 E 摸摸 / 按 F 餵點心跟隨`;
     }
-    if (nearHomePigPen(this.homePigPen, this.eye, feet)) return this.homePigPen?.badWeather ? '🐷 住家小豬圈（小豬在屋內躲雨）· 按 E 摸摸 / F 餵飼料' : '🐷 住家小豬圈 · 按 E 摸摸小豬 / F 倒飼料';
+    if (nearHomePigPen(this.homePigPen, this.eye, feet)) {
+      const out = pigsOutsideCount(this.homePigPen);
+      return out > 0 ? `🐷 住家小豬圈 · 按 E 摸摸 / F 倒飼料 / G 趕 ${out} 隻豬回圈` : '🐷 住家小豬圈 · 按 E 摸摸小豬 / F 倒飼料';
+    }
     if (nearHomeSofaBuddy(this.home, this.eye, feet)) return '🔔 哆啦O夢 · 按 E 跟他聊聊';
     if (nearHomeUpperSofa(this.home, this.eye, feet)) return '🛋️ 二樓沙發 · 按 E 坐下休息';
     if (nearHomePig(this.home, this.homePig, this.eye, feet)) {
@@ -14419,8 +14428,9 @@ export class CityScene {
       return true;
     }
     if (nearHomePigPenGate(this.homePigPen, this.eye, feet) && this.homePigPen) {
-      const msg = toggleHomePigPenGate(this.homePigPen);
-      this.events.pigReact?.('happy', msg);
+      const res = toggleHomePigPenGate(this.homePigPen);
+      if (res.ok) this.updateWalkBoxes();
+      this.events.pigReact?.(res.ok ? 'happy' : 'angry', res.message);
       return true;
     }
     if (this.petNearbyWildlife()) return true;
@@ -17335,6 +17345,10 @@ export class CityScene {
   private clubScreen: ScreenState = SCREEN_DEFAULT;
   private tvWhere: 'home' | 'club' | 'study' | null = null; // 播放器現在載的是哪一台
   private tvLoaded: string | null = null;
+  private tvMediaKind: 'youtube' | 'bilibili' | 'soundcloud' | 'audio' | null = null;
+  private tvYtReady = false;
+  private tvListenTimer: number | null = null;
+  private tvPauseTimer: number | null = null;
   private tvShown = false;
   private tvVolume = -1; // 上次送給播放器的音量；-1 = 靜音中
   private tvPlayerIdx = -1; // 播放器回報目前在歌單第幾首（S184）；-1 = 還沒回報或不是歌單
@@ -17343,6 +17357,20 @@ export class CityScene {
     if (!this.tvFrame || e.source !== this.tvFrame.contentWindow || typeof e.data !== 'string') return;
     let d: { event?: string; info?: { playlistIndex?: unknown; currentTime?: unknown } | null };
     try { d = JSON.parse(e.data); } catch { return; }
+    if (this.tvMediaKind === 'youtube' && !this.tvYtReady && (d.event === 'onReady' || d.event === 'initialDelivery' || d.event === 'infoDelivery')) {
+      this.tvYtReady = true;
+      if (this.tvListenTimer !== null) {
+        window.clearInterval(this.tvListenTimer);
+        this.tvListenTimer = null;
+      }
+      const where = this.tvWhere;
+      const now = where ? this.tvOf(where) : null;
+      if (now && tvOn(now)) {
+        if (now.list && now.idx >= 0) this.tvSeekList(now);
+        else if (!now.playing) this.tvCommand('pauseVideo', []);
+        else this.tvCommand('playVideo', []);
+      }
+    }
     const idx = d.event === 'infoDelivery' ? d.info?.playlistIndex : undefined;
     if (typeof idx !== 'number') return;
     this.tvPlayerIdx = idx;
@@ -18481,9 +18509,13 @@ export class CityScene {
         }
       }
       if (this.homePigPen) {
-        // 豬圈屋頂精簡為 1 個落點（最多停 1~2 隻不群聚），院子保留 1 處偶爾飛入覓食
+        // 豬圈屋頂（斜屋頂中心 z = +1.28、精準頂面高度 y = 0.975）左右各限 1 隻（相距 2.7m 不群聚不懸空），另於北側木柱頂（y = 0.515）留 1 處單鳥落點
         birdOpenSpots.push({ x: this.homePigPen.center.x, z: this.homePigPen.center.z - 0.25 });
-        birdRoofs.push({ x: this.homePigPen.center.x, z: this.homePigPen.center.z + 1.32, y: 1.02 });
+        birdRoofs.push(
+          { x: this.homePigPen.center.x - 1.35, z: this.homePigPen.center.z + 1.28, y: 0.975, maxBirds: 1 },
+          { x: this.homePigPen.center.x + 1.35, z: this.homePigPen.center.z + 1.28, y: 0.975, maxBirds: 1 },
+          { x: this.homePigPen.center.x - 2.15, z: this.homePigPen.center.z - 2.1, y: 0.515, maxBirds: 1 }
+        );
       }
       const wildlifeBoxes = this.homePigPen
         ? [...this.walkBoxes, ...homePigPenBoxes(this.homePigPen, 0.16), ...homePigPenExcludeBox(this.homePigPen, 0.2)]
@@ -18753,6 +18785,23 @@ export class CityScene {
       return;
     }
     if (!this.tvFrame) return;
+    const nowMs = Date.now();
+    const pos = tvPosition(s, nowMs);
+    const prevPos = tvPosition(prev, nowMs);
+    const posChanged = Math.abs(pos - prevPos) >= 1.2 || (s.playing && prev.playing && s.base !== prev.base) || (!s.playing && !prev.playing && s.pos !== prev.pos);
+    if (this.tvMediaKind === 'bilibili') {
+      if (s.playing !== prev.playing || s.base !== prev.base || s.pos !== prev.pos) {
+        this.tvFrame.src = this.buildTvIframeUrl(s, pos);
+      }
+      return;
+    }
+    if (this.tvMediaKind === 'soundcloud') {
+      if (s.playing !== prev.playing || s.base !== prev.base || s.pos !== prev.pos) {
+        if (posChanged) this.scCommand('seekTo', Math.round(pos * 1000));
+        this.scCommand(s.playing ? 'play' : 'pause');
+      }
+      return;
+    }
     // 歌單換了一首、自己的播放器不在那首（別人先換、或慢半拍）：照共用進度載那一首；已經在那首就只對進度
     if (s.list && s.idx >= 0 && s.idx !== prev.idx && s.idx !== this.tvPlayerIdx) {
       this.tvSeekList(s);
@@ -18762,13 +18811,45 @@ export class CityScene {
     const sameTrack = s.list && s.idx >= 0 && s.idx === this.tvPlayerIdx && s.playing && prev.playing && Math.abs(s.base - prev.base) < 1500;
     if (sameTrack) return;
     if (s.playing !== prev.playing || s.base !== prev.base || s.pos !== prev.pos) {
-      this.tvCommand('seekTo', [tvPosition(s, Date.now()), true]);
-      this.tvCommand(s.playing ? 'playVideo' : 'pauseVideo', []);
+      if (this.tvPauseTimer !== null) {
+        window.clearTimeout(this.tvPauseTimer);
+        this.tvPauseTimer = null;
+      }
+      // YouTube JS API 尚未握手成功時（例如 HTTP 內網環境 postMessage 被擋），直接重建 src 帶 start/autoplay 保底，確保暫停與快轉一定有效
+      if (!this.tvYtReady) {
+        this.tvFrame.src = this.buildTvIframeUrl(s, pos);
+        return;
+      }
+      if (!s.playing && prev.playing && !posChanged) {
+        // 純暫停不可先送 seekTo，否則 YouTube seek 緩衝完成後會自動恢復播放蓋掉 pauseVideo
+        this.tvCommand('pauseVideo', []);
+      } else if (!s.playing) {
+        this.tvCommand('seekTo', [pos, true]);
+        this.tvCommand('pauseVideo', []);
+        const targetWhere = where;
+        this.tvPauseTimer = window.setTimeout(() => {
+          this.tvPauseTimer = null;
+          if (this.tvWhere === targetWhere && !this.tvOf(targetWhere).playing) {
+            this.tvCommand('pauseVideo', []);
+          }
+        }, 180);
+      } else {
+        if (posChanged || !prev.playing) this.tvCommand('seekTo', [pos, true]);
+        this.tvCommand('playVideo', []);
+      }
     }
   }
 
   /** 真正移除 iframe 才會停止網路與解碼；只隱藏／靜音不會釋放播放器。 */
   private releaseTv() {
+    if (this.tvListenTimer !== null) {
+      window.clearInterval(this.tvListenTimer);
+      this.tvListenTimer = null;
+    }
+    if (this.tvPauseTimer !== null) {
+      window.clearTimeout(this.tvPauseTimer);
+      this.tvPauseTimer = null;
+    }
     if (this.tvFrame) {
       this.tvFrame.src = 'about:blank';
       this.tvFrame.remove();
@@ -18784,6 +18865,8 @@ export class CityScene {
     this.tvObj = null;
     this.tvFrame = null;
     this.tvLoaded = null;
+    this.tvMediaKind = null;
+    this.tvYtReady = false;
     this.tvPlayerIdx = -1;
     this.tvWhere = null;
     this.tvShown = false;
@@ -18794,7 +18877,29 @@ export class CityScene {
   }
 
   private tvCommand(func: string, args: unknown[]) {
-    this.tvFrame?.contentWindow?.postMessage(JSON.stringify({ event: 'command', func, args }), '*');
+    this.tvFrame?.contentWindow?.postMessage(JSON.stringify({ event: 'command', func, args, id: 1, channel: 'widget' }), '*');
+  }
+
+  private scCommand(method: string, value?: unknown) {
+    const payload = value === undefined ? { method } : { method, value };
+    this.tvFrame?.contentWindow?.postMessage(JSON.stringify(payload), '*');
+  }
+
+  private buildTvIframeUrl(s: HomeTvState, posSec: number): string {
+    const media = mediaKind(s.id);
+    const start = Math.max(0, Math.floor(posSec));
+    if (media.kind === 'bilibili') {
+      const q = media.bvid ? `bvid=${encodeURIComponent(media.bvid)}` : `aid=${encodeURIComponent(media.aid ?? '')}`;
+      return `https://player.bilibili.com/player.html?${q}&autoplay=${s.playing ? 1 : 0}&t=${start}&danmaku=0&high_quality=1&_ts=${s.t}`;
+    }
+    if (media.kind === 'soundcloud') {
+      return `https://w.soundcloud.com/player/?url=${encodeURIComponent(media.url)}&auto_play=${s.playing ? 'true' : 'false'}&visual=true&show_artwork=true`;
+    }
+    const list = s.list ? `list=${s.list}&` : '';
+    // 只在 HTTPS 或 localhost 才帶 origin，避免純 HTTP 內網 IP（如 192.168.x.x）觸發 YouTube Error 153
+    const secureHost = typeof window !== 'undefined' && (window.location.protocol === 'https:' || window.location.hostname === 'localhost' || window.location.hostname === '127.0.0.1');
+    const originParam = secureHost ? `&origin=${encodeURIComponent(window.location.origin)}&widget_referrer=${encodeURIComponent(window.location.href)}` : '';
+    return `https://www.youtube.com/embed/${s.id ?? 'videoseries'}?${list}autoplay=${s.playing ? 1 : 0}&controls=0&rel=0&playsinline=1&enablejsapi=1&widgetid=1&start=${start}${originParam}`;
   }
 
   /** 歌單跳到共用狀態的那一首、那一秒；暫停的只載不播。不用 playVideoAt：它會沿用上次的起始秒數（S184 實測）。 */
@@ -18855,6 +18960,12 @@ export class CityScene {
       audio.src = media.url;
       audio.loop = true;
       audio.autoplay = s.playing;
+      const startPos = tvPosition(s, Date.now());
+      if (startPos > 0) {
+        audio.addEventListener('loadedmetadata', () => {
+          try { audio.currentTime = tvPosition(this.tvOf(where), Date.now()); } catch { /* ignore */ }
+        }, { once: true });
+      }
       if (s.playing) void audio.play().catch(() => {});
       box.append(title, sub, audio);
       this.tvAudio = audio;
@@ -18863,27 +18974,31 @@ export class CityScene {
       frame.referrerPolicy = 'strict-origin-when-cross-origin';
       frame.allow = 'autoplay; encrypted-media; picture-in-picture';
       frame.style.cssText = 'width:100%;height:100%;border:0;pointer-events:none';
-      if (media.kind === 'bilibili') {
-        const q = media.bvid ? `bvid=${encodeURIComponent(media.bvid)}` : `aid=${encodeURIComponent(media.aid ?? '')}`;
-        frame.src = `https://player.bilibili.com/player.html?${q}&autoplay=${s.playing ? 1 : 0}&danmaku=0&high_quality=1`;
-      } else if (media.kind === 'soundcloud') {
-        frame.src = `https://w.soundcloud.com/player/?url=${encodeURIComponent(media.url)}&auto_play=${s.playing ? 'true' : 'false'}&visual=true&show_artwork=true`;
-      } else {
-        const start = Math.floor(tvPosition(s, Date.now()));
-        const list = s.list ? `list=${s.list}&` : '';
-        // 只在 HTTPS 或 localhost 才帶 origin，避免純 HTTP 內網 IP（如 192.168.x.x）觸發 YouTube Error 153
-        const secureHost = typeof window !== 'undefined' && (window.location.protocol === 'https:' || window.location.hostname === 'localhost' || window.location.hostname === '127.0.0.1');
-        const originParam = secureHost ? `&origin=${encodeURIComponent(window.location.origin)}&widget_referrer=${encodeURIComponent(window.location.href)}` : '';
-        frame.src = `https://www.youtube.com/embed/${s.id ?? 'videoseries'}?${list}autoplay=${s.playing ? 1 : 0}&controls=0&rel=0&playsinline=1&enablejsapi=1&start=${start}${originParam}`;
+      frame.src = this.buildTvIframeUrl(s, tvPosition(s, Date.now()));
+      if (media.kind === 'youtube') {
         frame.addEventListener('load', () => {
           if (this.tvFrame !== frame) return;
+          const sendListening = () => {
+            if (this.tvFrame !== frame || this.tvYtReady) return;
+            frame!.contentWindow?.postMessage(JSON.stringify({ event: 'listening', id: 1, channel: 'widget' }), '*');
+          };
+          sendListening();
+          if (this.tvListenTimer !== null) window.clearInterval(this.tvListenTimer);
+          let tries = 0;
+          this.tvListenTimer = window.setInterval(() => {
+            tries += 1;
+            if (this.tvFrame !== frame || this.tvYtReady || tries >= 15) {
+              if (this.tvListenTimer !== null) {
+                window.clearInterval(this.tvListenTimer);
+                this.tvListenTimer = null;
+              }
+              return;
+            }
+            sendListening();
+          }, 300);
           const now = this.tvOf(where);
-          frame!.contentWindow?.postMessage(JSON.stringify({ event: 'listening', id: 1, channel: 'widget' }), '*');
           if (now.list && now.idx >= 0) this.tvSeekList(now);
-          else {
-            this.tvCommand('seekTo', [tvPosition(now, Date.now()), true]);
-            this.tvCommand(now.playing ? 'playVideo' : 'pauseVideo', []);
-          }
+          else if (!now.playing) this.tvCommand('pauseVideo', []);
           this.tvCommand('mute', []);
           this.tvVolume = -1;
         });
@@ -18903,6 +19018,8 @@ export class CityScene {
     this.tvObj = obj;
     this.tvFrame = frame;
     this.tvLoaded = tvKey(s);
+    this.tvMediaKind = media.kind;
+    this.tvYtReady = false;
     this.tvWhere = where;
     this.tvShown = false;
     this.tvVolume = -1;
@@ -18933,7 +19050,9 @@ export class CityScene {
     const vol = (this.homeCooking.active || this.homeCooking.showResult) && where !== 'club' ? 0 : full; // S186：自己料理中（含結算）聽不到客廳電視（2026-11-24 使用者：料理模式直接忽略客廳燈光跟音樂），只影響自己，結束就恢復
     if (this.tvVolume < 0 || Math.abs(vol - this.tvVolume) >= 3) {
       if (this.tvAudio) this.tvAudio.volume = Math.max(0, Math.min(1, vol / 100));
-      else {
+      else if (this.tvMediaKind === 'soundcloud') {
+        this.scCommand('setVolume', vol);
+      } else if (this.tvMediaKind === 'youtube') {
         this.tvCommand('setVolume', [vol]);
         if (this.tvVolume < 0) this.tvCommand('unMute', []);
       }
@@ -20223,6 +20342,9 @@ export class CityScene {
       else this.thirdPerson = !this.thirdPerson;
     }
     else if (e.code === 'KeyF' && !this.flight) this.pressF();
+    else if (e.code === 'KeyG' && !e.repeat && !this.flight && this.homePigPen && (nearHomePigPen(this.homePigPen, this.eye, this.feet()) || nearHomePigPenGate(this.homePigPen, this.eye, this.feet()))) {
+      this.events.pigReact?.('happy', herdHomePigPen(this.homePigPen));
+    }
     else if (e.code === 'KeyC' && !e.repeat && !this.flight) this.openSummonWheel(); // 按住 C 開叫車輪盤（S144；S131 原本按一下叫車）
     // 搭電梯（S36）：E 是 S35 的開單，使用者決定電梯改按 R；不在門口、頂樓的電梯口時 R 是換彈匣
     else if (e.code === 'KeyR' && !e.repeat && this.soloCombiner()) e.preventDefault(); // 合體平台上 R 單人直接出擊（S207）
