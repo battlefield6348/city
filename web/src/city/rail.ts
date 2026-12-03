@@ -478,7 +478,8 @@ export function trainsAt(r: Rail, t: number): TrainAt[] {
 
 /** 最近一班抵達本站的剩餘秒數。 */
 export function railArrival(r: Rail, station: number, time: number): number {
-  const arrival = r.legs.slice(0, station).reduce((total, leg) => total + DWELL + leg.time, 0);
+  let arrival = 0;
+  for (let k = 0; k < station; k++) arrival += DWELL + r.legs[k]!.time; // 每格每站都算，不建暫時陣列
   const gap = r.period / TRAINS;
   return ((arrival - time) % gap + gap) % gap;
 }

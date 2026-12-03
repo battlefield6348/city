@@ -23,6 +23,8 @@ export interface SeriesOpts {
   far?: boolean;
   /** 工單負責人顏色（屋頂與入口識別帶），沒給用系列點綴色 */
   owner?: THREE.Color;
+  /** 負責人色留給實例上色（同形狀的工單建築共用幾何）：那些零件畫白色、ownerMask 1，著色器再乘實例的負責人色 */
+  ownerSlot?: boolean;
 }
 
 // 色系照使用者 2026-12-03 指定：現代科技、生活商圈、住宅休閒、工業研究
@@ -110,6 +112,8 @@ const shift = (pts: P2[], dx: number, dz: number, s = 1, sz = s): P2[] => pts.ma
 class Builder {
   private parts: Record<Finish, THREE.BufferGeometry[]> = { solid: [], glass: [], glow: [], holo: [] };
   private color = new THREE.Color();
+  /** 照物件身分比對：用這個顏色畫的零件標 ownerMask 1 */
+  ownerRef: THREE.Color | null = null;
 
   private push(finish: Finish, geo: THREE.BufferGeometry, hex: string | THREE.Color) {
     const g = geo.index ? geo.toNonIndexed() : geo;
@@ -121,6 +125,7 @@ class Builder {
     const cols = new Float32Array(n * 3);
     for (let i = 0; i < n; i++) cols.set([c.r, c.g, c.b], i * 3);
     g.setAttribute('color', new THREE.BufferAttribute(cols, 3));
+    g.setAttribute('ownerMask', new THREE.BufferAttribute(new Float32Array(n).fill(hex === this.ownerRef ? 1 : 0), 1));
     this.parts[finish].push(g);
   }
 
@@ -212,7 +217,8 @@ export function seriesGeometry(series: Series, o: SeriesOpts): SeriesGeometry {
   const b = new Builder();
   const r = seriesRng(o.seed * 7 + SERIES.indexOf(series) + 1);
   const pal = FAMILY[series];
-  const owner = o.owner ?? new THREE.Color(pal.accent);
+  const owner = o.ownerSlot ? new THREE.Color(1, 1, 1) : o.owner ?? new THREE.Color(pal.accent);
+  if (o.ownerSlot) b.ownerRef = owner;
   BUILD[series](b, o, r, pal, owner);
   return b.done();
 }
@@ -764,6 +770,21 @@ export function glassHook(floor: number, lit: number, gain: number, dim = false,
     sh.fragmentShader = defs + 'varying vec3 vFbW;\nvarying vec3 vFbN;\n' + sh.fragmentShader.replace('#include <color_fragment>', GLASS_COLOR).replace('#include <emissivemap_fragment>', GLASS_EMIT);
   };
   return { hook, key: `future-glass-${defs}` };
+}
+
+/**
+ * 工單建築的掛勾（CityScene 用）：頂點色之後乘實例的負責人色（ownerMask 的零件），再往 dimColor 淡掉（篩選）；
+ * 一般模型的 dimInShader 在 map_fragment 淡掉，頂點色後乘會變成暗色，系列模組要放在 color_fragment 後面
+ */
+export function ownerDimHook(dimColor: THREE.Color, dimMix: number) {
+  const hook = (sh: { uniforms: Record<string, THREE.IUniform>; vertexShader: string; fragmentShader: string }) => {
+    sh.uniforms.dimColor = { value: dimColor };
+    sh.vertexShader = 'attribute float instanceDim;\nattribute vec3 instanceOwner;\nattribute float ownerMask;\nvarying float vDim;\nvarying vec3 vOwner;\n' +
+      sh.vertexShader.replace('#include <begin_vertex>', '#include <begin_vertex>\n\tvDim = instanceDim; vOwner = mix(vec3(1.0), instanceOwner, ownerMask);');
+    sh.fragmentShader = 'uniform vec3 dimColor;\nvarying float vDim;\nvarying vec3 vOwner;\n' +
+      sh.fragmentShader.replace('#include <color_fragment>', `#include <color_fragment>\n\tdiffuseColor.rgb *= vOwner;\n\tdiffuseColor.rgb = mix(diffuseColor.rgb, dimColor, vDim * ${dimMix.toFixed(2)});`);
+  };
+  return { hook, key: `future-owner-dim-${dimMix.toFixed(2)}` };
 }
 
 export interface SeriesMaterials {

@@ -9,6 +9,7 @@ export class NeonBloom {
   private composer: EffectComposer;
   private pass: RenderPass;
   private bloom: UnrealBloomPass;
+  private output = new OutputPass();
   private size = new THREE.Vector2();
 
   constructor(private renderer: THREE.WebGLRenderer) {
@@ -16,19 +17,20 @@ export class NeonBloom {
     // 合體出擊口（S207）在地面用 stencil 挖洞，中間這張圖也要有 stencil
     const target = new THREE.WebGLRenderTarget(this.size.x, this.size.y, { type: THREE.HalfFloatType, stencilBuffer: true });
     this.composer = new EffectComposer(renderer, target);
+    // composer 預設照 renderer 的像素比（最高 2）放大，size 已經是畫布實際像素，不能再乘
+    this.composer.setPixelRatio(1);
     this.pass = new RenderPass(new THREE.Scene(), new THREE.Camera());
     // 模糊在半解析度做，軟體繪圖也撐得住
     this.bloom = new UnrealBloomPass(new THREE.Vector2(this.size.x / 2, this.size.y / 2), 0.6, 0.45, 0.7);
     this.composer.addPass(this.pass);
     this.composer.addPass(this.bloom);
-    this.composer.addPass(new OutputPass());
+    this.composer.addPass(this.output);
   }
 
   render(scene: THREE.Scene, camera: THREE.Camera) {
     const w = this.size.x, h = this.size.y;
     this.renderer.getDrawingBufferSize(this.size);
     if (this.size.x !== w || this.size.y !== h) {
-      this.composer.setPixelRatio(1);
       this.composer.setSize(this.size.x, this.size.y);
     }
     this.pass.scene = scene;
@@ -38,6 +40,7 @@ export class NeonBloom {
 
   dispose() {
     this.bloom.dispose();
+    this.output.dispose();
     this.composer.dispose();
   }
 }

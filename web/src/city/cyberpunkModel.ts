@@ -10,6 +10,7 @@ import { cityHallBodies } from './cityHall';
 import { FLOOR_HEIGHT } from './model';
 import { civicHallGeometry, FINISHES, HOLO_TIME, holoMaterial, seriesMaterials } from './futureBuildings';
 import { flyerModels } from './futureVehicles';
+import { CITY_THEMES } from './cityThemes';
 import { decorSpots } from './decor';
 import { lampPosts, type CityLayout } from './layout';
 
@@ -63,6 +64,8 @@ export interface CyberCity {
 }
 
 // 巨塔外牆：深色水泥，一格格窗照世界座標雜湊亮黃或青，每隔幾層一圈霓虹帶；畫在 Lambert 上，霧、光照照常
+// 遠景窗光跟市區窗戶同色（使用者 2026-12-03：背景的光比照市區）：暖白為主、少數科技青
+const SKY_LAMPS = CITY_THEMES.cyberpunk.lamps.map((c) => c.map((v) => v.toFixed(2)).join(', '));
 const TOWER_VERT = /* glsl */ `
 #include <project_vertex>
 vec4 twp = vec4(transformed, 1.0);
@@ -83,7 +86,7 @@ const TOWER_FRAG = /* glsl */ `
   // 法線內插有微小誤差，乘進雜湊會變逐像素的顆粒：先取整
   float h = fract(sin(dot(cell + floor(vTowerN.xz + 0.5) * 17.0, vec2(127.1, 311.7))) * 43758.5453);
   float lit = step(h, 0.2) * win;
-  vec3 lamp = mix(vec3(1.0, 0.86, 0.35), vec3(0.2, 0.85, 1.0), step(0.7, fract(h * 13.0)));
+  vec3 lamp = mix(vec3(${SKY_LAMPS[0]}), vec3(${SKY_LAMPS[1]}), step(0.75, fract(h * 13.0)));
   float band = step(fract(vTowerW.y / 9.0), 0.04) * step(0.5, fract(floor(vTowerW.y / 9.0) * 0.618 + floor(vTowerW.x * 0.07 + vTowerW.z * 0.05) * 0.37));
   vec3 bandCol = mix(vec3(0.99, 0.93, 0.04), vec3(1.0, 0.0, 0.24), step(0.5, fract(floor(vTowerW.y / 9.0) * 0.43)));
   totalEmissiveRadiance += side * (lamp * lit * 0.9 + bandCol * band * 1.4);

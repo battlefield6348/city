@@ -211,8 +211,8 @@ import type { IssueStatus, IssueType } from '@/api/issues';
 import { DECOR_MODELS, decorSpots, type DecorKind } from './decor';
 import { downtownSample, skylineTowers } from './cyberpunk';
 import { futureBuildings, keySeed, type FutureScope, type Series } from './futureCity';
-import { FINISHES, glassHook, holoMaterial, seriesGeometry } from './futureBuildings';
-import { futureVehicle } from './futureVehicles';
+import { FINISHES, glassHook, holoMaterial, ownerDimHook, seriesGeometry, type Finish } from './futureBuildings';
+import { FUTURE_VEHICLES, futureVehicle } from './futureVehicles';
 import { CYBER_KIT_URL, cyberKit, disposeCyberKit, futureShopFacade, makeFutureCityHall, makeCyberCity, type CyberCity, type CyberKit } from './cyberpunkModel';
 import { DOOR_DIR, FLOOR_HEIGHT, MODELS, STACKS, doorSide, pickModel, setUrbanOnly, type Kit as ModelKit, type ModelPlacement, type Side } from './model';
 import { cumulative, isGrand, MIN_FLOORS, relative, type Offset, type Rebuild } from './rebuild';
@@ -431,6 +431,7 @@ const SHADOW_NEAR = 50;
 const GARAGE_CARS = ['supercar', 'hatchback-sports', 'suv']; // 住家車庫三個車位的車款（S201，costco.ts 的 garageSlots 順序）
 const ARMY_CAR_R = 0.75; // 坦克、飛彈車撞牆時方框加多少（車頭車尾比一般車長，0.55 的話車頭插進牆裡）
 const MODEL_CHUNK = 20; // addModels 建築模型依位置分組的區塊邊長
+const FUTURE_VARIANTS = 3; // AI 城系列模組每種形狀的外觀變體數：越多越不重複、繪製次數也越多
 const CAR_CULL_PAD = 4; // placeCars 判斷車看不看得到時，車身外多留這麼多（用的是上一格的鏡頭）
 const TINY_CULL = 0.003; // 半徑 / 距離 小於這個就不畫（垂直視角 70 度、畫面 800 高時約 2 個像素的半徑）
 const TINY_CULL_NEAR = 6; // 這麼近的照畫（手上的東西、身邊的小物件）
@@ -1754,7 +1755,7 @@ export interface CitySceneEvents {
   rebuilt?: (key: string, offsets: Offset[]) => void; // 擺盪重蓋蓋完：每層相對下一層的錯開量
   resetRebuild?: (key: string) => void; // 準心對到重蓋過的大樓按 L（管理員重置，CityView 判斷權限與確認）
   loot?: (bag: LootBag, owned: OwnedLoot, notice?: string) => void; // 好市多戰利品狀態變更（S160）
-  promptLabel?: (label: string | null) => void; // 好市多／住家的動態提示文字變了（坐下、換台時 carHint 不變，畫面原本不會更新）
+  promptLabel?: (label: string | null, alone: boolean) => void; // 好市多／住家的動態提示文字變了（坐下、換台時 carHint 不變，畫面原本不會更新）；alone：AI 城捷運提示，沒有 carHint 也要顯示
   rush?: (info: RushHud | null) => void;
   rushHit?: (cause: KnockCause) => void; // 被打回起點了：是被什麼打的（S180）
   rushBell?: (at: number) => void; // 自己按了開賣鈴：電腦時間 at 開搶，CityView 送給大家 // PS5 開賣搶購賽（S180）：只給在賣場裡的人，沒事是 null
@@ -2512,6 +2513,7 @@ export class CityScene {
   private cyberKit: CyberKit | null = null;
   private downtownBuilding: Building | undefined;
   private futureSet = new Map<string, Series>(); // AI 城換成系列模組的工單建築（S227）
+  private futureMats: Record<Finish, THREE.Material> | null = null;
   private downtownKit: { meshes: KitMesh[]; size: THREE.Vector3 } | null = null;
   private cyber: CyberCity | null = null;
   private snackKit: SnackKit | null = null;
@@ -3640,7 +3642,7 @@ export class CityScene {
     // AI 城（S227）：車流與我的車換成原創未來車系，AE86、拖吊車仍從原模型改
     const future = (m: string) => (THEME.neon ? futureVehicle(m) : null);
     const cars = CAR_MODELS.map((m) => { const f = future(m); return f ? Promise.resolve(splitWheels(fitVehicle(0, CAR_LENGTH[m]!)(f))) : car(m); });
-    const stock = (m: string) => (future(m) ? car(m) : cars[CAR_MODELS.indexOf(m)]!);
+    const stock = (m: string) => (THEME.neon && m in FUTURE_VEHICLES ? car(m) : cars[CAR_MODELS.indexOf(m)]!);
     const ae86 = stock('hatchback-sports').then(meshes => mountainVehicle(meshes, 'ae86'));
     const nsr = motoRaw.then(meshes => meshes ? mountainVehicle(meshes, 'nsr250r') : null);
     // 腳踏車（S158）載入失敗只是沒有腳踏車
@@ -21528,6 +21530,7 @@ export class CityScene {
     this.clearHopCars();
     this.drunkFx?.dispose();
     this.neonBloom?.dispose();
+    if (this.futureMats) for (const m of Object.values(this.futureMats)) m.dispose();
     this.cookingAudio.dispose();
     this.rushView?.dispose();
     this.tvLayer?.domElement.remove();
@@ -22244,7 +22247,8 @@ export class CityScene {
       const el = document.createElement('div');
       el.className = 'city-peer-tag';
       const lineName = r.name ?? '環狀線';
-      el.textContent = st.transfer ? `${lineName} ${st.name}（轉乘${this.branch?.name ?? ''}）` : `${lineName} ${st.name}`;
+      const transfer = THEME.neon ? `${lineName} ${st.name}（轉乘${this.branch?.name ?? ''}）` : `${st.name}（轉乘八卦山支線）`;
+      el.textContent = st.transfer ? transfer : `${lineName} ${st.name}`;
       const tag = new CSS2DObject(el);
       tag.position.set(st.entry.x, st.under ? 1.4 : RAIL_Y + 1.8, st.entry.z);
       this.addHigh(tag);
@@ -23218,7 +23222,6 @@ export class CityScene {
   private addTrees(kit: DecorKit, layout: CityLayout) {
     const byKind = new Map<DecorKind, Decor[]>();
     for (const s of decorSpots(layout)) {
-      if (THEME.neon && s.kind === 'planter') continue; // AI 城花台由 makeCyberCity 繪製
       const scale = DECOR_MODELS[s.kind].scale;
       const arr = byKind.get(s.kind) ?? [];
       arr.push({ x: s.x, y: PLATE_TOP, z: s.z, ry: s.rotY, sx: scale, sy: scale, sz: scale });
@@ -23621,6 +23624,7 @@ export class CityScene {
     // 同一款模型一組（S35 前還要再分類型，因為類型色換在色票上）；屋頂顏色逐棟給（roofColor）
     const groups = new Map<string, ({ b: Building } & Omit<Decor, 'color'>)[]>();
     const rebuilt = new Map<Building, Offset[]>(); // 重蓋過的：每層離地基中心的位置
+    const future = new Map<string, { series: Series; variant: number; items: { b: Building; x: number; y: number; z: number; ry: number; color: THREE.Color }[] }>();
     for (const b of list) {
       const d = byKey.get(b.districtKey);
       const door = d ? doorSide(b, d) : 's';
@@ -23628,7 +23632,10 @@ export class CityScene {
       if (!p) continue;
       const series = this.futureSet.get(b.key);
       if (series) {
-        this.addFutureBuilding(b, p.rotY, series);
+        const variant = keySeed(b.key) % FUTURE_VARIANTS;
+        const shape = `${series}|${b.builtFloors}|${b.size.toFixed(2)}|${variant}|${Math.floor(b.x / MODEL_CHUNK) * 1000 + Math.floor(b.z / MODEL_CHUNK)}`; // 照區塊切才有視錐剔除（不切時繪製次數反而多）
+        const it = { b, x: b.x, y: PLATE_TOP, z: b.z, ry: p.rotY + Math.PI, color: new THREE.Color('#ffffff') };
+        (future.get(shape) ?? future.set(shape, { series, variant, items: [] }).get(shape)!).items.push(it);
         continue;
       }
       if (b === this.downtownBuilding && this.downtownKit) {
@@ -23666,6 +23673,7 @@ export class CityScene {
         groups.set(model, items);
       }
     }
+    for (const g of future.values()) this.addFutureGroup(g.series, g.variant, g.items);
     const white = new THREE.Color('#ffffff');
     for (const [model, items] of groups) {
       const kit = MODELS[model.split('#')[0]!]!.kit;
@@ -23707,35 +23715,41 @@ export class CityScene {
     );
   }
 
-  /** AI 城系列模組（S227）：一棟三塊（牆、窗格玻璃、燈具），點選、篩選、懸停、倒塌照 layers；正面朝門 */
-  private addFutureBuilding(b: Building, rotY: number, series: Series) {
-    const w = b.size * 0.9;
-    const geo = seriesGeometry(series, { w, d: w, h: b.builtFloors * FLOOR_HEIGHT, seed: keySeed(b.key), floor: FLOOR_HEIGHT, owner: this.roofColor(b) });
-    const item = { b, x: b.x, y: PLATE_TOP, z: b.z, ry: rotY + Math.PI, color: new THREE.Color('#ffffff') };
+  /**
+   * AI 城系列模組（S227）：同系列、同層數、同占地、同變體、同一塊區域的工單建築共用一份幾何，一種表面一組 instance（工單多也不會一棟一次繪製）；
+   * 負責人色是 instance 屬性（ownerMask 的零件才乘），點選、篩選、懸停、倒塌照 layers；正面朝門
+   */
+  private addFutureGroup(series: Series, variant: number, items: { b: Building; x: number; y: number; z: number; ry: number; color: THREE.Color }[]) {
+    const b0 = items[0]!.b;
+    const w = b0.size * 0.9;
+    const geo = seriesGeometry(series, { w, d: w, h: b0.builtFloors * FLOOR_HEIGHT, seed: variant + 1, floor: FLOOR_HEIGHT, ownerSlot: true });
+    const mats = (this.futureMats ??= this.makeFutureMats());
+    const owners = new Float32Array(items.flatMap((it) => this.roofColor(it.b).toArray()));
     for (const k of FINISHES) {
       const g = geo[k];
       if (!g) continue;
-      if (k === 'holo') {
-        this.addLayer(g, holoMaterial(), [item], { pickable: false });
-        continue;
-      }
-      if (k === 'glow') {
-        this.addLayer(g, new THREE.MeshBasicMaterial({ vertexColors: true, toneMapped: false }), [item], { pickable: true });
-        continue;
-      }
-      const mat = new THREE.MeshLambertMaterial({ vertexColors: true });
-      this.addLayer(g, mat, [item], { pickable: true, dimInShader: true });
-      if (k !== 'glass') continue;
-      // 窗格接在篩選變淡後面
-      const dim = mat.onBeforeCompile.bind(mat);
-      const dimKey = mat.customProgramCacheKey();
-      const glass = glassHook(FLOOR_HEIGHT, 0.42, 0.62, true);
-      mat.onBeforeCompile = (sh, r) => {
-        dim(sh, r);
-        glass.hook(sh);
-      };
-      mat.customProgramCacheKey = () => `${dimKey}|${glass.key}`;
+      if (k !== 'holo') g.setAttribute('instanceOwner', new THREE.InstancedBufferAttribute(owners.slice(), 3));
+      this.addLayer(g, mats[k], items, { pickable: k !== 'holo', ownDim: k !== 'holo' });
     }
+  }
+
+  /** 系列模組四種表面全城共用（同一個著色器程式）；換佈局不重建，dispose 才釋放 */
+  private makeFutureMats(): Record<Finish, THREE.Material> {
+    const dim = ownerDimHook(this.dimSky, DIM_MIX);
+    const solid = new THREE.MeshLambertMaterial({ vertexColors: true });
+    const glass = new THREE.MeshLambertMaterial({ vertexColors: true });
+    const glow = new THREE.MeshBasicMaterial({ vertexColors: true, toneMapped: false });
+    for (const m of [solid, glow]) {
+      m.onBeforeCompile = dim.hook;
+      m.customProgramCacheKey = () => dim.key;
+    }
+    const pane = glassHook(FLOOR_HEIGHT, 0.42, 0.62, true);
+    glass.onBeforeCompile = (sh) => {
+      dim.hook(sh);
+      pane.hook(sh);
+    };
+    glass.customProgramCacheKey = () => `${dim.key}|${pane.key}`;
+    return { solid, glass, glow, holo: holoMaterial() };
   }
 
   /**
@@ -24037,10 +24051,14 @@ export class CityScene {
     items: ({ b: Building; color: THREE.Color; w?: number; h?: number } & Omit<Decor, 'color'>)[],
     // dimInShader：有貼圖的材質，篩選改在 shader 裡變淡（見 dimInShader）
     // accent：建築模型的點綴色格逐棟換色（S35 照負責人），colors 跟 items 一一對應
-    opts: { pickable?: boolean; ghost?: boolean; shadow?: boolean; dimInShader?: boolean; accent?: { cells: [number, number][]; flipY: boolean; colors: THREE.Color[] } }
+    // ownDim：材質自己讀 instanceDim（AI 城系列模組的 ownerDimHook），這裡只建屬性、不改材質
+    opts: { pickable?: boolean; ghost?: boolean; shadow?: boolean; dimInShader?: boolean; ownDim?: boolean; accent?: { cells: [number, number][]; flipY: boolean; colors: THREE.Color[] } }
   ) {
     let dim: THREE.InstancedBufferAttribute | undefined;
-    if (opts.dimInShader && items.length) {
+    if (opts.ownDim && items.length) {
+      dim = new THREE.InstancedBufferAttribute(new Float32Array(items.length), 1);
+      geo.setAttribute('instanceDim', dim);
+    } else if (opts.dimInShader && items.length) {
       dim = new THREE.InstancedBufferAttribute(new Float32Array(items.length), 1);
       geo.setAttribute('instanceDim', dim);
       const a = opts.accent;
@@ -24151,6 +24169,7 @@ export class CityScene {
     this.layers = [];
     this.props = [];
     this.signs = [];
+    this.arrivalBoards.clear();
     this.signals = null;
     this.carGroups = [];
   }
@@ -25601,10 +25620,12 @@ export class CityScene {
     // 車這格動完才算提示，跟按 F 時看到的車位置一致
     this.checkRunOver();
     this.updateCarHint();
-    const label = this.hopHint() ?? this.railPrompt() ?? this.costcoPromptLabel();
+    const hop = this.hopHint();
+    const rail = hop ? null : this.railPrompt();
+    const label = hop ?? rail ?? this.costcoPromptLabel();
     if (label !== this.lastPromptLabel) {
       this.lastPromptLabel = label;
-      this.events.promptLabel?.(label);
+      this.events.promptLabel?.(label, rail !== null);
     }
     this.updateHopRecovery(dt);
     this.updateHopCrashCamera(dt);
