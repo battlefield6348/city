@@ -5,9 +5,10 @@
 // 儲存後這款變成我的車；取消或 Esc 不存。鏡頭在場景（拖曳畫面繞著車轉）。只做外觀（使用者 2026-12-02 再確認：性能不做）。
 import { computed, reactive, ref, watch } from 'vue';
 import { isMoto, MY_VEHICLES } from './myVehicle';
-import { CAMBERS, FINISHES, HEIGHTS, LIGHTS, LIVERIES, NEON_FX, NEONS, PAINTS, RIM_STYLES, RIMS, SPOILERS, STOCK_MOD, TINTS, WHEEL_SIZES, WRAPS, sameMod, type CarMod } from './carMod';
+import { CAMBERS, FINISHES, HEIGHTS, LIGHTS, LIVERIES, BOXES, NEON_FX, NEONS, PAINTS, RIM_STYLES, RIMS, SEATS, SPOILERS, STOCK_MOD, TINTS, WHEEL_SIZES, WRAPS, sameMod, type CarMod, type ModSupport } from './carMod';
 
-const props = defineProps<{ mods: Record<string, CarMod>; vehicle: string }>();
+// support：這款車能改哪些（場景照模型零件算，S226 後續）；沒給或回 null（模型還沒載好）就照車款判斷兩輪、其他全開
+const props = defineProps<{ mods: Record<string, CarMod>; vehicle: string; support?: (name: string) => ModSupport | null }>();
 const emit = defineEmits<{ preview: [vehicle: string, mod: CarMod]; save: [vehicle: string, mod: CarMod]; close: []; light: [minute: number | null]; focus: [tab: string, auto: boolean] }>();
 
 const list = MY_VEHICLES;
@@ -31,7 +32,7 @@ type Key = keyof CarMod;
 type Opt = { name: string; value: unknown; color?: string; glow?: boolean; desc?: string };
 // custom：最後多一張「自訂」卡片，點了開調色盤（S226，色票以外的顏色）
 type Slot = { key: Key; label: string; desc: string; options: Opt[]; off?: (d: CarMod) => string | null; custom?: boolean };
-type Tab = 'paint' | 'rim' | 'stance' | 'aero' | 'light' | 'glass' | 'neon';
+type Tab = 'paint' | 'rim' | 'stance' | 'aero' | 'light' | 'glass' | 'neon' | 'seat' | 'frame' | 'box';
 const colors = (list: { name: string; hex: string }[], stock: string, glow = false): Opt[] => [{ name: stock, value: null }, ...list.map((c) => ({ name: c.name, value: c.hex, color: c.hex, glow }))];
 const FINISH_DESC: Record<string, string> = {
   stock: '模型原本的樣子，不加反光。',
@@ -55,7 +56,8 @@ const WRAP_DESC: Record<string, string> = {
   carbon: '黑色斜紋碳纖維，帶一層亮面。',
   camo: '叢林四色迷彩，不反光。'
 };
-const CATS: { key: Tab; label: string; icon: string; slots: Slot[] }[] = [
+type Cat = { key: Tab; label: string; icon: string; slots: Slot[] };
+const CAR_CATS: Cat[] = [
   { key: 'paint', label: '車身', icon: '🎨', slots: [
     { key: 'paint', label: '烤漆', desc: '整片車身換成這個顏色；機車只上在車殼。最後一張可以自己調顏色。', options: colors(PAINTS, '原廠'), custom: true },
     { key: 'finish', label: '漆面', desc: '漆面質感，白天晚上反光會跟著變；左上可以切光線看。', options: FINISHES.map((f) => ({ name: f.name, value: f.value, desc: FINISH_DESC[f.value] })), off: (d) => (d.wrap !== 'none' ? '貼了膜，漆面看不到' : null) },
@@ -80,15 +82,36 @@ const CATS: { key: Tab; label: string; icon: string; slots: Slot[] }[] = [
     { key: 'neonFx', label: '效果', desc: '恆亮、呼吸或跑馬換色。', options: NEON_FX.map((f) => ({ name: f.name, value: f.value })), off: (d) => (d.neon ? null : '先選霓虹燈顏色') }
   ] }
 ];
+// 機車自己的類別（2026-12-02 使用者：機車應該有各自的零件可以改）：車身照汽車那套（只上車殼）、座墊、車架／輪框、大燈光色加光暈、底盤霓虹
+const BIKE_CATS: Cat[] = [
+  CAR_CATS[0]!,
+  { key: 'seat', label: '座墊', icon: '💺', slots: [{ key: 'seat', label: '座墊', desc: '座墊皮革的顏色。', options: colors(SEATS, '原廠'), custom: true }] },
+  { key: 'frame', label: '車架', icon: '🔧', slots: [{ key: 'rim', label: '車架／輪框', desc: '車架、避震、輪框這些金屬件一起換色（輪胎不變）。', options: colors(RIMS, '原廠'), custom: true }] },
+  { key: 'box', label: '配件', icon: '🧳', slots: [{ key: 'box', label: '置物', desc: '後座裝箱子或籃子；外送箱只是顏色，不接單。', options: BOXES.map((b) => ({ name: b.name, value: b.value })) }] },
+  { key: 'light', label: '燈光', icon: '💡', slots: [{ key: 'light', label: '大燈', desc: '大燈光色，車頭一團光暈、前面路面照一片同色的光。', options: LIGHTS.map((l) => ({ name: l.name, value: l.hex, color: l.hex ?? undefined, glow: true })) }] },
+  CAR_CATS.find((c) => c.key === 'neon')!
+];
 // 兩輪的（摩托車、NSR）模型是一整塊：輪框、懸吊、空力沒作用（S224 審查），格子打叉
-const TWO_WHEEL = MY_VEHICLES.filter((v) => isMoto(v.name)).map((v) => v.name as string); // 兩輪的（myVehicle.ts 的 moto）
-const locked = (key: Tab) => TWO_WHEEL.includes(current.value.name) && ['rim', 'stance', 'aero'].includes(key);
+const support = computed<ModSupport | null>(() => props.support?.(current.value.name) ?? null);
+const bike = computed(() => support.value?.bike ?? isMoto(current.value.name));
+const CATS = computed(() => (bike.value ? BIKE_CATS : CAR_CATS));
+// 汽車鎖起來的類別與原因（照模型零件）；機車的類別本來就只列改得到的
+const lockReason = (key: Tab): string | null => {
+  const s = support.value;
+  if (bike.value || !s) return null;
+  if ((key === 'stance' || key === 'rim') && !s.wheels) return '這款的輪子跟車身連在一起，換不了';
+  if (key === 'aero' && !s.spoiler) return '這款找不到裝尾翼的位置';
+  if (key === 'glass' && !s.glass) return '這款沒有分開的車窗';
+  if (key === 'light' && !s.light) return '這款的大燈畫在車身上，換不了顏色';
+  return null;
+};
+const locked = (key: Tab) => !!lockReason(key);
 const tab = ref<Tab>('paint');
 const slotIdx = ref(0);
-const cat = computed(() => CATS.find((c) => c.key === tab.value)!);
+const cat = computed(() => CATS.value.find((c) => c.key === tab.value) ?? CATS.value[0]!);
 const slot = computed(() => cat.value.slots[slotIdx.value] ?? cat.value.slots[0]!);
 watch(tab, () => (slotIdx.value = 0));
-watch(current, () => { if (locked(tab.value)) tab.value = 'paint'; });
+watch(current, () => { if (locked(tab.value) || !CATS.value.some((c) => c.key === tab.value)) tab.value = 'paint'; });
 
 const valueOf = (key: Key) => draft.value[key] as unknown;
 const pick = (key: Key, v: unknown) => ((draft.value as Record<Key, unknown>)[key] = v);
@@ -101,7 +124,7 @@ const offReason = computed(() => slot.value.off?.(draft.value) ?? null);
 
 // 改裝清單：跟原廠不一樣的項目
 const changes = computed(() =>
-  CATS.flatMap((c) => (locked(c.key) ? [] : c.slots.filter((s) => draft.value[s.key] !== STOCK_MOD[s.key]).map((s) => ({ cat: c.label, slot: s.label, name: s.options.find((o) => o.value === draft.value[s.key])?.name ?? (s.custom ? `自訂 ${String(draft.value[s.key])}` : '—') }))))
+  CATS.value.flatMap((c) => (locked(c.key) ? [] : c.slots.filter((s) => draft.value[s.key] !== STOCK_MOD[s.key]).map((s) => ({ cat: c.label, slot: s.label, name: s.options.find((o) => o.value === draft.value[s.key])?.name ?? (s.custom ? `自訂 ${String(draft.value[s.key])}` : '—') }))))
 );
 const showList = ref(false);
 const dirty = computed(() => !sameMod(draft.value, saved(current.value.name)) || current.value.name !== props.vehicle);
@@ -143,7 +166,7 @@ const scrollStrip = (d: number) => strip.value?.scrollBy({ left: d * 300, behavi
     <section class="card info-card">
       <div class="card-title">車輛</div>
       <dl class="rows">
-        <div><dt>類型</dt><dd>{{ TWO_WHEEL.includes(current.name) ? '機車' : '汽車' }}</dd></div>
+        <div><dt>類型</dt><dd>{{ bike ? '機車' : '汽車' }}</dd></div>
         <div><dt>已改裝</dt><dd>{{ changes.length }} 項</dd></div>
       </dl>
       <div class="card-title sub">光線</div>
@@ -160,7 +183,7 @@ const scrollStrip = (d: number) => strip.value?.scrollBy({ left: d * 300, behavi
     <section class="card side">
       <div class="card-title">改裝選項 <b>{{ cat.label }}</b></div>
       <div class="grid" role="tablist" aria-label="改裝類別">
-        <button v-for="c in CATS" :key="c.key" type="button" role="tab" class="cell" :class="{ on: tab === c.key, x: locked(c.key) }" :aria-selected="tab === c.key" :disabled="locked(c.key)" :title="locked(c.key) ? `${c.label}（機車不能改）` : c.label" :data-testid="`car-mod-tab-${c.key}`" @click="tab = c.key">
+        <button v-for="c in CATS" :key="c.key" type="button" role="tab" class="cell" :class="{ on: tab === c.key, x: locked(c.key) }" :aria-selected="tab === c.key" :disabled="locked(c.key)" :title="lockReason(c.key) ? `${c.label}（${lockReason(c.key)}）` : c.label" :data-testid="`car-mod-tab-${c.key}`" @click="tab = c.key">
           <span class="cell-icon" aria-hidden="true">{{ locked(c.key) ? '✕' : c.icon }}</span>
           <span class="cell-label">{{ c.label }}</span>
         </button>

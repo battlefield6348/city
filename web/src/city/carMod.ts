@@ -8,6 +8,7 @@ export type { Finish, Livery, Wrap };
 
 export type NeonFx = 'steady' | 'breath' | 'chase';
 export type RimStyle = 'stock' | 'default' | 'dark' | 'racing' | 'truck'; // 輪框造型：原廠，或換 Kenney Car Kit 的輪子
+export type BikeBox = null | 'top' | 'pink' | 'green' | 'side' | 'crate'; // 機車配件（S226 後續）：後箱、外送箱兩色、側箱、菜籃
 export type Spoiler = null | 'a' | 'b'; // 尾翼：Kenney Car Kit 的 debris-spoiler-a／b
 
 export interface CarMod {
@@ -26,9 +27,24 @@ export interface CarMod {
   livery: Livery; // 拉花（S226）：無、上下雙色、雙條紋、側邊飾條、車頭異色
   paint2: string | null; // 拉花的第二色（S226），null 是沒選（拉花不畫）
   wrap: Wrap; // 貼膜（S226）：蓋過烤漆與漆面
+  box: BikeBox; // 機車配件（S226 後續）
+  seat: string | null; // 機車座墊顏色（S226），null 是原廠；機車的車架顏色共用 `rim`
 }
 
-export const STOCK_MOD: CarMod = { paint: null, neon: null, neonFx: 'steady', rim: null, wheel: 1, height: 0, camber: 0, light: null, tint: 0, rimStyle: 'stock', spoiler: null, finish: 'stock', livery: 'none', paint2: null, wrap: 'none' };
+/**
+ * 一款車能改哪些（S226 後續，2026-12-02 使用者：很多機車、車款不適用改車選項）：場景照模型零件分類算（`CityScene.modSupport`），
+ * 面板照它決定顯示哪些類別、哪些鎖起來寫原因。`bike` 是兩輪（座墊、車架分區）；其他是汽車模型裡找不找得到那種零件。
+ */
+export interface ModSupport {
+  bike: boolean;
+  wheels: boolean; // 輪子是獨立零件（輪框造型、尺寸、懸吊、外傾角才改得到）
+  rim: boolean; // 有輪框零件（輪框顏色）
+  glass: boolean; // 有車窗（隔熱紙）
+  light: boolean; // 有大燈零件（大燈顏色；機車另外畫光暈，一定可以）
+  spoiler: boolean; // 找得到車尾上緣（尾翼）
+}
+
+export const STOCK_MOD: CarMod = { paint: null, neon: null, neonFx: 'steady', rim: null, wheel: 1, height: 0, camber: 0, light: null, tint: 0, rimStyle: 'stock', spoiler: null, finish: 'stock', livery: 'none', paint2: null, wrap: 'none', box: null, seat: null };
 
 export const PAINTS: { name: string; hex: string }[] = [
   { name: '珍珠白', hex: '#f4f4f0' },
@@ -104,6 +120,22 @@ export const RIMS: { name: string; hex: string }[] = [
   { name: '紅', hex: '#c8102e' },
   { name: '電光藍', hex: '#2e8bff' }
 ];
+export const BOXES: { name: string; value: BikeBox }[] = [
+  { name: '無', value: null },
+  { name: '後箱', value: 'top' },
+  { name: '外送箱（粉）', value: 'pink' },
+  { name: '外送箱（綠）', value: 'green' },
+  { name: '側箱', value: 'side' },
+  { name: '菜籃', value: 'crate' }
+];
+export const SEATS: { name: string; hex: string }[] = [
+  { name: '黑皮', hex: '#1d1d1f' },
+  { name: '咖啡', hex: '#5a3a26' },
+  { name: '酒紅', hex: '#6e1423' },
+  { name: '奶茶', hex: '#c9a982' },
+  { name: '白', hex: '#e8e6e1' },
+  { name: '格紋紅', hex: '#b3202a' }
+];
 export const WHEEL_SIZES: { name: string; value: number }[] = [
   { name: '小', value: 0.9 },
   { name: '原廠', value: 1 },
@@ -158,7 +190,9 @@ export function parseCarMod(raw: unknown): CarMod {
     finish: pick(o.finish, FINISHES, STOCK_MOD.finish),
     livery: pick(o.livery, LIVERIES, STOCK_MOD.livery),
     paint2: color(o.paint2),
-    wrap: pick(o.wrap, WRAPS, STOCK_MOD.wrap)
+    wrap: pick(o.wrap, WRAPS, STOCK_MOD.wrap),
+    box: pick(o.box, BOXES, STOCK_MOD.box),
+    seat: color(o.seat)
   };
 }
 

@@ -144,7 +144,7 @@ import { markSite, siteMeshes } from './pixel/SitePixel';
 import { NPC_CHAR } from './pixel/npcSprite';
 import { disposeGondolaKit, gondolaKit, GondolaModel, type GondolaKit } from './gondolaModel';
 import { boardAt, BOARD_POINT, CABIN, cabinAt, cabinStep, DOOR_PASS, fenceAt, fenceOut, fromCabin, gondolaFor, openCabinAt, toCabin, type CabinPoint, type Gondola } from './gondola';
-import { bakeBike, mountainVehicle } from './mountainVehicles';
+import { bakeBike, bakeByMaterial, mountainVehicle } from './mountainVehicles';
 import { KR, paintSubRoad } from './subRoadModel';
 import { mountainGround, mountainPaved, mountainSurface } from './mountain';
 import { drawBeach, WATER_Y, type BeachView, type SeaSun } from './beachModel';
@@ -229,7 +229,7 @@ import { BIKE_RESPAWN, bikeSpots } from './bikes';
 import { roadTiles, type TileKind } from './roadTiles';
 import { DEFAULT_MOTO, DEFAULT_VEHICLE, isMoto, MY_VEHICLES, SUMMON_COOLDOWN } from './myVehicle';
 import { addFinish, FINISH_CODE, LIVERY_CODE, NO_FINISH, setFinish, WRAP_CODE, type FinishLook } from './carFinish';
-import { bodyParts, isStock, loadCarMods, paintFactor, saveCarMods, STOCK_MOD, type CarMod, type NeonFx, type RimStyle } from './carMod';
+import { bodyParts, isStock, loadCarMods, paintFactor, saveCarMods, STOCK_MOD, type CarMod, type ModSupport, type NeonFx, type RimStyle } from './carMod';
 import { HALL, HALL_SLOTS, HALL_TURNTABLE, HALL_Y, fromHall, garageLiftPose, hallBounds, hallLiftPose, inHall, liftAt, onGarageLift, onHallLift, onTurntable, type LiftDir } from './garageHall';
 import { buildHall, dropHall, type HallView } from './garageHallModel';
 import { randomCar, summonSlot, summonSlots, type SummonKind } from './summonWheel';
@@ -1982,6 +1982,20 @@ const CAR_KIT_URL = `${import.meta.env.BASE_URL}models/car-kit/`; // S224 改裝
 const KIT_WHEELS = { default: 'wheel-default', dark: 'wheel-dark', racing: 'wheel-racing', truck: 'wheel-truck' } as const;
 const KIT_WHEEL_D = 0.6; // Kenney 輪子原檔直徑（軸朝 x）
 const KIT_SPOILER_W = { a: 1.1, b: 1.0 } as const; // 尾翼原檔寬
+// 機車配件（S226 後續，Poly Pizza CC0）：`fitAccessory` 置中、底貼 0、縮到最大邊 1，場景再照 `size`（寬 x、高 y、長 z，世界單位）拉
+const BIKE_ACC = {
+  top: { file: 'bike-topbox', size: [0.13, 0.1, 0.11] },
+  side: { file: 'bike-sidecase', size: [0.035, 0.1, 0.13] },
+  crate: { file: 'bike-crate', size: [0.13, 0.06, 0.12] }
+} as const;
+function fitAccessory(meshes: KitMesh[]): KitMesh[] {
+  const box = new THREE.Box3();
+  for (const km of meshes) { km.geo.computeBoundingBox(); box.union(km.geo.boundingBox!); }
+  const size = box.getSize(new THREE.Vector3());
+  const m = new THREE.Matrix4().makeScale(1 / size.x, 1 / size.y, 1 / size.z).multiply(new THREE.Matrix4().makeTranslation(-(box.min.x + box.max.x) / 2, -box.min.y, -(box.min.z + box.max.z) / 2));
+  for (const km of meshes) { km.geo.applyMatrix4(m); km.geo.computeBoundingBox(); }
+  return meshes;
+}
 type KitRim = Exclude<RimStyle, 'stock'>; // 換成 Kenney 輪子的造型（KIT_WHEELS 的 key）
 type AircraftKit = { heli: HeliKit; plane: ModelPart[] };
 const disposeAircraft = (k: AircraftKit) => [k.heli.body, k.heli.rotor, k.plane].forEach(disposeParts);
@@ -2162,11 +2176,15 @@ const SHOW_FOCUS: Record<string, ShowFocus> = {
   aero: { a: Math.PI - 0.6, r: 1.9, y: 0.6, ly: 0.22 },
   light: { a: 0.3, r: 1.5, y: 0.28, ly: 0.14 },
   glass: { a: 1.05, r: 1.7, y: 0.42, ly: 0.24 },
-  neon: { a: Math.PI / 2 + 0.35, r: 1.9, y: 0.1, ly: 0.04 }
+  neon: { a: Math.PI / 2 + 0.35, r: 1.9, y: 0.1, ly: 0.04 },
+  box: { a: Math.PI - 0.7, r: 1.4, y: 0.45, ly: 0.2 }, // 機車配件：斜後方
+  seat: { a: 1.2, r: 1.3, y: 0.5, ly: 0.22 }, // 機車座墊（S226 後續）：斜後上方往下看
+  frame: { a: Math.PI / 2, r: 1.4, y: 0.2, ly: 0.14 } // 機車車架：正側面
 };
 const SHOWROOM_CARS = ['classic-super', 'muscle-modern', 'muscle-classic', 'jdm-gt', 'jdm-rotary', 'luxury-sedan'];
 // S226 台灣常見車款（使用者挑；只當我的車／我的機車、改裝預覽，不進車流）：第一款小綿羊是兩輪（drive.ts 的 SCOOTER125_VARIANT）；
 // Kenney 的兩款（發財車、垃圾車）在 car-kit，其他在 poly-pizza
+const SCOOTER_ZONES: Record<string, number> = { HARDblue: 1, 'Material.001': 2, HARDorange: 3, gray: 3 }; // 小綿羊材質 → paintMask（1 車殼、2 座墊、3 車架輪框）
 const TAIWAN_CARS = ['scooter125', 'kei-truck', 'one-ton', 'city-car', 'taxi-tw', 'garbage-truck', 'city-bus'];
 const TAIWAN_FILES: Record<string, string> = { 'kei-truck': 'car-kit/truck-flat', 'garbage-truck': 'car-kit/garbage-truck' };
 const VEHICLES = [...CAR_MODELS, 'motorcycle', 'ae86', 'nsr250r', 'bicycle', 'scooter', 'officeChair', 'ambulance', 'towtruck', 'horse', ...SHOWROOM_CARS, ...TAIWAN_CARS];
@@ -2272,6 +2290,7 @@ function makeCockpit(scene: THREE.Scene) {
 } // 騎士、後座的腳底離路面多高（坐姿動作的原點在腳底）
 const PILLION_BACK = 0.14; // 後座比騎士往後多少
 const PARKED_LEAN = -0.15; // 停著的摩托車用側柱往左斜
+const BIKE_LAMP_Y = 0.24; // 機車大燈離地高（約 0.9 公尺，S226 後續）
 const FALLEN_LEAN = -1.4; // 摔倒的腳踏車、滑板車（S158）往左躺在地上
 const MOTO_SEATS = 1; // 摩托車除了騎士只坐一個人
 
@@ -2930,9 +2949,10 @@ export class CityScene {
   private showroom: { yaw: number; dragAt: number; focusAt: number; focus: ShowFocus; auto: boolean; r: number; y: number; ly: number } | null = null;
   private carModBayOn = false;
   private neonGlow: THREE.Mesh | null = null;
+  private bikeLight: THREE.Group | null = null; // 機車大燈光色（S226 後續）：車頭一團光暈加前方路面一片光，掛在車的矩陣下
   // S224 改裝零件：Kenney 輪子與尾翼（載好才有），畫在我的車與轉盤上那台（key：mine／display），換設定才重建
-  private modKit: { wheels: Record<KitRim, KitMesh[]>; spoilers: Record<'a' | 'b', KitMesh[]> } | null = null;
-  private modExtras = new Map<string, { cfg: string; root: THREE.Group; wheels: THREE.Object3D[]; spoiler: THREE.Object3D | null; mats: THREE.MeshLambertMaterial[] }>();
+  private modKit: { wheels: Record<KitRim, KitMesh[]>; spoilers: Record<'a' | 'b', KitMesh[]>; acc: Record<'top' | 'side' | 'crate', KitMesh[]> } | null = null;
+  private modExtras = new Map<string, { cfg: string; root: THREE.Group; wheels: THREE.Object3D[]; spoiler: THREE.Object3D | null; boxes: THREE.Group[]; mats: THREE.MeshLambertMaterial[] }>();
   private disposed = false;
   private pings = new Map<number, { tag: CSS2DObject; timer: number }>(); // 標記：誰標的 → 畫面上那個
   // 城市居民（S53）：模型模板、居民狀態、每個人畫出來的角色、這格收到的嚇人事件
@@ -3697,11 +3717,17 @@ export class CityScene {
     // 改裝零件（S224）：不擋載入畫面，載好就有（沒有的話輪框造型、尾翼照原廠）
     {
       const names = [...Object.values(KIT_WHEELS), 'debris-spoiler-a', 'debris-spoiler-b'];
-      Promise.all(names.map((n) => loadMeshes(loader, `${CAR_KIT_URL}${n}.glb`)))
+      const acc = Object.values(BIKE_ACC).map((a) => loadMeshes(loader, `${POLY_URL}${a.file}.glb`).then(fitAccessory));
+      Promise.all([...names.map((n) => loadMeshes(loader, `${CAR_KIT_URL}${n}.glb`)), ...acc])
         .then((all) => {
           if (this.disposed) return all.forEach((ms) => ms.forEach((km) => km.geo.dispose()));
           const keys = Object.keys(KIT_WHEELS) as KitRim[];
-          this.modKit = { wheels: Object.fromEntries(keys.map((k, i) => [k, all[i]!])) as Record<KitRim, KitMesh[]>, spoilers: { a: all[keys.length]!, b: all[keys.length + 1]! } };
+          const n = keys.length + 2;
+          this.modKit = {
+            wheels: Object.fromEntries(keys.map((k, i) => [k, all[i]!])) as Record<KitRim, KitMesh[]>,
+            spoilers: { a: all[keys.length]!, b: all[keys.length + 1]! },
+            acc: { top: all[n]!, side: all[n + 1]!, crate: all[n + 2]! }
+          };
         })
         .catch((err) => console.error('改裝零件載入失敗，輪框造型、尾翼照原廠', err));
     }
@@ -3711,7 +3737,9 @@ export class CityScene {
       if (f) return Promise.resolve(splitWheels(fitVehicle(0, CAR_LENGTH[m]!)(f)));
       const url = `${import.meta.env.BASE_URL}models/${TAIWAN_FILES[m] ?? `poly-pizza/${m}`}.glb`;
       const len = m === 'scooter125' ? 2 * MOTO.body.len : CAR_LENGTH[m]!;
-      return loadMeshes(loader, url).then((meshes) => splitWheels(fitVehicle(0, len)(showroomCar(meshes)))).catch((err) => (console.error(`車款 ${m} 載入失敗`, err), null));
+      // 小綿羊（S226 後續）：每塊材質一個顏色，整台合成一塊、照材質分出車殼／座墊／車架（座墊、車架才能分開改色）
+      const prep = m === 'scooter125' ? (ms: KitMesh[]) => fitVehicle(0, len)(bakeByMaterial(ms, SCOOTER_ZONES)) : (ms: KitMesh[]) => splitWheels(fitVehicle(0, len)(showroomCar(ms)));
+      return loadMeshes(loader, url).then(prep).catch((err) => (console.error(`車款 ${m} 載入失敗`, err), null));
     });
     this.track(Promise.all([...cars, moto, ae86, nsr, bicycle, scooter, chair, ambulance, tow, null, ...showroom, ...taiwan])
       .then((all) => this.useKit(Object.fromEntries(VEHICLES.flatMap((m, i) => (all[i] ? [[m, all[i]]] : []))), disposeKit, (k) => (this.carKit = k)))
@@ -21673,7 +21701,7 @@ export class CityScene {
     if (this.officeRoom) dropOfficeObject(this.scene, this.officeRoom);
     if (this.hallView) dropHall(this.scene, this.hallView);
     for (const x of this.modExtras.values()) this.dropModExtras(x);
-    if (this.modKit) for (const kms of [...Object.values(this.modKit.wheels), ...Object.values(this.modKit.spoilers)]) for (const km of kms) { km.geo.dispose(); km.map?.dispose(); }
+    if (this.modKit) for (const kms of [...Object.values(this.modKit.wheels), ...Object.values(this.modKit.spoilers), ...Object.values(this.modKit.acc)]) for (const km of kms) { km.geo.dispose(); km.map?.dispose(); }
     if (this.officeKit) Object.values(this.officeKit).forEach(disposeParts);
     if (this.bikeProps) dropModel(this.scene, this.bikeProps);
     cancelAnimationFrame(this.frame);
@@ -21742,6 +21770,12 @@ export class CityScene {
     if (this.neonGlow) {
       this.neonGlow.geometry.dispose();
       (this.neonGlow.material as THREE.Material).dispose();
+    }
+    if (this.bikeLight) {
+      for (const o of this.bikeLight.children) {
+        (o as THREE.Mesh | THREE.Sprite).geometry.dispose();
+        ((o as THREE.Mesh | THREE.Sprite).material as THREE.Material).dispose();
+      }
     }
     this.glowMap.dispose();
     this.headlightMat.dispose();
@@ -23442,6 +23476,7 @@ export class CityScene {
     const cam = this.camera.position;
     const sphere = this.cullSphere;
     if (this.neonGlow) this.neonGlow.visible = false;
+    if (this.bikeLight) this.bikeLight.visible = false;
     for (const x of this.modExtras.values()) x.root.visible = false;
     for (const grp of this.carGroups) {
       const { meshes, cars, lift, display } = grp;
@@ -23475,6 +23510,7 @@ export class CityScene {
         const mod = c.burnt ? null : this.modFor(c);
         this.drawModded(grp, i, m, mod, c.burnt ? BURNT : null, 'mine');
         if (mod?.neon) this.placeNeon(p, baseY, handlingOf(c.variant).body, mod.neon, mod.neonFx);
+        if (mod?.light && isMotorcycle(c.variant)) this.placeBikeLight(m, handlingOf(c.variant).body, mod.light);
         i++;
       });
       // 展廳轉盤上的我的車（S222，2026-12-01 使用者：轉盤上預設要是我的車）：只有自己看得到，照我的改裝（面板開著照預覽）跟著轉盤轉
@@ -23485,6 +23521,7 @@ export class CityScene {
         m.compose(pos.set(at.x, lift + HALL_Y + HALL_TURNTABLE.top, at.z), q.setFromEuler(euler.set(0, at.heading, 0)), scale);
         this.drawModded(grp, i, m, mod, null, 'display');
         if (mod.neon) this.placeNeon(at, HALL_Y + HALL_TURNTABLE.top, handlingOf(v).body, mod.neon, mod.neonFx);
+        if (mod.light && isMotorcycle(v)) this.placeBikeLight(m, handlingOf(v).body, mod.light);
         i++;
       }
       for (const mesh of meshes) {
@@ -23525,7 +23562,10 @@ export class CityScene {
       surface: mod.wrap !== 'none' ? WRAP_CODE[mod.wrap] : FINISH_CODE[mod.finish],
       livery: mod.paint2 ? LIVERY_CODE[mod.livery] : 0,
       painted: !!coat,
-      color2: mod.paint2 ? paint(mod.paint2) : null
+      color2: mod.paint2 ? paint(mod.paint2) : null,
+      // 機車零件（S226 後續）：座墊、車架／輪框直接換頂點色（只有帶 paintMask 分區的機車吃得到，汽車沒有這兩個屬性）
+      seat: mod.seat ? new THREE.Color(mod.seat) : null,
+      frame: mod.rim ? new THREE.Color(mod.rim) : null
     };
     const kitWheels = !!mod && mod.rimStyle !== 'stock' && !!this.modKit && grp.shape.wheels.length > 0; // 換成 Kenney 的輪子：原廠的藏起來
     if (mod && this.modKit) this.drawModExtras(key, grp, m, mod);
@@ -23562,8 +23602,10 @@ export class CityScene {
     const { shape, wheelR } = grp;
     const wantWheels = mod.rimStyle !== 'stock' && shape.wheels.length > 0;
     const wantSpoiler = !!mod.spoiler && !!shape.tail && shape.width > 0;
-    if (!wantWheels && !wantSpoiler) return;
-    const cfg = `${grp.name}|${mod.rimStyle}|${mod.spoiler}`;
+    const bike = isMotorcycle(VEHICLES.indexOf(grp.name));
+    const wantBox = bike && !!mod.box && !!shape.tail;
+    if (!wantWheels && !wantSpoiler && !wantBox) return;
+    const cfg = `${grp.name}|${mod.rimStyle}|${mod.spoiler}|${mod.box}`;
     let x = this.modExtras.get(key);
     if (!x || x.cfg !== cfg) {
       if (x) this.dropModExtras(x);
@@ -23580,10 +23622,22 @@ export class CityScene {
         root.add(g);
         return g;
       };
-      const wheels = wantWheels ? shape.wheels.map(() => build(kit.wheels[mod.rimStyle as KitRim])) : [];
-      const spoiler = wantSpoiler ? build(kit.spoilers[mod.spoiler!], true) : null;
+      const wheels = wantWheels && !bike ? shape.wheels.map(() => build(kit.wheels[mod.rimStyle as KitRim])) : [];
+      const spoiler = wantSpoiler && !bike ? build(kit.spoilers[mod.spoiler!], true) : null;
+      const boxes: THREE.Group[] = [];
+      if (wantBox) {
+        const kind = mod.box === 'side' ? 'side' : mod.box === 'crate' ? 'crate' : 'top';
+        const [w, h, l] = BIKE_ACC[kind].size;
+        for (const side of kind === 'side' ? [-1, 1] : [0]) {
+          const g = build(kit.acc[kind]);
+          if (mod.box === 'pink' || mod.box === 'green') g.traverse((n) => n instanceof THREE.Mesh && (n.material as THREE.MeshLambertMaterial).color.set(mod.box === 'pink' ? '#ff5fa2' : '#2fbf5f'));
+          g.scale.set(w, h, l);
+          g.userData.side = side;
+          boxes.push(g);
+        }
+      }
       this.scene.add(root);
-      x = { cfg, root, wheels, spoiler, mats };
+      x = { cfg, root, wheels, spoiler, boxes, mats };
       this.modExtras.set(key, x);
     }
     x.root.matrix.copy(m);
@@ -23597,6 +23651,13 @@ export class CityScene {
       o.rotation.set(0, s.c.x < 0 ? Math.PI : 0, mod.camber, 'YXZ');
       o.scale.setScalar(((2 * s.r) / KIT_WHEEL_D) * mod.wheel);
     });
+    // 機車配件：後箱、菜籃坐在後座上，側箱掛在後輪上方兩側
+    if (shape.tail) for (const g of x.boxes) {
+      const side = g.userData.side as number;
+      // 車尾最高點是尾燈上緣，箱子底往下壓 0.06 才貼著後座（瀏覽器截圖對過小綿羊與重機）
+      if (side) g.position.set(side * (shape.width / 2 + BIKE_ACC.side.size[0] / 2), shape.tail.y - 0.17, shape.tail.z + 0.12);
+      else g.position.set(0, shape.tail.y - 0.06, shape.tail.z + 0.1);
+    }
     if (x.spoiler && shape.tail) {
       x.spoiler.position.set(0, shape.tail.y + bodyRise(mod, wheelR) - 0.02, shape.tail.z);
       x.spoiler.scale.setScalar((shape.width * 0.8) / KIT_SPOILER_W[mod.spoiler!]);
@@ -23637,6 +23698,47 @@ export class CityScene {
     g.rotation.set(-Math.PI / 2, p.heading, 0);
     g.scale.set(body.w * 2 + 0.9, body.len * 2 + 0.8, 1);
     g.visible = true;
+  }
+
+  /**
+   * 機車大燈換光色（S226 後續）：機車模型的大燈不是獨立零件（整台合成一塊），改成在車頭疊一團疊加光暈、前方路面照一片同色的光。
+   * 只有我的機車一台，跟底盤霓虹一樣共用路燈的光暈貼圖；`m` 是車的矩陣（模型座標，車頭 +z）。
+   */
+  private placeBikeLight(m: THREE.Matrix4, body: { len: number; w: number }, hex: string) {
+    if (!this.bikeLight) {
+      const g = new THREE.Group();
+      g.matrixAutoUpdate = false;
+      const halo = new THREE.Sprite(new THREE.SpriteMaterial({ map: this.glowMap, transparent: true, depthWrite: false, blending: THREE.AdditiveBlending }));
+      halo.name = 'halo';
+      const pool = new THREE.Mesh(new THREE.PlaneGeometry(1, 1), new THREE.MeshBasicMaterial({ map: this.glowMap, transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, opacity: 0.55 }));
+      pool.name = 'pool';
+      pool.rotation.x = -Math.PI / 2;
+      pool.renderOrder = 1;
+      g.add(halo, pool);
+      this.scene.add(g);
+      this.bikeLight = g;
+    }
+    const g = this.bikeLight;
+    const halo = g.getObjectByName('halo') as THREE.Sprite;
+    const pool = g.getObjectByName('pool') as THREE.Mesh;
+    (halo.material as THREE.SpriteMaterial).color.set(hex);
+    (pool.material as THREE.MeshBasicMaterial).color.set(hex);
+    halo.position.set(0, BIKE_LAMP_Y, body.len * 0.92);
+    halo.scale.setScalar(0.32);
+    pool.position.set(0, 0.03, body.len + 0.75);
+    pool.scale.set(1.1, 1.6, 1);
+    g.matrix.copy(m);
+    g.matrixWorldNeedsUpdate = true;
+    g.visible = true;
+  }
+
+  /** 這款車能改哪些（S226 後續）：照模型的零件分類；模型還沒載好回 null（面板先全開） */
+  modSupport(name: string): ModSupport | null {
+    const v = VEHICLES.indexOf(name);
+    const grp = this.carGroups.find((g) => g.name === name);
+    if (v < 0 || !grp) return null;
+    const kinds = new Set(grp.parts.map((p) => p.kind));
+    return { bike: isMotorcycle(v), wheels: grp.shape.wheels.length > 0, rim: kinds.has('rim'), glass: kinds.has('glass'), light: kinds.has('light'), spoiler: !!grp.shape.tail && grp.shape.width > 0 };
   }
 
   /** 開車停在車庫改裝區的框裡、幾乎停住（S201） */

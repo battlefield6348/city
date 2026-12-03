@@ -59,3 +59,8 @@
   - city-car.glb：「Car」by Poly by Google — https://poly.pizza/m/75h3mi6uHuC（國民車）
   - taxi-tw.glb：「Taxi」by Poly by Google — https://poly.pizza/m/fet47VieV0L（小黃）
   - city-bus.glb：「Bus」by Poly by Google — https://poly.pizza/m/4CPpvEmrMoF（公車）
+
+- 機車配件（S226 後續，2026-12-02 使用者選「後箱等配件」；CC0，不須標示，照樣記來源；原始檔未修改，載入時置中、縮放、染色）：
+  - bike-topbox.glb：「Cooler Box」by MilkAndBanana — https://poly.pizza/m/63CkYTkeQP（後箱、外送箱）
+  - bike-sidecase.glb：「Suit Case」by smallbigsquare — https://poly.pizza/m/7DsKpns9FM（側箱）
+  - bike-crate.glb：「Crate」by Kay Lousberg — https://poly.pizza/m/yCBoU0iyOk（菜籃）

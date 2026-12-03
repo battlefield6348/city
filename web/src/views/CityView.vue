@@ -2143,7 +2143,7 @@ onBeforeUnmount(offChange);
           @open-lab="openLabFromStudy"
           @close="studyDockOpen = false"
         />
-        <CityCarMod v-if="carModOpen" :mods="carModOpen.mods" :vehicle="carModOpen.vehicle" @preview="(v, m) => scene?.setCarModDraft(v, m)" @save="saveCarModNow" @close="closeCarMod" @light="carModLight" @focus="(t, a) => scene?.setShowroomFocus(t, a)" />
+        <CityCarMod v-if="carModOpen" :mods="carModOpen.mods" :vehicle="carModOpen.vehicle" :support="(n: string) => scene?.modSupport(n) ?? null" @preview="(v, m) => scene?.setCarModDraft(v, m)" @save="saveCarModNow" @close="closeCarMod" @light="carModLight" @focus="(t, a) => scene?.setShowroomFocus(t, a)" />
         <CityQuitCalc v-if="quitCalcOpen" @close="quitCalcOpen = false" />
         <CityNotebook v-if="notebookOpen" :players="notebookPlayers" @close="notebookOpen = false" @write="writeDeathNote" />
         <CityOffboardingScroll v-if="offboardingScrollOpen" @close="closeOffboardingScroll" />

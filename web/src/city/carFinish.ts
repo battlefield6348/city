@@ -7,6 +7,8 @@ import * as THREE from 'three';
  * 環境反射照半球光的天空／地面色、高光照第一盞平行光（太陽），所以白天夜晚自動跟著變。只有車身那幾塊零件會補。
  * 拉花與花紋照車的模型座標（`uBoxMin`／`uBoxSize` 正規化到 0～1：x 往車的左邊、y 往上、z 往車頭）。
  * 一整塊的機車（S226）帶頂點屬性 `paintMask`（1 是車殼）：烤漆、拉花、漆面、貼膜只上在車殼，座墊、輪胎、引擎照原色。
+ * 機車零件分區（S226 後續）：`paintMask` 2 是座墊、3 是車架／輪框，`instanceFinish.w` 的位元 1、2 表示座墊、車架有沒有換色，
+ * 換成 `instanceSeat`／`instanceFrame`（直接取代頂點色）。
  */
 export const FINISH_CODE = { stock: 0, gloss: 1, metallic: 2, pearl: 3, satin: 4, matte: 5 } as const;
 export const WRAP_CODE = { none: 0, chrome: 6, chameleon: 7, carbon: 8, camo: 9 } as const;
@@ -19,6 +21,8 @@ const VERT_HEAD = `attribute vec4 instanceFinish;
 attribute vec3 instanceColor2;
 #ifdef PAINT_MASK
 attribute float paintMask;
+attribute vec3 instanceSeat;
+attribute vec3 instanceFrame;
 #endif
 uniform vec3 uBoxMin;
 uniform vec3 uBoxSize;
@@ -39,11 +43,17 @@ vec3 finOwn = vec3(1.0);
 vMask = 1.0;
 vPaint2 = finOwn * instanceColor2;
 #ifdef PAINT_MASK
-  vMask = paintMask;
+  float finShell = abs(paintMask - 1.0) < 0.5 ? 1.0 : 0.0;
+  vMask = finShell;
   // 車殼：烤漆直接取代原本的頂點色（不是乘上去，紅色車殼噴藍色才不會變黑）
-  vPaint2 = mix(finOwn * instanceColor2, instanceColor2, paintMask);
+  vPaint2 = mix(finOwn * instanceColor2, instanceColor2, finShell);
   #ifdef USE_INSTANCING_COLOR
-    if (instanceFinish.z > 0.5) vColor.rgb = mix(finOwn, instanceColor, paintMask);
+    if (instanceFinish.z > 0.5) vColor.rgb = mix(finOwn, instanceColor, finShell);
+  #endif
+  #ifdef USE_COLOR
+    float finTrim = floor(instanceFinish.w + 0.5);
+    if (abs(paintMask - 2.0) < 0.5 && mod(finTrim, 2.0) > 0.5) vColor.rgb = instanceSeat;
+    if (abs(paintMask - 3.0) < 0.5 && finTrim > 1.5) vColor.rgb = instanceFrame;
   #endif
 #endif
 `;
@@ -150,7 +160,11 @@ export function addFinish(mesh: THREE.InstancedMesh, box: THREE.Box3) {
   geo.setAttribute('instanceColor2', new THREE.InstancedBufferAttribute(new Float32Array(n * 3).fill(1), 3));
   const mask = !!geo.getAttribute('paintMask');
   const mat = mesh.material as THREE.Material;
-  if (mask) mat.defines = { ...mat.defines, PAINT_MASK: '' };
+  if (mask) {
+    mat.defines = { ...mat.defines, PAINT_MASK: '' };
+    geo.setAttribute('instanceSeat', new THREE.InstancedBufferAttribute(new Float32Array(n * 3), 3));
+    geo.setAttribute('instanceFrame', new THREE.InstancedBufferAttribute(new Float32Array(n * 3), 3));
+  }
   const uniforms = { uBoxMin: { value: box.min.clone() }, uBoxSize: { value: box.getSize(new THREE.Vector3()) } };
   const prev = mat.onBeforeCompile;
   const prevKey = mat.customProgramCacheKey;
@@ -171,6 +185,8 @@ export interface FinishLook {
   livery: number; // LIVERY_CODE
   painted: boolean; // 這台有烤漆（車殼遮罩的機車才用得到）
   color2: THREE.Color | null; // 拉花第二色的 instance 顏色（已照烤漆換算），null 是白
+  seat?: THREE.Color | null; // 機車座墊換的顏色（車殼遮罩的機車才用得到），null 是原色
+  frame?: THREE.Color | null; // 機車車架／輪框換的顏色
 }
 export const NO_FINISH: FinishLook = { surface: 0, livery: 0, painted: false, color2: null };
 
@@ -178,8 +194,14 @@ export const NO_FINISH: FinishLook = { surface: 0, livery: 0, painted: false, co
 export function setFinish(mesh: THREE.InstancedMesh, i: number, look: FinishLook) {
   const a = mesh.geometry.getAttribute('instanceFinish') as THREE.InstancedBufferAttribute | undefined;
   if (!a) return false;
-  a.setXYZW(i, look.surface, look.livery, look.painted ? 1 : 0, 0);
+  a.setXYZW(i, look.surface, look.livery, look.painted ? 1 : 0, (look.seat ? 1 : 0) + (look.frame ? 2 : 0));
   a.needsUpdate = true;
+  for (const [name, c] of [['instanceSeat', look.seat], ['instanceFrame', look.frame]] as const) {
+    const t = mesh.geometry.getAttribute(name) as THREE.InstancedBufferAttribute | undefined;
+    if (!t || !c) continue;
+    t.setXYZ(i, c.r, c.g, c.b);
+    t.needsUpdate = true;
+  }
   const c = mesh.geometry.getAttribute('instanceColor2') as THREE.InstancedBufferAttribute;
   const c2 = look.color2;
   c.setXYZ(i, c2?.r ?? 1, c2?.g ?? 1, c2?.b ?? 1);
