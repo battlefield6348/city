@@ -242,6 +242,28 @@ export function flyerPose(lane: SkyLane, dir: 1 | -1, phase: number, t: number) 
   };
 }
 
+// 通緝時附近的無人機離開航道圍到玩家頭上（2026-12-03 使用者：被通緝附近無人機燈光變紅藍並聚集到玩家身邊）
+export const SWARM_MAX = 5;
+export const SWARM_RADIUS = 80; // 多遠內的會被叫來
+export const SWARM_IN = 3; // 飛過來要幾秒
+export const SWARM_OUT = 4; // 沒通緝了飛回航道要幾秒
+
+/** 挑最近的幾台（已經在追的優先留著，不會換來換去）；cands 是還在飛的 */
+export function pickSwarm(cands: { i: number; x: number; z: number }[], at: { x: number; z: number }, keep: ReadonlySet<number>): Set<number> {
+  const near = cands.map((c) => ({ i: c.i, d: Math.hypot(c.x - at.x, c.z - at.z) })).filter((c) => c.d <= SWARM_RADIUS || keep.has(c.i));
+  near.sort((a, b) => Number(keep.has(b.i)) - Number(keep.has(a.i)) || a.d - b.d);
+  return new Set(near.slice(0, SWARM_MAX).map((c) => c.i));
+}
+
+/** 圍在玩家頭上的第 k 台（共 n 台）：一圈慢慢轉、高低錯開，機頭朝玩家 */
+export function swarmSlot(k: number, n: number, t: number, at: { x: number; y: number; z: number }) {
+  const a = t * 0.45 + (k / Math.max(1, n)) * Math.PI * 2;
+  const r = 3.6 + (k % 2) * 0.8;
+  const x = at.x + Math.sin(a) * r;
+  const z = at.z + Math.cos(a) * r;
+  return { x, z, y: at.y + 3 + (k % 3) * 0.5 + Math.sin(t * 2 + k) * 0.12, heading: Math.atan2(at.x - x, at.z - z) };
+}
+
 export const FLYER_RESPAWN = 30; // 打下來的飛行車幾秒後回到航道
 const FALL_G = 7;
 

@@ -6,7 +6,7 @@ import { lookScale } from './futureLook';
 import { FX, NEON_HEAD, neonSwap } from './futureShaders';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 
-import { BLADE_TEXTS, FACADE_COLORS, KIT_GROUND, KIT_ROOF, cyberDecor, cyberWires, type CyberWires, type WireFoot, FLYER_GAP, FLYER_RESPAWN, flyerFall, flyerPose, skyLanes, type KitName, type Tower } from './cyberpunk';
+import { BLADE_TEXTS, FACADE_COLORS, KIT_GROUND, KIT_ROOF, cyberDecor, cyberWires, type CyberWires, type WireFoot, FLYER_GAP, FLYER_RESPAWN, flyerFall, flyerPose, pickSwarm, skyLanes, SWARM_IN, SWARM_OUT, swarmSlot, type KitName, type Tower } from './cyberpunk';
 import type { ModelPart } from './kitModel';
 import { cityHallBodies } from './cityHall';
 import { FLOOR_HEIGHT } from './model';
@@ -76,8 +76,10 @@ export function disposeCyberKit(kit: CyberKit) {
 
 export interface CyberCity {
   root: THREE.Group;
-  /** t 是電腦時間（秒）；回傳這格落地的被打下來的飛行車（場景照它爆炸） */
-  update(t: number): { x: number; y: number; z: number }[];
+  /** t 是電腦時間（秒）；chase 是被通緝的玩家（附近的無人機圍過去、閃紅藍燈），沒通緝給 null；回傳這格落地的被打下來的飛行車（場景照它爆炸） */
+  update(t: number, chase?: { x: number; y: number; z: number } | null): { x: number; y: number; z: number }[];
+  /** 正在閃紅藍燈的無人機（給地面映光） */
+  sirens(): { x: number; y: number; z: number; red: boolean }[];
   /** 還在飛的飛行車（射擊、爆炸用）；i 是 downFlyer 的編號 */
   flyerTargets(t: number): { i: number; x: number; y: number; z: number }[];
   /** 打下第 i 台（已經在掉的不理）。shortcut：只在打的那台電腦掉，別人那邊照常飛，要同步再送編號 */
@@ -479,6 +481,7 @@ export function makeCyberCity(layout: CityLayout, kit: CyberKit | null, plate: n
   const flyerMats = { solid: new THREE.MeshLambertMaterial({ vertexColors: true }), glass: new THREE.MeshLambertMaterial({ vertexColors: true, emissive: '#10303a' }), glow: new THREE.MeshBasicMaterial({ vertexColors: true, toneMapped: false }), holo: holoMaterial(0.8) };
   owned.push(...Object.values(flyerMats));
   // 第 i 台用 models[i % 3]，在該種類裡是第 slot 個
+  const white = new THREE.Color(1, 1, 1);
   const kinds = models.map((model, mi) => {
     const count = flyers.filter((_, i) => i % models.length === mi).length;
     const meshes = (Object.keys(model.parts) as (keyof typeof model.parts)[]).flatMap((k) => {
@@ -489,42 +492,102 @@ export function makeCyberCity(layout: CityLayout, kit: CyberKit | null, plate: n
       im.count = count;
       im.frustumCulled = false; // 會動，包圍球只在第一次算
       if (k === 'holo') im.renderOrder = 2;
-      return [im];
+      if (k === 'glow') for (let j = 0; j < count; j++) im.setColorAt(j, white); // 追人的時候原本的燈調暗
+      return [{ k, im }];
     });
     return meshes;
   });
 
+  // 通緝時的紅藍警示燈：每台頂上一紅一藍，平常縮成 0
+  const sirenGeo = new THREE.BoxGeometry(0.22, 0.08, 0.12);
+  const sirenMat = new THREE.MeshBasicMaterial({ toneMapped: false });
+  owned.push(sirenGeo, sirenMat);
+  const RED = new THREE.Color('#ff2238');
+  const BLUE = new THREE.Color('#2250ff');
+  const sirenBars = [RED, BLUE].map((c) => {
+    const im = add(new THREE.InstancedMesh(sirenGeo, sirenMat, Math.max(1, flyers.length)));
+    im.frustumCulled = false;
+    for (let i = 0; i < flyers.length; i++) im.setColorAt(i, c);
+    return { im, c };
+  });
+  const pull = new Float32Array(flyers.length); // 0 在航道、1 圍在玩家頭上
+  const cur: { x: number; y: number; z: number; heading: number; center?: { x: number; y: number; z: number } }[] = flyers.map(() => ({ x: 0, y: 0, z: 0, heading: 0 }));
+  let swarm = new Set<number>();
+  let lastT = 0;
+  const tmpC = new THREE.Color();
+  const off = new THREE.Vector3();
+  const flash = (i: number, t: number) => Math.floor(t * 5 + i * 0.5) % 2 === 0; // true 紅亮、false 藍亮
+  const ease = (v: number) => v * v * (3 - 2 * v);
+  const turn = (a: number, b: number, k: number) => a + (((b - a + Math.PI * 3) % (Math.PI * 2)) - Math.PI) * k;
+
   const tilt = new THREE.Euler();
   // 被打下來的：編號 → 打中的時間與那一刻的姿態
   const downed = new Map<number, { t0: number; from: ReturnType<typeof flyerPose>; landed: boolean }>();
-  const update = (t: number) => {
+  const update = (t: number, chase: { x: number; y: number; z: number } | null = null) => {
     holoMat.uniforms.time!.value = t % 1000; // 著色器裡乘 160 倍，時間太大 float 精度不夠、掃描線會跳
     HOLO_TIME.value = t % 1000;
+    const dt = Math.min(0.5, Math.max(0, t - lastT)); // 切回分頁那種大跳躍才擋
+    lastT = t;
     const crashes: { x: number; y: number; z: number }[] = [];
     for (const [i, d] of downed) if (t - d.t0 > FLYER_RESPAWN || t < d.t0) downed.delete(i); // t < t0：電腦時間繞回去了
+    swarm = chase ? pickSwarm(flyers.flatMap((f, i) => (downed.has(i) ? [] : [{ i, ...flyerPose(f.lane, f.dir, f.phase, t) }])), chase, swarm) : new Set();
+    const order = [...swarm].sort((a, b) => a - b);
     flyers.forEach((f, i) => {
       const d = downed.get(i);
-      const p = d ? flyerFall(d.from, t - d.t0, 0) : flyerPose(f.lane, f.dir, f.phase, t);
-      if (d && !d.landed && 'landed' in p && p.landed) {
+      const k = order.indexOf(i);
+      pull[i] = d ? 0 : Math.min(1, Math.max(0, pull[i]! + (k >= 0 ? dt / SWARM_IN : -dt / SWARM_OUT)));
+      const w = ease(pull[i]!);
+      let p: { x: number; y: number; z: number; heading: number; landed?: boolean } = d ? flyerFall(d.from, t - d.t0, 0) : flyerPose(f.lane, f.dir, f.phase, t);
+      if (w > 0) {
+        // 飛回去時圍繞的中心停在最後看到玩家的地方
+        const s = swarmSlot(Math.max(0, k), Math.max(1, order.length), t, chase ?? cur[i]!.center ?? p);
+        p = { x: p.x + (s.x - p.x) * w, y: p.y + (s.y - p.y) * w, z: p.z + (s.z - p.z) * w, heading: turn(p.heading, s.heading, w) };
+      }
+      if (d && !d.landed && p.landed) {
         d.landed = true;
         crashes.push({ x: p.x, y: 0.2, z: p.z });
       }
+      Object.assign(cur[i]!, { x: p.x, y: p.y, z: p.z, heading: p.heading });
+      if (chase && k >= 0) cur[i]!.center = { ...chase };
       // 落地炸掉就藏起來，等 FLYER_RESPAWN 回航道；掉的時候車身歪著打轉
-      q.setFromEuler(tilt.set(d ? 0.5 : 0, p.heading, d ? 0.35 : 0, 'YXZ'));
+      q.setFromEuler(tilt.set(d ? 0.5 : w * 0.12, p.heading, d ? 0.35 : 0, 'YXZ'));
       m4.compose(pos.set(p.x, p.y, p.z), q, scl.setScalar(d?.landed ? 0 : 1));
-      for (const im of kinds[i % kinds.length]!) im.setMatrixAt(Math.floor(i / kinds.length), m4);
+      const slot = Math.floor(i / kinds.length);
+      for (const { k: part, im } of kinds[i % kinds.length]!) {
+        im.setMatrixAt(slot, m4);
+        if (part === 'glow') im.setColorAt(slot, tmpC.setScalar(1 - w * 0.8));
+      }
+      // 警示燈：紅藍交替閃，亮的那顆放大加亮、暗的那顆留一點
+      const red = flash(i, t);
+      for (const [b, bar] of sirenBars.entries()) {
+        const on = (b === 0) === red;
+        off.set(b === 0 ? -0.12 : 0.12, 0.27, 0).applyQuaternion(q);
+        m4.compose(pos.set(p.x + off.x, p.y + off.y, p.z + off.z), q, scl.setScalar(w > 0.05 && !d ? 1 : 0));
+        bar.im.setMatrixAt(i, m4);
+        bar.im.setColorAt(i, tmpC.copy(bar.c).multiplyScalar(on ? 3 : 0.25));
+      }
     });
-    for (const list of kinds) for (const im of list) im.instanceMatrix.needsUpdate = true;
+    for (const list of kinds) for (const { im } of list) {
+      im.instanceMatrix.needsUpdate = true;
+      if (im.instanceColor) im.instanceColor.needsUpdate = true;
+    }
+    for (const { im } of sirenBars) {
+      im.instanceMatrix.needsUpdate = true;
+      im.instanceColor!.needsUpdate = true;
+    }
     return crashes;
   };
   update(0);
-  const flyerTargets = (t: number) => flyers.flatMap((f, i) => (downed.has(i) ? [] : [{ i, ...flyerPose(f.lane, f.dir, f.phase, t) }]));
+  // 圍過來的無人機不在航道上，打的時候照實際位置（cur 是上一格 update 算的）
+  const flyerTargets = (t: number) => flyers.flatMap((f, i) => (downed.has(i) ? [] : [{ i, ...(pull[i]! > 0 ? cur[i]! : flyerPose(f.lane, f.dir, f.phase, t)) }]));
   const downFlyer = (i: number, t: number) => {
     const f = flyers[i];
     if (!f || downed.has(i)) return false;
-    downed.set(i, { t0: t, from: flyerPose(f.lane, f.dir, f.phase, t), landed: false });
+    const c = cur[i]!;
+    downed.set(i, { t0: t, from: pull[i]! > 0 ? { x: c.x, y: c.y, z: c.z, heading: c.heading } : flyerPose(f.lane, f.dir, f.phase, t), landed: false });
     return true;
   };
+  const sirens = () => flyers.flatMap((_, i) => (pull[i]! > 0.3 && !downed.has(i) ? [{ x: cur[i]!.x, y: cur[i]!.y + 0.26, z: cur[i]!.z, red: flash(i, lastT) }] : []));
 
   // 遠景天際線（S227）：八系列的遠景版本，正面朝城市中心，整圈照材質合成三塊
   // 遠景天際線：同事原本的深色巨塔牆（窗光密、每隔幾層一圈霓虹帶、頂上紅色警示燈），在青綠霧裡一層層淡掉
@@ -568,6 +631,7 @@ export function makeCyberCity(layout: CityLayout, kit: CyberKit | null, plate: n
     update,
     flyerTargets,
     downFlyer,
+    sirens,
     addSkyline,
     setTreeLook,
     wires,

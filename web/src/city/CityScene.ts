@@ -207,7 +207,7 @@ import { CSS3DObject, CSS3DRenderer } from 'three/examples/jsm/renderers/CSS3DRe
 import { DrunkFx } from './drunkFx';
 import { NeonBloom } from './neonBloom';
 import { FUTURE_LOOK, QUALITY_LIGHTS, loadLookOverrides, loadQuality, lookScale, qualityLook, setActiveLook, WALK_LOOK, type FutureLook, type Quality, type Region } from './futureLook';
-import { LightPicker, blockEmitters, blockRegion, emitter, glowEmitters, type Emitter } from './futureLights';
+import { LightPicker, blockEmitters, blockRegion, emitter, glowEmitters, LIGHT_KIND, type Emitter } from './futureLights';
 import { expresswayPlan, makeFutureStreet, streetPlan, type FutureStreet } from './futureStreet';
 import { FX, installFutureShaders, localLightMax, neonStripHook, noGlowGain, patchLocalLightTree, setLocalLights, uninstallFutureShaders } from './futureShaders';
 import { addDrink, blackedOut, BLACKOUT_SECONDS, drunkAt, DRINKS, SOBER, stagger, swayAngles, swayOf, type Drunk } from './drink';
@@ -26071,6 +26071,7 @@ export class CityScene {
     for (const cars of [...this.trains, ...this.branchTrains]) for (const c of cars) dyn.push(emitter('train', c.g.position.x, c.g.position.z, { y: c.g.position.y + 0.3 }));
     const d = this.driving?.state;
     if (d) dyn.push(emitter('headlight', d.x + Math.sin(d.heading) * 2.2, d.z + Math.cos(d.heading) * 2.2, { prio: 2 }));
+    for (const s of this.cyber?.sirens() ?? []) dyn.push(emitter('siren', s.x, s.z, { y: s.y, color: s.red ? LIGHT_KIND.siren.color : '#2a5cff', prio: 3 }));
     // 俯瞰照鏡頭對準的地方挑、不映濕地：鏡頭拉遠或剛從走路切回來，光暈不會忽有忽無（2026-12-03 使用者：俯視圖有時候有光暈有時候沒有）
     const walk = this.mode === 'walk';
     const picked = this.lightPicker.pick(walk ? this.camera.position : this.controls.target, dyn, localLightMax(), this.futureRegion, walk);
@@ -26411,7 +26412,9 @@ export class CityScene {
       this.updateSignals(wall);
     }
     this.cyberT = wall % 100000; // 照電腦時間，大家看到的飛行車在同一個位置
-    for (const at of this.cyber?.update(this.cyberT) ?? []) this.boom(new THREE.Vector3(at.x, at.y, at.z)); // 打下來的落地爆炸
+    // 被通緝（走路、還活著）時附近無人機圍過來閃紅藍燈；只有自己這台電腦看得到
+    const chased = this.cyber && this.mode === 'walk' && this.dead === null && this.wanted.stars > 0 ? this.seaMe() : null;
+    for (const at of this.cyber?.update(this.cyberT, chased) ?? []) this.boom(new THREE.Vector3(at.x, at.y, at.z)); // 打下來的落地爆炸
     // 車照跑：俯瞰、行走、詳細面板開著都一樣（環境，不是單）
     if (this.traffic && this.carGroups.length) {
       stepTraffic(this.traffic.state, world, wall, this.obstacles());

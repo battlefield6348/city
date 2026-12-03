@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 
 import type { IssueSummary } from '@/api/issues';
-import { cyberDecor, cyberWires, flyerFall, flyerPose, footprint, skyLanes, skylineTowers, SKY_MARGIN, SKYLINE_GAP, spanBoxes, spanHit, wallPipeBoxes } from './cyberpunk';
+import { cyberDecor, cyberWires, flyerFall, flyerPose, footprint, pickSwarm, swarmSlot, SWARM_MAX, SWARM_RADIUS, skyLanes, skylineTowers, SKY_MARGIN, SKYLINE_GAP, spanBoxes, spanHit, wallPipeBoxes } from './cyberpunk';
 import { walkBounds } from './walk';
 import { layoutCity } from './layout';
 import { doorSide, setUrbanOnly } from './model';
@@ -183,5 +183,35 @@ describe('cyberWires 大樓之間的纜線管線', () => {
     }
     const [box] = wallPipeBoxes(w.pipes.slice(0, 1), 0.1);
     expect(box!.maxX - box!.minX).toBeCloseTo(2 * (w.pipes[0]!.r + 0.1));
+  });
+});
+
+describe('通緝時圍過來的無人機', () => {
+  const at = { x: 0, z: 0 };
+  const cands = Array.from({ length: 12 }, (_, i) => ({ i, x: i * 10, z: 0 }));
+
+  it('只挑附近最近的幾台', () => {
+    const got = pickSwarm(cands, at, new Set());
+    expect([...got].sort((a, b) => a - b)).toEqual([0, 1, 2, 3, 4].slice(0, SWARM_MAX));
+    expect(pickSwarm([{ i: 0, x: SWARM_RADIUS + 1, z: 0 }], at, new Set()).size).toBe(0);
+  });
+
+  it('已經在追的留著，不會被更近的換掉', () => {
+    const keep = new Set([9, 10]);
+    const got = pickSwarm(cands, at, keep);
+    expect(got.has(9) && got.has(10)).toBe(true);
+    expect(got.size).toBe(SWARM_MAX);
+  });
+
+  it('圍在玩家頭上一圈、機頭朝玩家', () => {
+    const p = { x: 5, y: 1, z: -3 };
+    for (let k = 0; k < 4; k++) {
+      const s = swarmSlot(k, 4, 12.3, p);
+      const r = Math.hypot(s.x - p.x, s.z - p.z);
+      expect(r).toBeGreaterThan(3);
+      expect(r).toBeLessThan(5);
+      expect(s.y).toBeGreaterThan(p.y + 2.5);
+      expect(Math.sin(s.heading) * (p.x - s.x) + Math.cos(s.heading) * (p.z - s.z)).toBeCloseTo(r);
+    }
   });
 });

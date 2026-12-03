@@ -25,6 +25,7 @@ export const LIGHT_KIND = {
   holo: { color: '#eafcff', intensity: 0.8, range: 4, y: 1.0 }, // 全息樹的白光：樹下濕地映亮一圈（2026-12-03 使用者：有全息樹的地方應該會因為反光而亮一點）
   neon: { color: '#6a5cff', intensity: 0.35, range: 5, y: 3 }, // 建築燈條（藍紫為主，主要給倒影；照牆很弱）
   headlight: { color: '#f4f1e8', intensity: 2.4, range: 6, y: 0.35 }, // 車燈
+  siren: { color: '#ff2a3a', intensity: 1.8, range: 7, y: 4 }, // 通緝時圍過來的無人機（紅，藍色用 color 換）
   stop: { color: '#e74c4c', intensity: 0.7, range: 2.6, y: 0.08 }, // 停止提示
   walk: { color: '#65d6a0', intensity: 0.7, range: 2.6, y: 0.08 } // 行人通行
 } as const;
