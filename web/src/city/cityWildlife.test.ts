@@ -16,6 +16,8 @@ describe('cityWildlife（街頭貓狗、小巷老鼠、屋頂／空地／高空�
     expect(ANIMAL_SPECIES).toContain('bird_crow');
     expect(ANIMAL_SPECIES).toContain('bird_raven');
     expect(ANIMAL_SPECIES).toContain('bird_crow_fly');
+    expect(ANIMAL_SPECIES).toContain('bird_seagull');
+    expect(ANIMAL_SPECIES).toContain('bird_seagull_fly');
     expect(ANIMAL_SPECIES).toContain('mouse');
 
     const w = createWildlifeWorld(() => 0.5);

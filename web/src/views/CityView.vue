@@ -654,6 +654,7 @@ watch(
 onMounted(async () => {
   // 團隊城市主題（S225）：著色器在建場景後編譯，所以先讀到這座城市的主題；讀不到照一般主題
   const teams = await api<Team[]>('GET', '/teams').catch(() => [] as Team[]);
+  const aiCityTeamId = teams.find((t) => t.theme === 'cyberpunk' || /ai|future|賽博/i.test(t.name))?.id ?? null;
   cityTheme.value = themeOf(teams.find((t) => t.id === cityTeam)?.theme);
   setCityTheme(cityTheme.value);
   if (!host.value) return; // 等 /teams 時離開了頁面
@@ -808,6 +809,12 @@ onMounted(async () => {
     },
     tv: (s) => (homeTv.value = s), // 歌單自己換到下一首（S184）：場景已經套用，這裡記下來放進城市狀態同步出去
     clubTv: (s) => (clubTv.value = s), // 夜店歌單自己換下一首（S185），同上
+    ufoAbductToAiCity: () => {
+      if (aiCityTeamId === null || cityTeam === aiCityTeamId) return;
+      message.warning('🛸 你被 UFO 吸進飛碟，強制傳送到 AI 城市了！', { duration: 4000 });
+      const targetHref = router.resolve({ name: 'city', query: { team: String(aiCityTeamId) } }).href;
+      window.setTimeout(() => { window.location.assign(targetHref); }, 450);
+    },
     cookCam: (on) => {
       cookView.value = on;
       if (on) setPhone(false); // 開始料理自動收起手機（槍由場景收）

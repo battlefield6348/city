@@ -35,6 +35,10 @@ export const ANIMAL_SPECIES = [
   'bird_crow',
   'bird_raven',
   'bird_crow_fly',
+  'bird_seagull',
+  'bird_seagull_fly',
+  'bird_small',
+  'bird_small_fly',
   'mouse',
 ] as const;
 export type AnimalSpecies = (typeof ANIMAL_SPECIES)[number];
@@ -50,6 +54,10 @@ export const ANIMAL_LABEL: Record<AnimalSpecies, string> = {
   bird_crow: '烏鴉',
   bird_raven: '渡鴉',
   bird_crow_fly: '盤旋烏鴉',
+  bird_seagull: '海鷗',
+  bird_seagull_fly: '飛翔海鷗',
+  bird_small: '白小鳥',
+  bird_small_fly: '飛翔白鳥',
   mouse: '小巷老鼠',
 };
 
@@ -61,11 +69,15 @@ export const ANIMAL_ICON: Record<AnimalSpecies, string> = {
   bird_crow: '🐦‍⬛',
   bird_raven: '🐦‍⬛',
   bird_crow_fly: '🐦‍⬛',
+  bird_seagull: '🕊️',
+  bird_seagull_fly: '🕊️',
+  bird_small: '🕊️',
+  bird_small_fly: '🕊️',
   mouse: '🐭',
 };
 
 export const isBirdSpecies = (s: AnimalSpecies): boolean => s.startsWith('bird_');
-export const isFlyingOnlyBird = (s: AnimalSpecies): boolean => s === 'bird_crow_fly';
+export const isFlyingOnlyBird = (s: AnimalSpecies): boolean => s === 'bird_crow_fly' || s === 'bird_seagull_fly' || s === 'bird_small_fly';
 export const isCatSpecies = (s: AnimalSpecies): boolean => s.startsWith('cat_');
 export const isDogSpecies = (_s: AnimalSpecies): boolean => false;
 export const isMouseSpecies = (s: AnimalSpecies): boolean => s === 'mouse';
@@ -224,6 +236,8 @@ export interface WildlifeCollide {
   cars?: readonly Point[]; // 行駛中車輛位置（讓貓咪過馬路會看車避讓，不被車直接穿過）
   birdRoofs?: readonly BirdRoofSpot[];
   birdOpenSpots?: readonly Point[];
+  beachSpots?: readonly Point[]; // 海邊沙灘海鷗停駐點
+  beachCenter?: Point | null;
   alleySpots?: readonly Point[];
   flightObstacles?: readonly FlightObstacle[]; // 建築物／住家／神社立體量體（讓飛行的鳥自動避開牆面與繞飛，不撞牆也不穿屋）
 }
@@ -468,6 +482,8 @@ export function stepWildlife(
     const anchor = anchors[Math.floor(rng() * anchors.length)]!;
     const nearHome = !!homeCenter && Math.hypot(anchor.x - homeCenter.x, anchor.z - homeCenter.z) < 28;
     const nearShrine = !!shrineCenter && Math.hypot(anchor.x - shrineCenter.x, anchor.z - shrineCenter.z) < 36;
+    const beachCenter = collide?.beachCenter ?? null;
+    const nearBeach = !!beachCenter && Math.hypot(anchor.x - beachCenter.x, anchor.z - beachCenter.z) < 46;
     const localBirdsNow = w.animals.filter(
       (a) => isBirdSpecies(a.species) && Math.hypot(a.x - anchor.x, a.z - anchor.z) < 28
     ).length;
@@ -475,16 +491,22 @@ export function stepWildlife(
       (a) => isMouseSpecies(a.species) && Math.hypot(a.x - anchor.x, a.z - anchor.z) < 24
     ).length;
     const needLocalBirds = localBirdsNow < 16;
-    const needLocalMice = !nearHome && !nearShrine && localMiceNow < 2;
+    const needLocalMice = !nearHome && !nearShrine && !nearBeach && localMiceNow < 2;
     const homeGroundBirds = nearHome && homeCenter
       ? w.animals.filter(
           (a) => isBirdSpecies(a.species) && !isFlyingOnlyBird(a.species) && a.y < 0.35 && Math.hypot(a.x - homeCenter.x, a.z - homeCenter.z) < 12
         ).length
       : 99;
     const needHomeGroundBirds = nearHome && homeGroundBirds < 3;
+    const beachSeagullsNow = nearBeach && beachCenter
+      ? w.animals.filter(
+          (a) => a.species === 'bird_seagull' && a.y < 0.45 && Math.hypot(a.x - beachCenter.x, a.z - beachCenter.z) < 38
+        ).length
+      : 99;
+    const needBeachSeagulls = nearBeach && beachSeagullsNow < 8;
 
-    // 走到新街區（市區／神社／公園等）或住家地上鳥群被趕光時，回收遠方（> 22 單位）沒在跟隨的動物補生當地鳥群與老鼠
-    if (w.animals.length >= MAX_CITY_ANIMALS - 2 && (needLocalBirds || needLocalMice || needHomeGroundBirds)) {
+    // 走到新街區（市區／神社／海邊等）或住家地上鳥群被趕光時，回收遠方（> 22 單位）沒在跟隨的動物補生當地鳥群與老鼠
+    if (w.animals.length >= MAX_CITY_ANIMALS - 2 && (needLocalBirds || needLocalMice || needHomeGroundBirds || needBeachSeagulls)) {
       for (let rec = 0; rec < 3; rec++) {
         let farIdx = -1;
         let farDist = 22;
@@ -503,29 +525,44 @@ export function stepWildlife(
     }
 
     if (w.animals.length < MAX_CITY_ANIMALS) {
-      const initialWave = w.animals.length < 30 || needLocalBirds || needLocalMice;
+      const initialWave = w.animals.length < 30 || needLocalBirds || needLocalMice || needBeachSeagulls;
       w.spawnTimer = initialWave ? 0.45 : needHomeGroundBirds ? 6.5 + rng() * 5.5 : 4.5 + rng() * 5.5;
       const currentMice = w.animals.filter((a) => isMouseSpecies(a.species)).length;
       const currentCats = w.animals.filter((a) => isCatSpecies(a.species)).length;
 
       let species: AnimalSpecies;
       const roll = rng();
-      if (needHomeGroundBirds && !needLocalMice && roll < 0.72) {
-        // 住家地上定期補 2~3 隻黑鳥讓玩家走近驚嚇趕跑
-        species = rng() < 0.55 ? 'bird_crow' : 'bird_raven';
-      } else if ((needLocalMice && roll < 0.35) || (currentMice < MAX_CITY_MICE && !nearHome && !nearShrine && roll < 0.16)) {
+      if (needBeachSeagulls) {
+        // 海邊保底 8 隻以上站立海鷗＋成群飛翔海鷗
+        species = rng() < 0.78 ? 'bird_seagull' : 'bird_seagull_fly';
+      } else if (needHomeGroundBirds && !needLocalMice && roll < 0.72) {
+        // 住家地上定期補 2~3 隻鳥讓玩家走近驚嚇趕跑（海鷗：烏鴉 ≈ 1.2 : 1）
+        species = rng() < 0.55 ? 'bird_seagull' : (rng() < 0.55 ? 'bird_crow' : 'bird_raven');
+      } else if ((needLocalMice && roll < 0.35) || (currentMice < MAX_CITY_MICE && !nearHome && !nearShrine && !nearBeach && roll < 0.16)) {
         species = 'mouse';
-      } else if (needLocalBirds || (nearShrine && roll < 0.88) || (nearHome && roll < 0.78)) {
-        // 全城皆保留黑色鳥：45% 高空盤旋群、55% 屋頂／鳥居／空地停駐群
-        species = rng() < 0.45
-          ? 'bird_crow_fly'
-          : (rng() < 0.55 ? 'bird_crow' : 'bird_raven');
+      } else if (needLocalBirds || (nearShrine && roll < 0.88) || (nearHome && roll < 0.78) || nearBeach) {
+        // 全城天空高空盤旋群（60% 白色海鷗／白色小鳥成群飛翔、40% 黑烏鴉）與建築停駐群（含比烏鴉小的白小鳥）
+        if (rng() < 0.50) {
+          const rSky = rng();
+          species = nearBeach
+            ? (rSky < 0.72 ? 'bird_seagull_fly' : 'bird_small_fly')
+            : (rSky < 0.36 ? 'bird_seagull_fly' : rSky < 0.62 ? 'bird_small_fly' : 'bird_crow_fly');
+        } else {
+          const rLand = rng();
+          species = nearBeach
+            ? 'bird_seagull'
+            : (rLand < 0.30 ? 'bird_seagull' : rLand < 0.56 ? 'bird_small' : (rng() < 0.55 ? 'bird_crow' : 'bird_raven'));
+        }
       } else if (currentCats < MAX_CITY_CATS && roll < 0.22) {
         species = STREET_SPECIES[Math.floor(rng() * STREET_SPECIES.length)]!;
       } else {
-        species = rng() < 0.45
-          ? 'bird_crow_fly'
-          : (rng() < 0.55 ? 'bird_crow' : 'bird_raven');
+        if (rng() < 0.50) {
+          const rSky = rng();
+          species = rSky < 0.36 ? 'bird_seagull_fly' : rSky < 0.62 ? 'bird_small_fly' : 'bird_crow_fly';
+        } else {
+          const rLand = rng();
+          species = rLand < 0.30 ? 'bird_seagull' : rLand < 0.56 ? 'bird_small' : (rng() < 0.55 ? 'bird_crow' : 'bird_raven');
+        }
       }
 
     if (isFlyingOnlyBird(species)) {
@@ -564,7 +601,10 @@ export function stepWildlife(
       // 停駐鳥類：住家地上少於 3 隻時優先挑住家周圍空地草坪（且離玩家 3.5m 外，不會憑空冒在腳邊），其餘照屋頂／鳥居／空地分配
       const focusSpot = (nearShrine && shrineCenter) ? shrineCenter : (nearHome && homeCenter) ? homeCenter : anchor;
       let spot: { x: number; z: number; y: number; maxBirds?: number } | null = null;
-      if (needHomeGroundBirds && homeCenter && collide?.birdOpenSpots?.length && rng() >= 0.32) {
+      if (species === 'bird_seagull' && nearBeach && collide?.beachSpots?.length) {
+        const pick = collide.beachSpots[Math.floor(rng() * collide.beachSpots.length)]!;
+        spot = { x: pick.x, z: pick.z, y: 0, maxBirds: 3 };
+      } else if (needHomeGroundBirds && homeCenter && collide?.birdOpenSpots?.length && rng() >= 0.32) {
         const homeOpens = collide.birdOpenSpots.filter(
           (op) =>
             Math.hypot(op.x - homeCenter.x, op.z - homeCenter.z) <= 7.5 &&

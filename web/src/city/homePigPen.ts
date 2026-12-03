@@ -509,3 +509,17 @@ export function feedHomePigPen(pen: HomePigPen): string {
   pen.feedLeft = 14;
   return '🌽 倒了滿滿一槽玉米飼料！小豬們開心地全部衝回來吃飯了～🐷';
 }
+
+/** 被 UFO 吸走一隻豬後，立刻在豬圈屋內補出一隻新豬，確保豬圈永遠維持 6 隻。 */
+export function replenishPigInShelter(pen: HomePigPen, pigId: number, rng: () => number = Math.random): void {
+  const pig = pen.pigs.find((p) => p.id === pigId);
+  if (!pig) return;
+  pig.x = (rng() - 0.5) * 2.1;
+  pig.z = 1.22 + (rng() - 0.5) * 0.25;
+  pig.heading = Math.PI;
+  pig.state = 'roam';
+  pig.moving = true;
+  pig.waypoint = null;
+  pig.target = { x: (rng() - 0.5) * 2.2, z: -0.25 + (rng() - 0.5) * 0.7 };
+  pig.timer = 2.5 + rng() * 3;
+}

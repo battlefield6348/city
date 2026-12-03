@@ -39,6 +39,7 @@ interface SpeciesAsset {
 }
 
 const FLY_BIRD_URL = 'models/wildlife/bird-flying.glb';
+const FLY_SEAGULL_URL = 'models/wildlife/seagull-flying.glb';
 
 const SPECIES_ASSET: Record<AnimalSpecies, SpeciesAsset> = {
   cat_orange: { url: 'models/home/cat.glb', size: 0.34, kind: 'quadruped', tint: 0xf4a442, tintBlend: 0.55, tailExcl: true },
@@ -48,6 +49,12 @@ const SPECIES_ASSET: Record<AnimalSpecies, SpeciesAsset> = {
   bird_crow: { url: 'models/wildlife/crow.glb', flyUrl: FLY_BIRD_URL, size: 0.125, flySize: 0.62, kind: 'bird_perch' },
   bird_raven: { url: 'models/wildlife/raven.glb', flyUrl: FLY_BIRD_URL, size: 0.135, flySize: 0.66, kind: 'bird_perch' },
   bird_crow_fly: { url: FLY_BIRD_URL, flyUrl: FLY_BIRD_URL, size: 0.62, flySize: 0.62, kind: 'bird_fly' },
+  // 海鷗：站立約為烏鴉（0.125）的 1.1 倍（0.138），飛行展翅（0.36）呈明亮白色且大於站立比例
+  bird_seagull: { url: 'models/wildlife/seagull.glb', flyUrl: FLY_SEAGULL_URL, size: 0.138, flySize: 0.36, flyTint: 0xf8fafc, flyTintBlend: 0.45, kind: 'bird_perch', yaw: Math.PI / 2 },
+  bird_seagull_fly: { url: FLY_SEAGULL_URL, flyUrl: FLY_SEAGULL_URL, size: 0.36, flySize: 0.36, flyTint: 0xf8fafc, flyTintBlend: 0.45, kind: 'bird_fly' },
+  // 比烏鴉更小的白色小鳥：站立 0.088（約烏鴉 0.7 倍）、飛行 0.24，可在市區建築與高空成群飛翔
+  bird_small: { url: 'models/wildlife/seagull.glb', flyUrl: FLY_SEAGULL_URL, size: 0.088, flySize: 0.24, tint: 0xf1f5f9, tintBlend: 0.35, flyTint: 0xffffff, flyTintBlend: 0.65, kind: 'bird_perch', yaw: Math.PI / 2 },
+  bird_small_fly: { url: FLY_SEAGULL_URL, flyUrl: FLY_SEAGULL_URL, size: 0.24, flySize: 0.24, flyTint: 0xffffff, flyTintBlend: 0.65, kind: 'bird_fly' },
   mouse: { url: 'models/wildlife/mouse.glb', size: 0.24, kind: 'mouse' },
 };
 

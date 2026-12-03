@@ -12,9 +12,18 @@ import {
   type HomePigPen,
 } from './homePigPen';
 
+export interface PigAbductionPose {
+  pigId: number;
+  x: number;
+  y: number;
+  z: number;
+  spin: number;
+  scale: number;
+}
+
 export interface HomePigPenView {
   root: THREE.Group;
-  update(pen: HomePigPen, dt: number): void;
+  update(pen: HomePigPen, dt: number, abduct?: PigAbductionPose | null): void;
   dispose(): void;
 }
 
@@ -326,7 +335,7 @@ export function makeHomePigPenView(pen: HomePigPen): HomePigPenView {
 
   return {
     root,
-    update(curPen: HomePigPen, dt: number) {
+    update(curPen: HomePigPen, dt: number, abduct?: PigAbductionPose | null) {
       waterClock += dt;
       feedPile.scale.y = curPen.feedLeft > 0 ? 1.45 : 0.72;
       waterSurface.position.y = 0.145 + Math.sin(waterClock * 2.5) * 0.004;
@@ -336,6 +345,24 @@ export function makeHomePigPenView(pen: HomePigPen): HomePigPenView {
       for (const p of curPen.pigs) {
         const a = actors.get(p.id);
         if (!a) continue;
+        if (abduct && abduct.pigId === p.id) {
+          a.phase += dt * 16;
+          if (a.softDeform) a.softDeform(a.phase, true);
+          a.eatFx.visible = false;
+          a.drinkFx.visible = false;
+          a.root.position.set(
+            abduct.x - curPen.center.x,
+            abduct.y - root.position.y,
+            abduct.z - curPen.center.z
+          );
+          a.root.rotation.y = abduct.spin;
+          a.root.scale.setScalar(abduct.scale);
+          a.body.position.y = 0;
+          a.body.scale.set(1, 1, 1);
+          a.body.rotation.set(Math.cos(abduct.spin * 1.9) * 0.25, 0, Math.sin(abduct.spin * 2.3) * 0.35);
+          continue;
+        }
+        a.root.scale.setScalar(1);
         a.root.position.set(p.x, 0.03, p.z);
         a.root.rotation.y = p.heading;
 

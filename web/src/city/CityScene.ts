@@ -121,7 +121,7 @@ import { cabinets, cabinetZ, nearbyCabinet, notesFor } from './arcade/catalog';
 import type { ArcadeAnchor, ArcadeSession } from './arcade/cabinets';
 import { HOME_TV_COUNT, homeTvLabel, makeCostcoView, makeHomeView, makeLootBox, type CostcoView, type DiscoMode, type HomeLightMode, type HomeView, type HomeUseState } from './costcoModel';
 import { createHomePig, feedHomePig, letPigOut, nearHomePig, nearHomePigBowl, nearHomePigMat, petHomePig, PIG_MUD, PIG_SPRAYER, shooHomePigFromMat, slapHomePig, sprayPig, stepHomePig, washProgress, washStage, type HomePig } from './homePig';
-import { createHomePigPen, feedHomePigPen, herdHomePigPen, homePigPenBoxes, homePigPenExcludeBox, nearHomePigPen, nearHomePigPenGate, petHomePigPen, pigsOutsideCount, stepHomePigPen, toggleHomePigPenGate, type HomePigPen } from './homePigPen';
+import { createHomePigPen, feedHomePigPen, herdHomePigPen, homePigPenBoxes, homePigPenExcludeBox, nearHomePigPen, nearHomePigPenGate, petHomePigPen, pigsOutsideCount, replenishPigInShelter, stepHomePigPen, toggleHomePigPenGate, type HomePigPen } from './homePigPen';
 import { makeHomePigPenView, type HomePigPenView } from './homePigPenModel';
 import { HOME_UPPER_SOFA_LOCAL, makeHomeSofaBuddyView, nearHomeSofaBuddy, nearHomeUpperSofa, type HomeSofaBuddyView } from './homeSofaBuddy';
 import { makePlayerPigView, type PlayerPigView } from './homePigModel';
@@ -151,7 +151,8 @@ import { mountainGround, mountainPaved, mountainSurface } from './mountain';
 import { drawBeach, WATER_Y, type BeachView, type SeaSun } from './beachModel';
 import { BlobShadows, type Blob } from './blobShadows';
 import { flowDir, flowField, navGrid, type NavGrid } from './navGrid';
-import { beachLat, beachWorld, nearLounger } from './beach';
+import { beachLat, beachWorld, nearLounger, sandAt, shoreAt } from './beach';
+import { createSkyUfo, type SkyUfoController } from './skyUfo';
 import { LIFE as FIREWORK_LIFE, PATTERNS, shellEvents, shellsAt, type Shell } from './fireworks';
 import { FireworksView, shellBurst, type FireworksAt } from './fireworksModel';
 import { cafePath, insideCafe, nearSeat } from './cafe';
@@ -1890,6 +1891,7 @@ export interface CitySceneEvents {
   rush?: (info: RushHud | null) => void;
   rushHit?: (cause: KnockCause) => void; // 被打回起點了：是被什麼打的（S180）
   rushBell?: (at: number) => void; // 自己按了開賣鈴：電腦時間 at 開搶，CityView 送給大家 // PS5 開賣搶購賽（S180）：只給在賣場裡的人，沒事是 null
+  ufoAbductToAiCity?: () => void; // UFO 5% 稀有機率把玩家吸走強制傳送到 AI 城市
 }
 
 const RUSH_SOLO = 999999; // 還沒連上（自己一個人）時自己在比賽裡的編號：不能是負的（負的是 NPC）
@@ -2771,6 +2773,9 @@ export class CityScene {
   private wildlife: WildlifeWorld = createWildlifeWorld();
   private wildlifeRoot = new THREE.Group();
   private wildlifeViews = new Map<number, AnimalView>();
+  private skyUfo: SkyUfoController | null = null;
+  private ufoAbductWarned = false;
+  private ufoAbductTriggered = false;
   private visitorView: AnimalView | null = null;
   private visitorViewId = -1;
   private remoteWildlife: ParsedWildlife | null = null;
@@ -11786,8 +11791,8 @@ export class CityScene {
     if (!this.canShoot() || left <= 0 || this.reloading || now - this.attackAt < WEAPONS[gun].cooldown) return;
     this.attackAt = now;
     if (this.avatar?.pose === 'shoot') this.avatar.actions.shoot.reset().play();
-    if (!this.rushHolding()) this.crime(this.suburbs && inSea(this.suburbs, this.eye) ? 'seaAttack' : 'gunfire'); // 在街上開槍、丟手榴彈就被通緝（S56）；PS5 搶購賽拿著 PS5 開槍不算（S180）
     if (gun === 'grenade') {
+      if (!this.rushHolding()) this.crime(this.suburbs && inSea(this.suburbs, this.eye) ? 'seaAttack' : 'gunfire');
       this.throwGrenade(power);
       return this.spend(gun, left);
     }
@@ -11943,8 +11948,16 @@ export class CityScene {
     consider(flyerDist, 'metal');
     const seaDist = this.seaLife?.ray(origin,dir,Math.min(range,wall)) ?? null;
     consider(seaDist,'metal');
+    const birdHit = this.rayBird(origin, dir, Math.min(range, wall));
+    if (birdHit) consider(birdHit.dist, 'ground');
     consider(this.rayFloor(origin, dir), 'ground', new THREE.Vector3(0, 1, 0));
+    const hitBird = !!birdHit && gun !== 'rocket' && hit.dist === birdHit.dist;
+    // 射擊鳥類不會被警方追究、不加通緝星號；其他街頭開槍照舊通緝
+    if (!this.rushHolding() && !hitBird) {
+      this.crime(this.suburbs && inSea(this.suburbs, this.eye) ? 'seaAttack' : 'gunfire');
+    }
     const k = kaijuId, r = rid, c = cid, pc = pcid; // 給 land 用（閉包裡要非 null 的值）
+    if (hitBird && birdHit) land.push(() => this.killBird(birdHit.id));
     if (k !== null && gun !== 'rocket' && hit.dist === kaijuDist) land.push(() => { this.hitKaiju(k, gun); this.markHit(k); });
     if (r !== null && gun !== 'rocket' && hit.dist === resDist) land.push(() => this.hitResident(r));
     if (c !== null && gun !== 'rocket' && hit.dist === copDist) land.push(() => this.hitCop(c, WEAPONS[gun].damage));
@@ -11986,6 +11999,36 @@ export class CityScene {
   private cyberTargets(): { x: number; y: number; z: number }[] {
     const people = this.fighters().map(([, p]) => ({ x: p.shown.x, y: this.groundAt(p.shown, p.state.level ?? undefined) + p.state.jump, z: p.shown.z }));
     return [...people, ...this.residentTargets(), ...this.copTargets(), ...this.peerCopTargets()];
+  }
+
+  private rayBird(origin: THREE.Vector3, dir: THREE.Vector3, maxDist: number): { id: number; dist: number } | null {
+    let best: { id: number; dist: number } | null = null;
+    for (const a of this.wildlife.animals) {
+      if (!isBirdSpecies(a.species)) continue;
+      const by = this.groundAt({ x: a.x, z: a.z }, 0) + a.y + (a.state === 'fly' ? 0.05 : 0.1);
+      const rx = a.x - origin.x;
+      const ry = by - origin.y;
+      const rz = a.z - origin.z;
+      const proj = rx * dir.x + ry * dir.y + rz * dir.z;
+      if (proj <= 0 || proj >= maxDist) continue;
+      const d2 = rx * rx + ry * ry + rz * rz - proj * proj;
+      const rad = a.state === 'fly' ? 0.68 : 0.42;
+      if (d2 <= rad * rad && (!best || proj < best.dist)) {
+        best = { id: a.id, dist: proj };
+      }
+    }
+    return best;
+  }
+
+  private killBird(id: number) {
+    const idx = this.wildlife.animals.findIndex((a) => a.id === id && isBirdSpecies(a.species));
+    if (idx < 0) return;
+    this.wildlife.animals.splice(idx, 1);
+    const view = this.wildlifeViews.get(id);
+    if (view) {
+      view.dispose();
+      this.wildlifeViews.delete(id);
+    }
   }
 
   // 準心的射線：走路是畫面正中央，車上是 CAR_AIM
@@ -13379,7 +13422,7 @@ export class CityScene {
     if (this.homePigPen && this.homePigPenView) {
       const badWeather = this.weather.rain > 0.12 || this.weather.snow > 0.12;
       stepHomePigPen(this.homePigPen, dt, badWeather);
-      this.homePigPenView.update(this.homePigPen, dt);
+      this.homePigPenView.update(this.homePigPen, dt, this.skyUfo?.pigAbductionPose() ?? null);
     }
     this.homeSofaBuddyView?.update(dt);
     this.homeView?.setTv(this.homeTvChannel, now / 1000, this.homePs5);
@@ -18614,6 +18657,93 @@ export class CityScene {
 
   private updateWildlife(dt: number) {
     if (!this.wildlifeRoot.parent) this.scene.add(this.wildlifeRoot);
+    if (!this.skyUfo) {
+      this.skyUfo = createSkyUfo();
+      this.scene.add(this.skyUfo.root);
+    }
+    const ufoCityPoints = this.layout
+      ? this.layout.districts.map((d) => ({ x: d.x + d.width * 0.5, z: d.z + d.depth * 0.5 }))
+      : [];
+    const ap = this.highway?.airport;
+    const airportSpot = ap
+      ? (() => {
+          const p = ap.stand ?? { x: (ap.runway.a.x + ap.runway.b.x) * 0.5, z: (ap.runway.a.z + ap.runway.b.z) * 0.5 };
+          return { x: p.x, z: p.z, y: this.groundAt(p, 0) };
+        })()
+      : null;
+    const ufoNpcs = (this.residents?.list ?? [])
+      .filter((p) => p.state !== 'down' && !this.pigInfected.has(p.id))
+      .map((p) => ({ id: p.id, x: p.x, z: p.z, y: this.groundAt(p, 0) }));
+    const ufoPigs = this.homePigPen
+      ? this.homePigPen.pigs.map((p) => {
+          const wx = this.homePigPen!.center.x + p.x;
+          const wz = this.homePigPen!.center.z + p.z;
+          return { id: p.id, x: wx, z: wz, y: this.groundAt({ x: wx, z: wz }, 0) + 0.03 };
+        })
+      : [];
+    const canAbductPlayer =
+      !THEME.neon &&
+      this.mode === 'walk' &&
+      this.dead === null &&
+      !this.driving &&
+      !this.inVehicle &&
+      !this.flight &&
+      !this.tower &&
+      !this.inHomeNow();
+    this.skyUfo.update(dt, {
+      anchor: { x: this.eye.x, z: this.eye.z },
+      cityPoints: ufoCityPoints,
+      airportSpot,
+      npcs: ufoNpcs,
+      pigs: ufoPigs,
+      onlinePlayers: 1 + this.peers.size,
+      canAbductPlayer,
+      playerPos: { x: this.eye.x, y: this.feet(), z: this.eye.z },
+    });
+    const abductedPigId = this.skyUfo.consumeAbductedPig();
+    if (abductedPigId !== null && this.homePigPen) {
+      replenishPigInShelter(this.homePigPen, abductedPigId);
+      if (this.home && Math.hypot(this.eye.x - this.home.center.x, this.eye.z - this.home.center.z) < 28) {
+        this.events.pigReact?.('flee', '🛸 一隻家豬被 UFO 吸走了！豬圈屋裡立刻又補出一隻新小豬維持 6 隻 🐷');
+      }
+    }
+    const abductedNpcId = this.skyUfo.consumeAbductedNpc();
+    if (abductedNpcId !== null && this.residents && ufoCityPoints.length > 0) {
+      const npc = this.residents.list.find((p) => p.id === abductedNpcId);
+      if (npc) {
+        // 立刻在地圖他處補回一位 NPC，確保全城 NPC 數量永遠補滿
+        const farPts = ufoCityPoints.filter((pt) => Math.hypot(pt.x - npc.x, pt.z - npc.z) > 18);
+        const pool = farPts.length ? farPts : ufoCityPoints;
+        const dst = pool[Math.floor(Math.random() * pool.length)]!;
+        const sp = this.walkArea ? landingSpot({ x: dst.x + (Math.random() - 0.5) * 8, z: dst.z + (Math.random() - 0.5) * 8 }, this.buildingBoxes, this.walkArea) : dst;
+        npc.x = sp.x;
+        npc.z = sp.z;
+        const rig = this.resRigs.get(npc.id);
+        if (rig) {
+          rig.shown.x = sp.x;
+          rig.shown.z = sp.z;
+          rig.root.scale.setScalar(1);
+          rig.root.rotation.z = 0;
+        }
+      }
+    }
+    const pAbduct = this.skyUfo.playerAbductionPose();
+    if (pAbduct) {
+      if (!this.ufoAbductWarned) {
+        this.ufoAbductWarned = true;
+        this.events.pigReact?.('flee', '🛸 你被 UFO 的強力光束鎖定了！正在被吸往 AI 城市…');
+      }
+      if (pAbduct.stage === 'lifting') {
+        this.eye.set(pAbduct.x, pAbduct.y + EYE_HEIGHT, pAbduct.z);
+        this.jumpY = 0;
+        this.jumpVy = 0;
+      } else if (pAbduct.stage === 'done' && !this.ufoAbductTriggered) {
+        this.ufoAbductTriggered = true;
+        this.events.ufoAbductToAiCity?.();
+      }
+    } else {
+      this.ufoAbductWarned = false;
+    }
     const homeCenter = this.home ? this.home.center : null;
     let animals: { id: number; species: AnimalSpecies; x: number; y: number; z: number; heading: number; state: 'roam' | 'sit' | 'follow' | 'fly' | 'leave' }[];
     let visitor: { id: number; species: AnimalSpecies; inside: boolean; x: number; y: number; z: number; heading: number; state: 'roam' | 'sit' | 'follow' | 'fly' | 'leave' } | null;
@@ -18748,8 +18878,30 @@ export class CityScene {
         ...(tr ? tr.cars.map((c) => carPose(tr, c)) : []),
         ...(this.driving ? [{ x: this.driving.state.x, z: this.driving.state.z }] : []),
       ];
+      const beachSpots: { x: number; z: number }[] = [];
+      let beachCenter: { x: number; z: number } | null = null;
+      const beach = this.suburbs?.beach ?? null;
+      if (beach) {
+        // 依玩家沿海岸線的實際位置動態產生沙灘海鷗落點，走到沙灘哪一段都會看到成群站立與飛翔的海鷗
+        const anchorU = this.eye.x * -beach.out.z + this.eye.z * beach.out.x;
+        const anchorD = this.eye.x * beach.out.x + this.eye.z * beach.out.z;
+        const onOrNearBeach = anchorD >= sandAt(beach, anchorU) - 26;
+        const baseU = onOrNearBeach ? anchorU : 0;
+        const midD = (sandAt(beach, baseU) + shoreAt(beach, baseU)) * 0.5;
+        beachCenter = beachWorld(beach, baseU, midD);
+        for (let du = -22; du <= 22; du += 4) {
+          const u = baseU + du;
+          const s0 = sandAt(beach, u);
+          const sh = shoreAt(beach, u);
+          const d = s0 + (sh - s0) * (Math.abs(du) % 8 === 0 ? 0.36 : 0.66);
+          beachSpots.push(beachWorld(beach, u, d));
+        }
+        for (const t of beach.towers) {
+          beachSpots.push({ x: t.x + 1.4, z: t.z + 0.8 });
+        }
+      }
       const collide = this.walkArea
-        ? { boxes: wildlifeBoxes, area: this.walkArea, npcs, cars, birdRoofs, birdOpenSpots, alleySpots, flightObstacles }
+        ? { boxes: wildlifeBoxes, area: this.walkArea, npcs, cars, birdRoofs, birdOpenSpots, beachSpots, beachCenter, alleySpots, flightObstacles }
         : undefined;
       const ev = stepWildlife(this.wildlife, dt, anchors, homeCenter, this.homePoolDoorOpen, Math.random, shrineCenter, collide);
       if (this.walkArea) {
@@ -21905,8 +22057,25 @@ export class CityScene {
         this.scene.add(rig.root);
         this.resRigs.set(p.id, rig);
       }
-      rig.root.visible = !this.pigInfected.has(p.id); // 被病毒豬感染的藏起來（變成跟在後面的豬）
+      const ufoAbduct = this.skyUfo?.abductionPose() ?? null;
+      const isBeingAbducted = !!ufoAbduct && ufoAbduct.npcId === p.id;
+      rig.root.visible = !this.pigInfected.has(p.id) && !(this.skyUfo?.isNpcAbducted(p.id) ?? false); // 被病毒豬感染或被 UFO 吸走的暫時隱藏
       if (!rig.root.visible) continue;
+      if (isBeingAbducted && ufoAbduct) {
+        // 鎖定居民邏輯與顯示位置跟著光柱往上升，真正被吸進 UFO 裡不會留在原地
+        p.x = ufoAbduct.x;
+        p.z = ufoAbduct.z;
+        rig.shown.x = ufoAbduct.x;
+        rig.shown.z = ufoAbduct.z;
+        rig.root.position.set(ufoAbduct.x, ufoAbduct.y, ufoAbduct.z);
+        rig.root.rotation.y = ufoAbduct.spin;
+        rig.root.rotation.z = Math.sin(ufoAbduct.spin * 2.2) * 0.28;
+        rig.root.scale.setScalar(ufoAbduct.scale);
+        rig.mixer.update(dt * 2.2);
+        continue;
+      }
+      rig.root.rotation.z = 0;
+      rig.root.scale.setScalar(1);
       const s = rig.shown;
       const stun = this.resStun.get(p.id);
       const stunned = stun !== undefined && performance.now() / 1000 - stun.at < STUN_SECONDS && p.state !== 'down';
@@ -22010,6 +22179,8 @@ export class CityScene {
     this.homePigPenView?.dispose();
     this.homePigPenView = null;
     this.homePigPen = null;
+    this.skyUfo?.dispose();
+    this.skyUfo = null;
     this.homeSofaBuddyView?.dispose();
     this.homeSofaBuddyView = null;
     this.clearScouts();
