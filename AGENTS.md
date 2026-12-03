@@ -22,4 +22,6 @@
 
 Future City 現行版本視為美術原型。接手返工須讀 [美術規格](docs/future-city/VISUAL_STYLE.md) 與 [驗收條件](docs/future-city/ACCEPTANCE_CRITERIA.md)。先完成代表性模型與完整街廓的實機驗證，由使用者確認 P0 至 P2 後再批次替換。
 
+**AI 城代表性街區（S228，2026-12-03 起）：動工前必讀 [規格原文與總驗收清單](docs/future-city/specs/README.md)**，使用者的四份規格（光影、代表性街區、未來感深化、智慧道路）原文逐字存在同一資料夾，以原文為準，做完一項勾一項。
+
 AI 城最新決策見 [美術規格](docs/future-city/VISUAL_STYLE.md) 與 [雙捷運](docs/future-city/transport/README.md)。依目前決策保留黑夜與原天氣，市區採 2077 夜景手法並保留同事的霧中巨塔與霓虹，商場與廣場局部加 Splatoon 街頭元素，郊區暫緩。環狀線（A）與 B 線保留實際搭乘和轉乘。
