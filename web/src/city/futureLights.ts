@@ -23,7 +23,7 @@ export const LIGHT_KIND = {
   under: { color: '#9fe3dc', intensity: 1, range: 4.5, y: 2 }, // 軌道下方
   train: { color: '#ffe6c4', intensity: 1.4, range: 5, y: 3.2 }, // 車廂窗光
   holo: { color: '#eafcff', intensity: 0.8, range: 4, y: 1.0 }, // 全息樹的白光：樹下濕地映亮一圈（2026-12-03 使用者：有全息樹的地方應該會因為反光而亮一點）
-  neon: { color: '#6a5cff', intensity: 0.35, range: 7, y: 3 }, // 建築燈條（藍紫為主，主要給倒影；照牆很弱）
+  neon: { color: '#6a5cff', intensity: 0.35, range: 5, y: 3 }, // 建築燈條（藍紫為主，主要給倒影；照牆很弱）
   headlight: { color: '#f4f1e8', intensity: 2.4, range: 6, y: 0.35 }, // 車燈
   stop: { color: '#e74c4c', intensity: 0.7, range: 2.6, y: 0.08 }, // 停止提示
   walk: { color: '#65d6a0', intensity: 0.7, range: 2.6, y: 0.08 } // 行人通行
@@ -38,7 +38,7 @@ function linear(hex: string) {
 }
 
 // 每種光在濕地倒影裡的強度：全息樹、建築燈條主要就是要映在地上
-const REFLECT: Partial<Record<LightKind, number>> = { holo: 2.4, neon: 3.2 };
+const REFLECT: Partial<Record<LightKind, number>> = { holo: 2.4, neon: 1.2, station: 0.45, under: 0.45, train: 0.6 }; // 燈條 3.2 會在濕地變一大團淡紫、蓋掉路面標線
 
 export function emitter(kind: LightKind, x: number, z: number, opts: { y?: number; color?: string; intensity?: number; range?: number; prio?: number } = {}): Emitter {
   const k = LIGHT_KIND[kind];

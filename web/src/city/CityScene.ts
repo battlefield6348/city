@@ -206,6 +206,7 @@ import { DrunkFx } from './drunkFx';
 import { NeonBloom } from './neonBloom';
 import { FUTURE_LOOK, QUALITY_LIGHTS, loadLookOverrides, loadQuality, lookScale, qualityLook, setActiveLook, WALK_LOOK, type FutureLook, type Quality, type Region } from './futureLook';
 import { LightPicker, blockEmitters, blockRegion, emitter, glowEmitters, type Emitter } from './futureLights';
+import { expresswayPlan, makeFutureStreet, streetPlan, type FutureStreet } from './futureStreet';
 import { FX, installFutureShaders, localLightMax, neonStripHook, noGlowGain, patchLocalLightTree, setLocalLights, uninstallFutureShaders } from './futureShaders';
 import { addDrink, blackedOut, BLACKOUT_SECONDS, drunkAt, DRINKS, SOBER, stagger, swayAngles, swayOf, type Drunk } from './drink';
 import { mediaKind, SCREEN_DEFAULT, tvAdvance, tvKey, tvOn, tvPosition, TV_OFF, type HomeTvState, type ScreenState } from './homeTv';
@@ -3418,6 +3419,7 @@ export class CityScene {
   // AI 城局部光（S228）：代表性街區範圍與固定光源在第一次用到時照佈局算（setLayout 清掉重算）；會動的每格重填
   private futureRegion: Region | null = null;
   private futureReady = false;
+  private futureStreet: FutureStreet | null = null; // 代表性街區的 Cyberpunk 道路（S228，只在走路顯示）
   private lightPicker = new LightPicker();
   private lightDyn: Emitter[] = [];
   private neonBloom: NeonBloom | null = null; // S227 AI 城泛光，第一次畫才建；網址 ?bloom=off 關掉
@@ -4789,6 +4791,8 @@ export class CityScene {
       this.sprayHeld = false;
     }
     this.futureReady = false;
+    this.futureStreet?.dispose(); // 貼圖 clearCity 不會釋放
+    this.futureStreet = null;
     this.addStreets(layout);
     if (this.decorKit && !THEME.neon) this.addTrees(this.decorKit, layout); // AI 城畫全息樹（cyberpunkModel.ts）
     if (this.carKit) this.addCars(this.carKit, layout);
@@ -25797,6 +25801,15 @@ export class CityScene {
       const region = this.futureRegion;
       const lit = region ? this.layout.buildings.filter((b) => this.futureSet.has(b.key)).map((b) => ({ x: b.x, z: b.z, h: b.floors * FLOOR_HEIGHT })) : [];
       this.lightPicker.statics = region ? [...blockEmitters(this.layout, region, rails), ...glowEmitters(this.layout, region, lit)] : [];
+      if (region && !LOOK_OFF.has('street')) {
+        this.futureStreet = makeFutureStreet(streetPlan(this.layout, region), expresswayPlan(this.highway, region));
+        this.city.add(this.futureStreet.root);
+      }
+    }
+    if (this.futureStreet) {
+      // 俯瞰維持原樣（2026-12-03 使用者：不要去動俯視圖），走進城市才看得到
+      this.futureStreet.root.visible = this.mode === 'walk';
+      if (this.mode === 'walk') this.futureStreet.update(Date.now() / 1000);
     }
     const now = performance.now();
     if (L.localLights && now > this.futureLightPatchAt) {

@@ -115,7 +115,7 @@ if ((wxSnow > 0.001 || wxWet > 0.001) && wxDist < ${REACH_HIGH.toFixed(1)}) {
     vec3 wxV = normalize(cameraPosition - wxP);
     vec3 wxSpec = llSpecular(wxP, wxN, wxV, max(2.0, mix(10.0, 60.0, clamp(wxPuddle / max(wxW, 0.001), 0.0, 1.0)) * llSharp));
     // 外圍柔光：很寬的反光瓣，讓燈的倒影往外暈開（S228 走路模式調）
-    if (llSpread > 0.001) wxSpec = mix(wxSpec, llSpecular(wxP, wxN, wxV, 2.5), llSpread);
+    if (llSpread > 0.001) wxSpec = mix(wxSpec, llSpecular(wxP, wxN, wxV, 8.0), llSpread);
     vec3 wxRefl = wxSpec * (wxGloss * 0.35 + wxPuddle * 0.9) * llReflect * (0.25 + 0.75 * wxFres);
     if (llCool > 0.001) {
       float wxLum = dot(wxRefl, vec3(0.2126, 0.7152, 0.0722));
