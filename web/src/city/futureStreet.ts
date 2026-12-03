@@ -13,7 +13,7 @@ export type Decal = 'stop' | 'wait' | 'arrow' | 'zoneA' | 'zoneB' | 'zoneC' | 's
 
 export interface Quad { x: number; z: number; ry: number; len: number; w: number } // len 沿 ry 方向（模型 z）
 export interface Crossing extends Quad { style: CrossStyle; carAxis: 'ew' | 'ns' }
-export interface DecalSpot { x: number; z: number; ry: number; kind: Decal; size: number }
+export interface DecalSpot { x: number; z: number; ry: number; kind: Decal; size: number; walk?: boolean } // walk：畫在人行道上
 export interface WalkPad { x: number; z: number; carAxis: 'ew' | 'ns' }
 
 export interface StreetPlan {
@@ -26,6 +26,10 @@ export interface StreetPlan {
   drains: Quad[];
   covers: { x: number; z: number }[];
   pads: WalkPad[];
+  sidewalks: { minX: number; minZ: number; maxX: number; maxZ: number }[]; // 街區外圈人行道（模組地磚）
+  tactile: Quad[]; // 斑馬線兩端的黃色導盲磚
+  curbPaint: { x: number; z: number; nx: number; nz: number; len: number }[]; // 路口轉角的黃黑路緣（立面，法線朝路）
+  edges: Quad[]; // 人行道靠路那緣的金屬邊條
 }
 
 const ZEBRA = 0.9; // 斑馬線深
@@ -33,10 +37,29 @@ const STOP_W = 0.22; // 粗黃停止線寬
 const PAD = ROAD; // 街區範圍往外放一個路寬：市政旁的路中心線在街區邊外
 
 const ZONES: Decal[] = ['zoneA', 'zoneB', 'zoneC'];
+const SIDEWALK = 0.6; // 同 CityScene 的 CURB_WIDTH（街區外圈人行道寬）
 
 /** 代表性街區裡的道路規劃（純函式）：哪些路段、路口、斑馬線樣式、標線與設備放哪 */
 export function streetPlan(layout: CityLayout, region: Region): StreetPlan {
-  const plan: StreetPlan = { asphalt: [], crossings: [], stopLines: [], centerDashes: [], decals: [], guides: [], drains: [], covers: [], pads: [] };
+  const plan: StreetPlan = { asphalt: [], crossings: [], stopLines: [], centerDashes: [], decals: [], guides: [], drains: [], covers: [], pads: [], sidewalks: [], tactile: [], curbPaint: [], edges: [] };
+  for (const d of layout.districts) {
+    if (!inRegion(region, d.x + d.width / 2, d.z + d.depth / 2, PAD)) continue;
+    const w = SIDEWALK;
+    plan.sidewalks.push(
+      { minX: d.x, maxX: d.x + d.width, minZ: d.z, maxZ: d.z + w },
+      { minX: d.x, maxX: d.x + d.width, minZ: d.z + d.depth - w, maxZ: d.z + d.depth },
+      { minX: d.x, maxX: d.x + w, minZ: d.z + w, maxZ: d.z + d.depth - w },
+      { minX: d.x + d.width - w, maxX: d.x + d.width, minZ: d.z + w, maxZ: d.z + d.depth - w }
+    );
+    const cx = d.x + d.width / 2;
+    const cz = d.z + d.depth / 2;
+    plan.edges.push(
+      { x: cx, z: d.z + 0.03, ry: Math.PI / 2, len: d.width, w: 0.05 },
+      { x: cx, z: d.z + d.depth - 0.03, ry: Math.PI / 2, len: d.width, w: 0.05 },
+      { x: d.x + 0.03, z: cz, ry: 0, len: d.depth, w: 0.05 },
+      { x: d.x + d.width - 0.03, z: cz, ry: 0, len: d.depth, w: 0.05 }
+    );
+  }
   const roads = layout.roads.filter((r) => inRegion(region, (r.x1 + r.x2) / 2, (r.z1 + r.z2) / 2, PAD));
   const node = (x: number, z: number) => layout.intersections.find((n) => n.x === x && n.z === z);
   const civic = layout.districts.find((d) => d.civic);
@@ -81,10 +104,12 @@ export function streetPlan(layout: CityLayout, region: Region): StreetPlan {
         plan.decals.push({ ...at(ROADSIDE + ZEBRA + 1.6, -LANE_OFFSET), ry: facing + Math.PI, kind: ZONES[(ri + end) % ZONES.length]!, size: 0.9 });
       }
       if (len > 14 && nearCivic) plan.decals.push({ ...at(ROADSIDE + ZEBRA + 6, LANE_OFFSET), ry: facing, kind: 'slow', size: 1.1 });
-      // 行人等候區：斑馬線兩端人行道上的 WAIT 與地面燈
+      // 行人等候區：斑馬線兩端人行道上的導盲磚、WAIT（在人行道上、斑馬線旁）與路面邊的地面燈；轉角路緣漆黃黑
       for (const s of [-1, 1]) {
-        plan.decals.push({ ...at(ROADSIDE + ZEBRA / 2, s * (half + 0.32)), ry: facing + Math.PI / 2 * s, kind: 'wait', size: 0.5 });
-        plan.pads.push({ ...at(ROADSIDE + ZEBRA / 2, s * (half + 0.08)), carAxis });
+        plan.tactile.push({ ...at(ROADSIDE + ZEBRA / 2, s * (half + 0.24)), ry, len: ZEBRA, w: 0.36 });
+        plan.decals.push({ ...at(ROADSIDE + ZEBRA + 0.45, s * (half + 0.3)), ry: facing + Math.PI / 2 * s, kind: 'wait', size: 0.42, walk: true });
+        plan.pads.push({ ...at(ROADSIDE + ZEBRA / 2, s * (half - 0.08)), carAxis });
+        plan.curbPaint.push({ ...at(half + 1.3, s * (half + 0.002)), nx: s * dz, nz: -s * dx, len: 2.6 });
       }
       // 嵌入式導引燈：只在進路口前一段（局部，不做整條）
       for (let b = ROADSIDE + ZEBRA + 0.8; b < Math.min(len / 2, ROADSIDE + ZEBRA + 8); b += 1.4) for (const s of [-1, 1]) plan.guides.push(at(b, s * (half - 0.06)));
@@ -215,6 +240,79 @@ function signTexture(lines: [string, string, string]) {
   return t;
 }
 
+// 人行道模組地磚：石材灰大磚、細縫，夾幾塊金屬磚
+function paverTexture() {
+  const c = document.createElement('canvas');
+  c.width = c.height = 256;
+  const g = c.getContext('2d')!;
+  g.fillStyle = '#3a454b';
+  g.fillRect(0, 0, 256, 256);
+  let seed = 23;
+  const rnd = () => ((seed = (seed * 16807) % 2147483647) / 2147483647);
+  for (let y = 0; y < 4; y++)
+    for (let x = 0; x < 4; x++) {
+      const metal = rnd() < 0.12;
+      const v = metal ? 0 : Math.floor(rnd() * 14);
+      g.fillStyle = metal ? '#8b979c' : `rgb(${104 + v},${120 + v},${126 + v})`;
+      g.fillRect(x * 64 + 2, y * 64 + 2, 60, 60);
+      if (metal) {
+        g.fillStyle = 'rgba(40,50,56,0.6)';
+        for (let k = 8; k < 60; k += 10) g.fillRect(x * 64 + 2, y * 64 + k, 60, 2);
+      }
+    }
+  for (let i = 0; i < 3000; i++) {
+    g.fillStyle = rnd() < 0.5 ? 'rgba(20,28,32,0.25)' : 'rgba(200,210,215,0.08)';
+    g.fillRect(rnd() * 256, rnd() * 256, 1, 1);
+  }
+  const t = new THREE.CanvasTexture(c);
+  t.wrapS = t.wrapT = THREE.RepeatWrapping;
+  t.colorSpace = THREE.SRGBColorSpace;
+  t.anisotropy = 4;
+  return t;
+}
+
+// 導盲磚：黃底、凸點
+function tactileTexture() {
+  const c = document.createElement('canvas');
+  c.width = c.height = 64;
+  const g = c.getContext('2d')!;
+  g.fillStyle = '#d9a92a';
+  g.fillRect(0, 0, 64, 64);
+  g.fillStyle = '#f4cf55';
+  for (let y = 8; y < 64; y += 16) for (let x = 8; x < 64; x += 16) {
+    g.beginPath();
+    g.arc(x, y, 4, 0, Math.PI * 2);
+    g.fill();
+  }
+  const t = new THREE.CanvasTexture(c);
+  t.wrapS = t.wrapT = THREE.RepeatWrapping;
+  t.colorSpace = THREE.SRGBColorSpace;
+  return t;
+}
+
+// 黃黑斜紋（路緣立面）
+function stripeTexture() {
+  const c = document.createElement('canvas');
+  c.width = 64;
+  c.height = 16;
+  const g = c.getContext('2d')!;
+  g.fillStyle = '#111';
+  g.fillRect(0, 0, 64, 16);
+  g.fillStyle = STREET_COLORS.yellow;
+  for (let x = -16; x < 80; x += 16) {
+    g.beginPath();
+    g.moveTo(x, 16);
+    g.lineTo(x + 8, 16);
+    g.lineTo(x + 16, 0);
+    g.lineTo(x + 8, 0);
+    g.fill();
+  }
+  const t = new THREE.CanvasTexture(c);
+  t.wrapS = THREE.RepeatWrapping;
+  t.colorSpace = THREE.SRGBColorSpace;
+  return t;
+}
+
 // 地面字與箭頭的圖集：一格 256×128，漆面黃白（不發光）
 function decalAtlas() {
   const c = document.createElement('canvas');
@@ -282,6 +380,7 @@ export interface FutureStreet {
 // 原本的路面零件頂在 0.012：柏油要高過它、標線再高一點，太貼會閃
 const Y_ASPHALT = 0.016;
 const Y_MARK = 0.02;
+const Y_WALK = 0.073; // 人行道（路緣 PLATE_TOP + 0.02）上面
 
 export function makeFutureStreet(plan: StreetPlan, express: Expressway | null = null): FutureStreet {
   const root = new THREE.Group();
@@ -335,7 +434,7 @@ export function makeFutureStreet(plan: StreetPlan, express: Expressway | null = 
     const v0 = 1 - (i + 1) * cell;
     // 圖集一格 2:1；字沿行車方向拉長（路面字的透視補償）
     // 圖的上緣在平面的 −z：轉半圈讓字頭朝 d.ry 那邊
-    return flatQuad({ x: d.x, z: d.z, ry: d.ry + Math.PI, len: d.size * (d.kind === 'arrow' || d.kind === 'wait' ? 1 : 1.4), w: d.size * (d.kind === 'arrow' ? 0.5 : 1) }, Y_MARK + 0.001, [0, v0, 1, v0 + cell]);
+    return flatQuad({ x: d.x, z: d.z, ry: d.ry + Math.PI, len: d.size * (d.kind === 'arrow' || d.kind === 'wait' ? 1 : 1.4), w: d.size * (d.kind === 'arrow' ? 0.5 : 1) }, (d.walk ? Y_WALK + 0.004 : Y_MARK) + 0.001, [0, v0, 1, v0 + cell]);
   });
   const decalM = new THREE.MeshLambertMaterial({ map: atlas, transparent: true, alphaTest: 0.3, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -3, polygonOffsetUnits: -3 });
   mesh(decals, decalM, 'decals', true);
@@ -355,6 +454,40 @@ export function makeFutureStreet(plan: StreetPlan, express: Expressway | null = 
     im.name = 'guides';
     root.add(im);
   }
+
+  // 人行道：模組地磚（世界座標 2×2 一格）、靠路那緣的金屬邊條、導盲磚、轉角黃黑路緣
+  const paverMap = paverTexture();
+  owned.push(paverMap);
+  const walks = plan.sidewalks.map((b) => {
+    const w = b.maxX - b.minX;
+    const d = b.maxZ - b.minZ;
+    const geo = new THREE.PlaneGeometry(w, d).rotateX(-Math.PI / 2).translate(b.minX + w / 2, Y_WALK, b.minZ + d / 2);
+    const pos = geo.getAttribute('position') as THREE.BufferAttribute;
+    const uv = geo.getAttribute('uv') as THREE.BufferAttribute;
+    for (let i = 0; i < uv.count; i++) uv.setXY(i, pos.getX(i) / 2, pos.getZ(i) / 2);
+    return geo;
+  });
+  mesh(walks, new THREE.MeshLambertMaterial({ map: paverMap, polygonOffset: true, polygonOffsetFactor: -1, polygonOffsetUnits: -1 }), 'sidewalk');
+  mesh(plan.edges.map((q) => flatQuad(q, Y_WALK + 0.002)), decalMat('#8b979c'), 'curb-edge');
+  const tactileMap = tactileTexture();
+  owned.push(tactileMap);
+  const tact = plan.tactile.map((q) => {
+    const geo = flatQuad(q, Y_WALK + 0.003);
+    const uv = geo.getAttribute('uv') as THREE.BufferAttribute;
+    for (let i = 0; i < uv.count; i++) uv.setXY(i, uv.getX(i) * 2, uv.getY(i) * 5);
+    return geo;
+  });
+  mesh(tact, new THREE.MeshLambertMaterial({ map: tactileMap, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -2 }), 'tactile', true);
+  const hazardMap = stripeTexture();
+  owned.push(hazardMap);
+  const curbH = Y_WALK - 0.01;
+  const curb = plan.curbPaint.map((c) => {
+    const geo = new THREE.PlaneGeometry(c.len, curbH).rotateY(Math.atan2(c.nx, c.nz)).translate(c.x, 0.01 + curbH / 2, c.z);
+    const uv = geo.getAttribute('uv') as THREE.BufferAttribute;
+    for (let i = 0; i < uv.count; i++) uv.setX(i, uv.getX(i) * c.len * 2);
+    return geo;
+  });
+  mesh(curb, new THREE.MeshLambertMaterial({ map: hazardMap, polygonOffset: true, polygonOffsetFactor: -1, polygonOffsetUnits: -1 }), 'curb-paint', true);
 
   if (express) addExpressway(express, root, owned, mesh, decalMat);
 
