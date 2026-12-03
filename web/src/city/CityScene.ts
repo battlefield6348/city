@@ -126,7 +126,7 @@ import { makeHomePigPenView, type HomePigPenView } from './homePigPenModel';
 import { HOME_UPPER_SOFA_LOCAL, makeHomeSofaBuddyView, nearHomeSofaBuddy, nearHomeUpperSofa, type HomeSofaBuddyView } from './homeSofaBuddy';
 import { makePlayerPigView, type PlayerPigView } from './homePigModel';
 import { inCone, swarmStep, type Follower } from './pigHorde';
-import { ANIMAL_ICON, ANIMAL_LABEL, createWildlifeWorld, feedAnimal, packWildlife, parseWildlife, stepWildlife, type AnimalSpecies, type ParsedWildlife, type WildlifeWorld } from './cityWildlife';
+import { ANIMAL_ICON, ANIMAL_LABEL, createWildlifeWorld, feedAnimal, isBirdSpecies, packWildlife, parseWildlife, stepWildlife, type AnimalSpecies, type ParsedWildlife, type WildlifeWorld } from './cityWildlife';
 import { makeAnimalView, type AnimalView } from './cityWildlifeModel';
 type HordePig = Follower & { id: number; view: PlayerPigView; infectedAt: number };
 const HORDE_NPC_TTL_MS = 5 * 60 * 1000; // 感染 NPC 5 分鐘後自動變回來
@@ -18736,7 +18736,7 @@ export class CityScene {
       if (pAbduct.stage === 'lifting') {
         this.eye.set(pAbduct.x, pAbduct.y + EYE_HEIGHT, pAbduct.z);
         this.jumpY = 0;
-        this.jumpVy = 0;
+        this.jumpV = 0;
       } else if (pAbduct.stage === 'done' && !this.ufoAbductTriggered) {
         this.ufoAbductTriggered = true;
         this.events.ufoAbductToAiCity?.();
