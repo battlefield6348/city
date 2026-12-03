@@ -1,3 +1,4 @@
+import { HEAT_COOL, OVERHEAT_SECONDS, PLASMA_BLAST, heatUp, seekStep, smartAim } from './cyberArms';
 import {IncidentOcclusion} from './hop/incidentOcclusion';
 import {driftTarget,incidentFrame} from './hop/presentation';
 import {hopOptions,type HopTier} from './hop/options';
@@ -521,6 +522,8 @@ const DEATH_SLOWMO = 0.3; // 死亡畫面的慢動作倍率
 const PUNCH_SECONDS = 0.4; // 出拳動作多久（這段時間 myPose 是 punch，別人也看得到）
 const SHOOT_SECONDS = 0.25; // 開槍動作多久
 const SCOPE_FOV = 12; // 狙擊鏡的垂直視角
+const BEAM_SPEED = 900; // AI 城雷射、磁軌砲的光束：幾乎瞬間到（一兩格）
+const BEAM_HOLD = 0.12; // 光束打到後留幾秒
 const TRACER_SPEED = 180; // 曳光彈飛多快（單位／秒，約每秒 680 公尺；S206 使用者要看得到子彈飛過去，比真的子彈慢一點才看得清楚）
 const TRACER_LEN = 2.2; // 曳光彈拖的光尾多長
 const TRAFFIC_LAG_MAX = 0.3; // 車流快照延遲補償最多快轉幾秒
@@ -1092,10 +1095,37 @@ function fitGun(gun: HeldKind, all: KitMesh[]): KitMesh[] {
   return meshes;
 }
 
+// AI 城的槍（2026-12-03 使用者：換成賽博龐克風格）：同 GUN_PARTS 的外框，近黑消光機身加發光燈條與槍口能量環，
+// 顏色照武器（CYBER_GLOW）；小刀的刀身、手榴彈的彈體整塊發光。彈匣照樣命名 mag，換彈（散熱）動畫不變
+const CYBER_GLOW: Record<HeldKind, string> = { pistol: '#ff2bd6', rifle: '#00f0ff', sniper: '#9d7bff', rocket: '#ff2bd6', knife: '#00f0ff', grenade: '#fcee0a', minigun: '#ff003c' };
+function cyberGun(gun: HeldKind, g: THREE.Group) {
+  const glow = new THREE.MeshBasicMaterial({ color: CYBER_GLOW[gun] });
+  const add = (geo: THREE.BufferGeometry, mat: THREE.Material, x: number, y: number, z = 0) => {
+    const m = new THREE.Mesh(geo, mat);
+    m.position.set(x, y, z);
+    m.userData.y0 = y;
+    g.add(m);
+    return m;
+  };
+  GUN_PARTS[gun].forEach(([w, h, d, x, y], i) => {
+    const lit = (gun === 'knife' || gun === 'grenade') && i === 0;
+    const m = add(new THREE.BoxGeometry(w, h, d), lit ? glow : new THREE.MeshLambertMaterial({ color: i === 0 ? '#1b1e26' : '#2a2e38' }), x, y);
+    m.castShadow = !lit;
+    if (i === MAG_PART[gun]) m.name = 'mag';
+  });
+  const [w, h, d, x, y] = GUN_PARTS[gun][0]!;
+  if (gun === 'knife' || gun === 'grenade') return;
+  // 機身兩側一條燈條、上緣一條細的，槍口一圈能量環
+  for (const side of [-1, 1]) add(new THREE.BoxGeometry(w * 0.7, h * 0.18, 0.002), glow, x, y, side * (d / 2 + 0.001));
+  add(new THREE.BoxGeometry(w * 0.5, 0.003, d * 0.3), glow, x - w * 0.1, y + h / 2 + 0.0015);
+  add(new THREE.TorusGeometry(Math.max(h, d) * 0.45, Math.max(h, d) * 0.08, 6, 16).rotateY(Math.PI / 2), glow, x + w / 2, y);
+}
+
 function gunModel(gun: HeldKind, scale = 1.5): THREE.Group {
   const g = new THREE.Group();
   const kit = gunKit[gun];
-  if (kit) {
+  if (THEME.neon) cyberGun(gun, g);
+  else if (kit) {
     // 每把自己 clone 幾何、建材質（dropModel 會釋放）；貼圖共用 gunKit 的原件
     for (const p of kit) {
       const m = new THREE.Mesh(p.geo.clone(), new THREE.MeshLambertMaterial({ map: p.map, color: p.color }));
@@ -3235,6 +3265,7 @@ export class CityScene {
   private crewSeen = new Map<number, number>(); // 上一格同車的人幾顆星（shareStars）
   private tumble: { vx: number; vz: number; until?: number } | null = null; // 跳車後往前滾（S55），滾完才能走
   private attackAt = -Infinity;
+  private heat = { v: 0, at: 0 }; // 電漿加特林的熱度（AI 城，cyberArms 的 heatUp）與上次開火時間
   private hits: Hit[] = [];
   private reapers: { g: THREE.Group; at: number }[] = []; // 死亡筆記的死神（S171）
   private connId: number | null = null;
@@ -3306,8 +3337,8 @@ export class CityScene {
   private pointerAt: { x: number; y: number } | null = null;
   private held: Held | null = null;
   // 曳光彈（S206）：從起點飛到終點，飛到時跑 land（扣血、噴碎屑、彈孔）；幾何、材質全部共用
-  private tracers: { obj: THREE.Object3D; from: THREE.Vector3; dir: THREE.Vector3; len: number; d: number; land: (() => void) | null }[] = [];
-  private tracerCore = noGlowGain(new THREE.MeshBasicMaterial({ color: '#ffc980', transparent: true, opacity: 0.5, depthWrite: false, blending: THREE.AdditiveBlending }));
+  private tracers: { obj: THREE.Object3D; from: THREE.Vector3; dir: THREE.Vector3; len: number; d: number; land: (() => void) | null; beam: boolean }[] = [];
+  private tracerCore = noGlowGain(new THREE.MeshBasicMaterial({ color: THEME.neon ? '#7ff8ff' : '#ffc980', transparent: true, opacity: 0.5, depthWrite: false, blending: THREE.AdditiveBlending }));
   private tracerGeo = new THREE.BoxGeometry(0.035, 0.035, 1);
   private tracerGlow: THREE.SpriteMaterial | null = null;
   private tracerPool: THREE.Group[] = []; // 用完的曳光彈物件收回來重複用（火神機砲連發不會一直新建）
@@ -3500,7 +3531,7 @@ export class CityScene {
   // ghost：別人的（S35，照他送的彈道畫一份，飛到不爆炸、不算傷害；爆炸照他送的 bm 畫）
   private grenades: { obj: THREE.Object3D; pos: THREE.Vector3; vel: THREE.Vector3; fuse: number; ghost: boolean }[] = [];
   private myShots: ShotWire[] = []; // 自己剛發射的火箭、丟出去的手榴彈，交給 CityView 送給別人畫
-  private rockets: { obj: THREE.Object3D; from: THREE.Vector3; to: THREE.Vector3; t: number; len: number; puffAt: number; ghost: boolean; how: BlastCause | 'rocket'; police?: boolean; homing?: boolean; shell?: boolean; lock?: { key: string; air: boolean; miss?: THREE.Vector3; dir: THREE.Vector3; prev?: { at: THREE.Vector3; t: number } } }[] = [];
+  private rockets: { obj: THREE.Object3D; from: THREE.Vector3; to: THREE.Vector3; t: number; len: number; puffAt: number; ghost: boolean; how: BlastCause | 'rocket'; police?: boolean; plasma?: boolean; homing?: boolean; shell?: boolean; lock?: { key: string; air: boolean; miss?: THREE.Vector3; dir: THREE.Vector3; prev?: { at: THREE.Vector3; t: number } } }[] = [];
   private lock: Lock = NO_LOCK; // 準心對著誰、對了多久（lockOn.ts）
   private lockMark: CSS2DObject | null = null; // 鎖定框（第一次要畫才建）
   private puffs = new PuffCloud(); // 煙團全部共用一個 InstancedMesh（2026-11-12 效能，見 puffs.ts）
@@ -3864,9 +3895,9 @@ export class CityScene {
       .catch((err) => console.error('飛機模型載入失敗，照舊用基本幾何拼的', err)));
     // 武器模型：載好後重建（武器店櫃台的槍跟著換），手上的槍下一格 swapHeld 換成模型；失敗照舊用方塊
     const guns = Object.keys(GUN_MODELS) as HeldKind[];
-    this.track(Promise.all(guns.map((g) => loadMeshes(loader, `${POLY_URL}${GUN_MODELS[g]!.file}.glb`).then((m) => fitGun(g, m))))
+    if (!THEME.neon) this.track(Promise.all(guns.map((g) => loadMeshes(loader, `${POLY_URL}${GUN_MODELS[g]!.file}.glb`).then((m) => fitGun(g, m))))
       .then((all) => this.useKit(Object.fromEntries(guns.map((g, i) => [g, all[i]!])), disposeKit, (k) => (gunKit = k)))
-      .catch((err) => console.error('武器模型載入失敗，照舊用方塊', err)));
+      .catch((err) => console.error('武器模型載入失敗，照舊用方塊', err))); // AI 城不載：槍是程序化的賽博龐克造型（cyberGun）
     // S126 的模型不常用：等上面全部載完（載入畫面消失）才開始載，不拖慢進城市；載好前變身沒反應、軍隊畫方塊
     this.afterLoad = () => this.loadRareKits(loader);
     this.track(Promise.all(SNACK_KINDS.map((k) => loadMeshes(loader, `${SNACK_URL}${SNACK_MODELS[k]}.glb`)))
@@ -11763,12 +11794,26 @@ export class CityScene {
     this.resThreats.push({ x: this.eye.x, z: this.eye.z, r: SCARE.shot }); // 槍聲嚇到附近的居民（S53）
     const { range } = WEAPONS[gun];
     const { origin, dir } = this.aimRay();
+    // AI 城（2026-12-03 使用者）：智慧步槍的子彈轉向準心附近的目標（中間被牆擋就照原本的準心）
+    if (THEME.neon && gun === 'rifle') {
+      const t = smartAim(origin, dir, this.cyberTargets(), range);
+      const v = t && new THREE.Vector3(t.x - origin.x, t.y - origin.y, t.z - origin.z);
+      if (v) {
+        const d = v.length();
+        v.divideScalar(d);
+        this.raycaster.set(origin, v);
+        this.raycaster.far = d;
+        if (!this.raycaster.intersectObjects(this.solidMeshes(), false).length && !this.baseHit(origin, v, d)) dir.copy(v);
+        this.raycaster.far = Infinity;
+      }
+    }
+    const pierce = THEME.neon && gun === 'sniper'; // 磁軌砲穿牆：建築、基地、路燈樹木都不擋
     // 最先打到什麼：建築（three 的射線，順便拿到那一面的方向留彈孔）、人、車、細東西、地面
     this.raycaster.set(origin, dir);
     this.raycaster.far = range;
-    const wallHit = this.raycaster.intersectObjects(this.solidMeshes(), false)[0];
+    const wallHit = pierce ? undefined : this.raycaster.intersectObjects(this.solidMeshes(), false)[0];
     this.raycaster.far = Infinity;
-    const baseHit = this.baseHit(origin, dir, range); // 基地的圍牆、瞭望塔、建築（S128）也擋子彈
+    const baseHit = pierce ? null : this.baseHit(origin, dir, range); // 基地的圍牆、瞭望塔、建築（S128）也擋子彈
     const wall = Math.min(wallHit?.distance ?? Infinity, baseHit?.dist ?? Infinity);
     if (gun === 'rifle') this.rushZapRay(origin, dir, Math.min(range, wall)); // PS5 搶購賽（S180）生存模式：打 NPC
     // car：打到的是哪台車（車流的 Car 或別人開的車的連線編號），看是不是打在輪胎上
@@ -11875,7 +11920,7 @@ export class CityScene {
     }
     const shipDist = this.rayWarship(origin, dir); // 軍艦（2026-11-17）：打中照武器傷害的 SHIP_GUN 成扣
     consider(shipDist, 'metal');
-    for (const s of this.shotProps) {
+    if (!pierce) for (const s of this.shotProps) {
       const r = rayBox(origin, dir, s.box, s.top);
       if (r) consider(r.dist, s.kind, new THREE.Vector3(r.normal.x, r.normal.y, r.normal.z));
     }
@@ -11922,10 +11967,25 @@ export class CityScene {
     this.flashAge = 0;
     if (gun !== 'rocket') {
       const from = this.muzzle();
-      this.addTracer(from, end, () => land.forEach((f) => f()));
+      this.addTracer(from, end, () => land.forEach((f) => f()), THEME.neon && (gun === 'pistol' || gun === 'sniper')); // AI 城的雷射手槍、磁軌砲是光束
       this.myShots.push([3, ...r2v(from), ...r2v(end)]); // 別人也看得到曳光彈（S206）
     }
     this.spend(gun, left);
+    // 電漿加特林會過熱（AI 城）：過熱照換彈匣那套鎖 OVERHEAT_SECONDS（HUD 顯示冷卻中）
+    if (THEME.neon && gun === 'minigun') {
+      const r = heatUp(Math.max(0, this.heat.v - HEAT_COOL * (now - this.heat.at)));
+      this.heat = { v: r.heat, at: now };
+      if (r.overheated) {
+        this.reloading = { gun, done: now + OVERHEAT_SECONDS };
+        this.emitWeapon();
+      }
+    }
+  }
+
+  // 智慧步槍、智慧榴彈會找的目標（AI 城）：走路的別人、居民、警察與衛兵、別人的警察（腳底位置）
+  private cyberTargets(): { x: number; y: number; z: number }[] {
+    const people = this.fighters().map(([, p]) => ({ x: p.shown.x, y: this.groundAt(p.shown, p.state.level ?? undefined) + p.state.jump, z: p.shown.z }));
+    return [...people, ...this.residentTargets(), ...this.copTargets(), ...this.peerCopTargets()];
   }
 
   // 準心的射線：走路是畫面正中央，車上是 CAR_AIM
@@ -12003,6 +12063,11 @@ export class CityScene {
         dropModel(this.scene, g.obj);
         if (!g.ghost) this.explode(g.pos.clone().setY(g.pos.y + 0.05), 'grenade');
         return false;
+      }
+      // AI 城的智慧榴彈：飛向 SEEK_RANGE 內最近的目標，貼上就爆（別人那份 ghost 照原本彈道，只是畫面）
+      if (THEME.neon && !g.ghost && seekStep(g.pos, g.vel, this.cyberTargets(), dt)) {
+        g.fuse = 0;
+        return true;
       }
       g.vel.y -= GRENADE_GRAVITY * dt;
       const next = g.pos.clone().addScaledVector(g.vel, dt);
@@ -12126,14 +12191,21 @@ export class CityScene {
       return;
     }
     const obj = new THREE.Group();
-    const body = new THREE.Mesh(new THREE.BoxGeometry(0.035, 0.035, 0.13), new THREE.MeshLambertMaterial({ color: '#4a5a3a' }));
-    // 尾焰：橘色火錐包著黃色焰心，尖端朝後（錐預設朝 +y，繞 x 轉 −90° 變朝 −z）
-    const cone = (r: number, len: number, color: string) => {
-      const m = new THREE.Mesh(new THREE.ConeGeometry(r, len, 8).rotateX(-Math.PI / 2), new THREE.MeshBasicMaterial({ color }));
-      m.position.z = -0.065 - len / 2;
-      return m;
-    };
-    obj.add(body, cone(0.045, 0.26, '#ff7a1a'), cone(0.025, 0.14, '#fff09a'));
+    const plasma = THEME.neon && how === 'rocket' && !police; // AI 城的電漿脈衝砲（玩家的火箭筒）：發光電漿球、炸得比較大
+    if (plasma) {
+      // 白熱核心外面兩層疊加的洋紅、青光球（children[1]、[2] 照尾焰一樣每格閃）
+      const orb = (r: number, color: string, opacity: number) => new THREE.Mesh(new THREE.SphereGeometry(r, 12, 8), new THREE.MeshBasicMaterial({ color, transparent: true, opacity, depthWrite: false, blending: THREE.AdditiveBlending }));
+      obj.add(orb(0.05, '#ffffff', 1), orb(0.11, '#ff2bd6', 0.55), orb(0.17, '#00f0ff', 0.25));
+    } else {
+      const body = new THREE.Mesh(new THREE.BoxGeometry(0.035, 0.035, 0.13), new THREE.MeshLambertMaterial({ color: '#4a5a3a' }));
+      // 尾焰：橘色火錐包著黃色焰心，尖端朝後（錐預設朝 +y，繞 x 轉 −90° 變朝 −z）
+      const cone = (r: number, len: number, color: string) => {
+        const m = new THREE.Mesh(new THREE.ConeGeometry(r, len, 8).rotateX(-Math.PI / 2), new THREE.MeshBasicMaterial({ color }));
+        m.position.z = -0.065 - len / 2;
+        return m;
+      };
+      obj.add(body, cone(0.045, 0.26, '#ff7a1a'), cone(0.025, 0.14, '#fff09a'));
+    }
     obj.position.copy(from);
     obj.lookAt(to); // Object3D 的 lookAt 讓 +z 朝目標：彈頭朝前、尾焰在後
     this.scene.add(obj);
@@ -12142,7 +12214,7 @@ export class CityScene {
     const aim = to.clone().sub(from);
     const homing = !lock && !ghost && !police && this.copterCenters().some((c) => aim.angleTo(c.sub(from)) < HOMING_ANGLE);
     const locked = lock && { ...lock, dir: aim.lengthSq() > 1e-9 ? aim.clone().normalize() : new THREE.Vector3(0, 0, 1) };
-    this.rockets.push({ obj, from: from.clone(), to: to.clone(), t: 0, len: locked ? MISSILE_RANGE : from.distanceTo(to), puffAt: 0, ghost, police, homing, lock: locked, how });
+    this.rockets.push({ obj, from: from.clone(), to: to.clone(), t: 0, len: locked ? MISSILE_RANGE : from.distanceTo(to), puffAt: plasma ? Infinity : 0, ghost, police, homing, lock: locked, how, plasma }); // 電漿球不冒煙
     if (!ghost) this.myShots.push([0, ...r2v(from), ...r2v(to)]);
   }
 
@@ -12169,7 +12241,7 @@ export class CityScene {
     if (hit !== null || wall !== null) {
       const at = p.clone().addScaledVector(lk.dir, hit ?? wall!);
       dropModel(this.scene, r.obj);
-      if (!r.ghost) this.explode(at, 'rocket', r.police, BLAST_RADIUS, r.how === 'rocket' ? (r.police ? 'missile' : undefined) : r.how); // 警方戰鬥機的飛彈照警察的爆炸算（S179）
+      if (!r.ghost) this.explode(at, 'rocket', r.police, r.plasma ? BLAST_RADIUS * PLASMA_BLAST : BLAST_RADIUS, r.how === 'rocket' ? (r.police ? 'missile' : undefined) : r.how); // 警方戰鬥機的飛彈照警察的爆炸算（S179）
       return false;
     }
     r.t += step;
@@ -12188,7 +12260,7 @@ export class CityScene {
     if (r.t >= r.len || p.y <= this.groundAt(p, p.y)) {
       const at = p.clone();
       dropModel(this.scene, r.obj);
-      if (!r.ghost) this.explode(at, 'rocket', r.police, BLAST_RADIUS, r.how === 'rocket' ? (r.police ? 'missile' : undefined) : r.how);
+      if (!r.ghost) this.explode(at, 'rocket', r.police, r.plasma ? BLAST_RADIUS * PLASMA_BLAST : BLAST_RADIUS, r.how === 'rocket' ? (r.police ? 'missile' : undefined) : r.how);
       return false;
     }
     const flicker = 0.7 + Math.random() * 0.6;
@@ -12353,7 +12425,7 @@ export class CityScene {
   }
 
   /** 射出一發曳光彈（S206）：從 from 飛到 to，飛到時跑 land（開槍當下已經判定好打中什麼，只是效果等子彈飛到才出現）。 */
-  private addTracer(from: THREE.Vector3, to: THREE.Vector3, land: (() => void) | null = null) {
+  private addTracer(from: THREE.Vector3, to: THREE.Vector3, land: (() => void) | null = null, beam = false) {
     const len = from.distanceTo(to);
     if (len < 0.05) return void land?.();
     let obj = this.tracerPool.pop();
@@ -12361,20 +12433,20 @@ export class CityScene {
       obj = new THREE.Group();
       const core = new THREE.Mesh(this.tracerGeo, this.tracerCore);
       core.name = 'core';
-      const glow = new THREE.Sprite((this.tracerGlow ??= new THREE.SpriteMaterial({ map: this.glowMap, color: '#ffc861', transparent: true, opacity: 0.45, depthWrite: false, blending: THREE.AdditiveBlending })));
+      const glow = new THREE.Sprite((this.tracerGlow ??= new THREE.SpriteMaterial({ map: this.glowMap, color: THEME.neon ? '#00f0ff' : '#ffc861', transparent: true, opacity: 0.45, depthWrite: false, blending: THREE.AdditiveBlending })));
       glow.scale.setScalar(0.2);
       glow.name = 'glow';
       obj.add(core, glow);
     }
     this.scene.add(obj);
-    const t = { obj, from: from.clone(), dir: to.clone().sub(from).normalize(), len, d: 0, land };
+    const t = { obj, from: from.clone(), dir: to.clone().sub(from).normalize(), len, d: 0, land, beam };
     this.tracers.push(t);
     this.placeTracer(t);
   }
 
   // 彈頭在 d、光尾往回拖 TRACER_LEN（剛出槍口時短一點），光點在彈頭
   private placeTracer(t: CityScene['tracers'][number]) {
-    const head = Math.min(t.d, t.len), tail = Math.max(0, head - TRACER_LEN);
+    const head = Math.min(t.d, t.len), tail = t.beam ? 0 : Math.max(0, head - TRACER_LEN); // 光束從槍口一路連到命中點
     const [core, glow] = t.obj.children as [THREE.Object3D, THREE.Object3D];
     const [a, b] = this.tracerTmp;
     a.copy(t.from).addScaledVector(t.dir, tail);
@@ -12503,7 +12575,7 @@ export class CityScene {
       }
       dropModel(this.scene, r.obj);
       if (r.police) this.policeBlast(r.to, r.how === 'rocket' ? 'missile' : r.how);
-      else if (!r.ghost) this.explode(r.to, 'rocket', false, BLAST_RADIUS, r.how === 'rocket' ? undefined : r.how);
+      else if (!r.ghost) this.explode(r.to, 'rocket', false, r.plasma ? BLAST_RADIUS * PLASMA_BLAST : BLAST_RADIUS, r.how === 'rocket' ? undefined : r.how);
       return false;
     });
     this.puffs.update(dt);
@@ -12550,13 +12622,13 @@ export class CityScene {
   // 曳光彈每格往前飛；彈頭到終點就跑 land（只跑一次），光尾收完才拿掉
   private fadeTracers(dt: number) {
     this.tracers = this.tracers.filter((t) => {
-      t.d += TRACER_SPEED * dt;
+      t.d += (t.beam ? BEAM_SPEED : TRACER_SPEED) * dt;
       if (t.d >= t.len && t.land) {
         const land = t.land;
         t.land = null;
         land();
       }
-      if (t.d >= t.len + TRACER_LEN) {
+      if (t.d >= t.len + (t.beam ? BEAM_SPEED * BEAM_HOLD : TRACER_LEN)) {
         this.scene.remove(t.obj);
         this.tracerPool.push(t.obj as THREE.Group);
         return false;
@@ -12722,6 +12794,7 @@ export class CityScene {
       return;
     }
     const look = this.actDir(); // Retro：人朝游標（S219）
+    if (THEME.neon) this.impact(this.eye.clone().addScaledVector(look, WEAPONS[w].range * 0.6).setY(this.eye.y - 0.2), look.clone().negate(), 'metal'); // 義體重拳、能量臂刃揮出去冒電光
     const others = this.fighters().map(([id, p]) => ({ id, ...p.shown }));
     this.resThreats.push({ x: this.eye.x, z: this.eye.z, r: SCARE.melee }); // 打人嚇到旁邊的居民（S53）
     // 巨人的後頸（S188）：刀砍得到就一刀斃命（巨人那邊照距離再驗一次）

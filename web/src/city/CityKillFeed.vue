@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { onBeforeUnmount, ref } from 'vue';
 
+import { CYBER_LABELS } from './cyberArms';
 import { KILL_LABELS, type KillHow } from './kills';
 
 // 一則擊殺：killer 是 null 時沒有兇手（被車流撞、摔死、墜機、炸到自己）；mine 是跟自己有關（自己殺的或自己死的，CS 那樣框起來）
@@ -13,7 +14,9 @@ export interface KillLine {
   at: number; // performance.now()
 }
 
-defineProps<{ lines: KillLine[] }>();
+// neon：AI 城，武器照賽博龐克名稱（其他死法不變）
+const props = defineProps<{ lines: KillLine[]; neon?: boolean }>();
+const label = (how: KillHow) => (props.neon && Object.prototype.hasOwnProperty.call(CYBER_LABELS, how) ? CYBER_LABELS[how as keyof typeof CYBER_LABELS] : KILL_LABELS[how]);
 
 const SHOW_MS = 6000; // 一則顯示多久
 const now = ref(performance.now());
@@ -26,7 +29,7 @@ onBeforeUnmount(() => clearInterval(tick));
     <template v-for="l in lines" :key="l.id">
       <div v-if="now - l.at < SHOW_MS" class="kill-line" :class="{ 'kill-line--mine': l.mine }">
         <span v-if="l.killer" class="kill-name">{{ l.killer }}</span>
-        <span class="kill-how">{{ KILL_LABELS[l.how] }}</span>
+        <span class="kill-how">{{ label(l.how) }}</span>
         <span class="kill-name kill-victim">{{ l.victim }}</span>
       </div>
     </template>

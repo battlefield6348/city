@@ -90,6 +90,7 @@ import { useCityRace } from '@/city/useCityRace';
 import { layoutCity, type Building } from '@/city/layout';
 import { teamIssues } from '@/city/teamCity';
 import { CITY_THEMES, themeOf, type CityTheme } from '@/city/cityThemes';
+import { CYBER_LABELS } from '@/city/cyberArms';
 import { isGrand, MIN_FLOORS, parseRebuilds, type Offset, type Rebuild } from '@/city/rebuild';
 import { FLASH_SECONDS } from '@/city/rebuildGame';
 import { HIDDEN_STALE_AFTER, IDLE_EVERY, parseChat, parsePeer, parsePing, type Ping, type PingKind, SEND_EVERY, STALE_AFTER, type PeerMode } from '@/city/peers';
@@ -602,7 +603,8 @@ const WHEEL_ITEMS = computed(() => {
   const slots = wheelSlots(isScout(auth.user));
   return slots.map((w, i) => ({ w, style: { left: `${50 + 36 * Math.sin(wheelAngle(i, slots.length))}%`, top: `${50 - 36 * Math.cos(wheelAngle(i, slots.length))}%` } }));
 });
-const weaponName = (w: WheelPick) => (w === 'odm' ? ODM_LABEL : WEAPON_LABELS[w]);
+const weaponLabels = computed(() => (cityTheme.value.neon ? CYBER_LABELS : WEAPON_LABELS)); // AI 城的武器名（cyberArms.ts）
+const weaponName = (w: WheelPick) => (w === 'odm' ? ODM_LABEL : weaponLabels.value[w]);
 // 彈匣 / 備彈（S73 起備彈無限）；火神機砲沒有彈匣（S74）只顯示 ∞
 const ammoText = (g: Gun) => (MAG[g] === Infinity ? '∞' : `${ammo.value[g] ?? 0} / ∞`);
 // 死亡畫面（S33）：畫面轉灰、浮出大字，約 4 秒後場景復活時收掉；被車撞、被打倒或跳傘摔死（S36）
@@ -2087,7 +2089,7 @@ onBeforeUnmount(offChange);
         <div v-if="cityMode === 'walk' && !rebuildHud && !kaiju?.mine && !dead && !cookView && (!piloting || inCar) && weapon !== 'punch'" class="weapon-label" data-testid="city-weapon">
           <template v-if="sanctuary">聖地裡武器收起來了</template>
           <template v-else-if="inOffice">OFFICE 裡武器收起來了</template>
-          <template v-else>{{ WEAPON_LABELS[weapon] }}<template v-if="isGun(weapon)"> · {{ reloading ? '換彈匣中…' : ammoText(weapon) }}</template></template>
+          <template v-else>{{ weaponLabels[weapon] }}<template v-if="isGun(weapon)"> · {{ reloading ? (cityTheme.neon ? '散熱中…' : '換彈匣中…') : ammoText(weapon) }}</template></template>
         </div>
         <div v-if="cityMode === 'walk' && locked && !dead && !sanctuary && (!piloting || inCar) && weapon === 'grenade' && !reloading && wheel === undefined" class="grenade-aim" :class="{ 'grenade-aim--car': inCar, 'grenade-aim--full': grenadeCharge !== null && grenadeCharge >= 1 }">
           <svg v-if="grenadeCharge !== null" viewBox="0 0 48 48" class="charge-ring" data-testid="grenade-charge" role="progressbar" aria-label="手榴彈投擲蓄力" :aria-valuenow="Math.round(grenadeCharge * 100)" :aria-valuemin="0" :aria-valuemax="100">
@@ -2331,7 +2333,7 @@ onBeforeUnmount(offChange);
         <city-speedometer v-if="PLAY" :scene="scene" @visible="(v: boolean) => (speedoShown = v)" />
         <city-chat v-if="PLAY" :bottom="chatBottom" :lines="chatLines" :open="chatOpen" @send="sendChat" @close="chatOpen = false" />
         <city-wanted v-if="PLAY" :stars="wanted.stars" :evading="wanted.evading" />
-        <city-kill-feed v-if="PLAY" :lines="killLines" />
+        <city-kill-feed v-if="PLAY" :lines="killLines" :neon="cityTheme.neon" />
 
         <!-- 左上角（S75 城市填滿視窗，標題列拿掉）：俯瞰時篩選與統計，下面接在線名單 -->
         <div class="top-left">
