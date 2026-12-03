@@ -5,7 +5,7 @@ import * as THREE from 'three';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import { inRegion, type Region } from './futureLook';
 import { ROAD, ROADSIDE, type CityLayout } from './layout';
-import { LANE_OFFSET, signalColor } from './traffic';
+import { GREEN_SECONDS, LANE_OFFSET, signalColor, YELLOW_SECONDS } from './traffic';
 import { CORNER, DECK_WIDTH, HIGHWAY_HEIGHT, LANE_WIDTH, MEDIAN, type Highway } from './highway';
 
 export type CrossStyle = 'hazard' | 'red' | 'white'; // 黃黑、紅黑、一般白
@@ -30,6 +30,18 @@ export interface StreetPlan {
   tactile: Quad[]; // 斑馬線兩端的黃色導盲磚
   curbPaint: { x: number; z: number; nx: number; nz: number; len: number }[]; // 路口轉角的黃黑路緣（立面，法線朝路）
   edges: Quad[]; // 人行道靠路那緣的金屬邊條
+  countdowns: { x: number; z: number; nx: number; nz: number; carAxis: 'ew' | 'ns' }[]; // 行人倒數號誌柱（面板法線朝路對面）
+}
+
+/** 行人號誌：過 carAxis 那條路的行人，t 秒時能不能走、這個狀態還剩幾秒（車那個方向紅燈＝行人可走，同 traffic.ts 的週期） */
+export function walkSignal(carAxis: 'ew' | 'ns', t: number): { walk: boolean; left: number } {
+  const half = GREEN_SECONDS + YELLOW_SECONDS;
+  const cycle = half * 2;
+  const k = ((t % cycle) + cycle) % cycle;
+  const ewGo = k < half;
+  const walk = carAxis === 'ew' ? !ewGo : ewGo;
+  const end = (carAxis === 'ew') === walk ? cycle : half; // 這個狀態在週期的哪裡結束
+  return { walk, left: Math.max(1, Math.ceil(end - k)) };
 }
 
 const ZEBRA = 0.9; // 斑馬線深
@@ -41,7 +53,7 @@ const SIDEWALK = 0.6; // 同 CityScene 的 CURB_WIDTH（街區外圈人行道寬
 
 /** 代表性街區裡的道路規劃（純函式）：哪些路段、路口、斑馬線樣式、標線與設備放哪 */
 export function streetPlan(layout: CityLayout, region: Region): StreetPlan {
-  const plan: StreetPlan = { asphalt: [], crossings: [], stopLines: [], centerDashes: [], decals: [], guides: [], drains: [], covers: [], pads: [], sidewalks: [], tactile: [], curbPaint: [], edges: [] };
+  const plan: StreetPlan = { asphalt: [], crossings: [], stopLines: [], centerDashes: [], decals: [], guides: [], drains: [], covers: [], pads: [], sidewalks: [], tactile: [], curbPaint: [], edges: [], countdowns: [] };
   for (const d of layout.districts) {
     if (!inRegion(region, d.x + d.width / 2, d.z + d.depth / 2, PAD)) continue;
     const w = SIDEWALK;
@@ -110,6 +122,7 @@ export function streetPlan(layout: CityLayout, region: Region): StreetPlan {
         plan.decals.push({ ...at(ROADSIDE + ZEBRA + 0.45, s * (half + 0.3)), ry: facing + Math.PI / 2 * s, kind: 'wait', size: 0.42, walk: true });
         plan.pads.push({ ...at(ROADSIDE + ZEBRA / 2, s * (half - 0.08)), carAxis });
         plan.curbPaint.push({ ...at(half + 1.3, s * (half + 0.002)), nx: s * dz, nz: -s * dx, len: 2.6 });
+        plan.countdowns.push({ ...at(ROADSIDE + ZEBRA + 0.05, s * (half + 0.48)), nx: s * dz, nz: -s * dx, carAxis });
       }
       // 嵌入式導引燈：只在進路口前一段（局部，不做整條）
       for (let b = ROADSIDE + ZEBRA + 0.8; b < Math.min(len / 2, ROADSIDE + ZEBRA + 8); b += 1.4) for (const s of [-1, 1]) plan.guides.push(at(b, s * (half - 0.06)));
@@ -313,6 +326,55 @@ function stripeTexture() {
   return t;
 }
 
+// 行人倒數面板：綠色走路人形＋秒數、紅色站立人形＋秒數（點陣感）；狀態沒變不重畫
+function countTexture() {
+  const c = document.createElement('canvas');
+  c.width = 128;
+  c.height = 104;
+  const g = c.getContext('2d')!;
+  const map = new THREE.CanvasTexture(c);
+  map.colorSpace = THREE.SRGBColorSpace;
+  let last = '';
+  const draw = (st: { walk: boolean; left: number }) => {
+    const key = `${st.walk}|${st.left}`;
+    if (key === last) return;
+    last = key;
+    g.fillStyle = '#05080a';
+    g.fillRect(0, 0, 128, 104);
+    const col = st.walk ? '#45e08a' : '#ff3b30';
+    g.fillStyle = col;
+    g.strokeStyle = col;
+    g.lineWidth = 6;
+    g.lineCap = 'round';
+    // 人形
+    g.beginPath();
+    g.arc(30, 22, 8, 0, Math.PI * 2);
+    g.fill();
+    g.beginPath();
+    if (st.walk) {
+      g.moveTo(30, 32); g.lineTo(26, 58); g.lineTo(14, 84);
+      g.moveTo(26, 58); g.lineTo(40, 84);
+      g.moveTo(29, 40); g.lineTo(16, 52);
+      g.moveTo(29, 40); g.lineTo(42, 50);
+    } else {
+      g.moveTo(30, 32); g.lineTo(30, 62); g.lineTo(24, 86);
+      g.moveTo(30, 62); g.lineTo(36, 86);
+      g.moveTo(30, 40); g.lineTo(20, 60);
+      g.moveTo(30, 40); g.lineTo(40, 60);
+    }
+    g.stroke();
+    g.font = 'bold 56px Arial, sans-serif';
+    g.textAlign = 'center';
+    g.textBaseline = 'middle';
+    g.fillText(String(st.left).padStart(2, '0'), 90, 56);
+    g.fillStyle = 'rgba(0,0,0,0.4)';
+    for (let y = 0; y < 104; y += 4) g.fillRect(0, y, 128, 1);
+    for (let x = 0; x < 128; x += 4) g.fillRect(x, 0, 1, 104);
+    map.needsUpdate = true;
+  };
+  return { map, draw };
+}
+
 // 地面字與箭頭的圖集：一格 256×128，漆面黃白（不發光）
 function decalAtlas() {
   const c = document.createElement('canvas');
@@ -489,6 +551,21 @@ export function makeFutureStreet(plan: StreetPlan, express: Expressway | null = 
   });
   mesh(curb, new THREE.MeshLambertMaterial({ map: hazardMap, polygonOffset: true, polygonOffsetFactor: -1, polygonOffsetUnits: -1 }), 'curb-paint', true);
 
+  // 行人倒數號誌柱：細柱、上面一塊 LED 面板（兩個方向各一張貼圖，每秒重畫）
+  const count = { ew: countTexture(), ns: countTexture() };
+  owned.push(count.ew.map, count.ns.map);
+  const postMat = new THREE.MeshLambertMaterial({ color: '#2b343a' });
+  owned.push(postMat);
+  mesh(plan.countdowns.map((c) => new THREE.BoxGeometry(0.05, 0.62, 0.05).translate(c.x, Y_WALK + 0.31, c.z)), postMat, 'countdown-post');
+  mesh(plan.countdowns.map((c) => new THREE.BoxGeometry(0.2, 0.17, 0.05).rotateY(Math.atan2(c.nx, c.nz)).translate(c.x, Y_WALK + 0.68, c.z)), postMat, 'countdown-box');
+  for (const axis of ['ew', 'ns'] as const) {
+    const list = plan.countdowns.filter((c) => c.carAxis === axis);
+    const mat = new THREE.MeshBasicMaterial({ map: count[axis].map, toneMapped: false });
+    owned.push(mat);
+    // 面板朝路對面（法線方向），背面也貼一張給同側路人看
+    mesh(list.flatMap((c) => [1, -1].map((f) => new THREE.PlaneGeometry(0.17, 0.14).rotateY(Math.atan2(c.nx * f, c.nz * f)).translate(c.x + c.nx * f * 0.027, Y_WALK + 0.68, c.z + c.nz * f * 0.027))), mat, `countdown-${axis}`);
+  }
+
   if (express) addExpressway(express, root, owned, mesh, decalMat);
 
   // 行人地面燈：斑馬線兩端，跟號誌同步
@@ -515,6 +592,7 @@ export function makeFutureStreet(plan: StreetPlan, express: Expressway | null = 
   return {
     root,
     update(t: number) {
+      for (const axis of ['ew', 'ns'] as const) count[axis].draw(walkSignal(axis, t));
       if (!pads) return;
       const ew = signalColor('ew', t);
       const ns = signalColor('ns', t);

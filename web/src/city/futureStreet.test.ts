@@ -1,7 +1,8 @@
 import { describe, expect, it } from 'vitest';
 import type { IssueSummary } from '@/api/issues';
 import { layoutCity } from './layout';
-import { streetPlan } from './futureStreet';
+import { streetPlan, walkSignal } from './futureStreet';
+import { signalColor } from './traffic';
 import type { Region } from './futureLook';
 
 function issue(n: number): IssueSummary {
@@ -33,5 +34,20 @@ describe('S228 代表性街區道路規劃', () => {
         const ov = Math.min(a[i]!.maxX, a[j]!.maxX) - Math.max(a[i]!.minX, a[j]!.minX) > 1e-6 && Math.min(a[i]!.maxZ, a[j]!.maxZ) - Math.max(a[i]!.minZ, a[j]!.minZ) > 1e-6;
         expect(ov, `${i} ${j}`).toBe(false);
       }
+  });
+
+  it('行人倒數跟車流號誌同步：車那個方向紅燈才可以走，秒數倒數到換燈', () => {
+    for (let t = 0; t < 32; t += 0.5) {
+      for (const axis of ['ew', 'ns'] as const) {
+        const w = walkSignal(axis, t);
+        expect(w.walk, `${axis} ${t}`).toBe(signalColor(axis, t) === 'red');
+        expect(walkSignal(axis, t + w.left - 1.01).walk).toBe(w.walk); // 秒數無條件進位
+        expect(walkSignal(axis, t + w.left + 0.01).walk).not.toBe(w.walk);
+      }
+    }
+  });
+
+  it('每個斑馬線兩端各一根倒數柱', () => {
+    expect(plan.countdowns.length).toBe(plan.crossings.length * 2);
   });
 });
