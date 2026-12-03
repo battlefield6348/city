@@ -120,8 +120,13 @@ import { cabinets, cabinetZ, nearbyCabinet, notesFor } from './arcade/catalog';
 import type { ArcadeAnchor, ArcadeSession } from './arcade/cabinets';
 import { HOME_TV_COUNT, homeTvLabel, makeCostcoView, makeHomeView, makeLootBox, type CostcoView, type DiscoMode, type HomeLightMode, type HomeView, type HomeUseState } from './costcoModel';
 import { createHomePig, feedHomePig, letPigOut, nearHomePig, nearHomePigBowl, nearHomePigMat, petHomePig, PIG_MUD, PIG_SPRAYER, shooHomePigFromMat, slapHomePig, sprayPig, stepHomePig, washProgress, washStage, type HomePig } from './homePig';
+import { createHomePigPen, feedHomePigPen, homePigPenBoxes, homePigPenExcludeBox, nearHomePigPen, nearHomePigPenGate, petHomePigPen, stepHomePigPen, toggleHomePigPenGate, type HomePigPen } from './homePigPen';
+import { makeHomePigPenView, type HomePigPenView } from './homePigPenModel';
+import { HOME_UPPER_SOFA_LOCAL, makeHomeSofaBuddyView, nearHomeSofaBuddy, nearHomeUpperSofa, type HomeSofaBuddyView } from './homeSofaBuddy';
 import { makePlayerPigView, type PlayerPigView } from './homePigModel';
 import { inCone, swarmStep, type Follower } from './pigHorde';
+import { ANIMAL_ICON, ANIMAL_LABEL, createWildlifeWorld, feedAnimal, packWildlife, parseWildlife, stepWildlife, type AnimalSpecies, type ParsedWildlife, type WildlifeWorld } from './cityWildlife';
+import { makeAnimalView, type AnimalView } from './cityWildlifeModel';
 type HordePig = Follower & { id: number; view: PlayerPigView; infectedAt: number };
 const HORDE_NPC_TTL_MS = 5 * 60 * 1000; // 感染 NPC 5 分鐘後自動變回來
 import { packPigKind, PIG_FORM_MSG, rollPigForm, type PigFormKind, type PigPostureKind, type PigSkillKind } from './pigForm';
@@ -1734,7 +1739,9 @@ export interface CitySceneEvents {
   work?: () => void; // 一樓遊戲室電腦：快逃.jpg
   arcade?: (session: ArcadeSession | null) => void;
   studyPc?: () => void; // 二樓書房電腦底部控制列（S193）
-  lifeBook?: () => void; // 二樓書房大書櫃發光的書《出社會要注意的大小事》
+  lifeBook?: () => void;
+  sofaBuddy?: () => void; // 二樓書房大書櫃發光的書《出社會要注意的大小事》
+  wildlifeFeed?: (id: number) => void; // 非主機餵食街頭／串門子動物時通知主機跟隨
   pigReact?: (reaction: 'happy' | 'flee' | 'angry' | 'feed', message: string) => void; // 住家一樓寵物豬互動反應（S199）
   offboardingScroll?: () => void; // 住家連續攻擊家豬三次掉落神秘卷軸（不永久儲存）
   catReact?: (message: string) => void; // 住家窗邊 OIIA 貓咪互動反應（S199）
@@ -1775,7 +1782,7 @@ export interface RushHud {
 export interface RebuildHud { floor: number; total: number; flash: 'perfect' | 'miss' | null }
 /** 駕駛中的 HUD（S207 第 3 段）：機器人血、必殺技能量、三人狀態燈（有人駕駛、按了 F）、自己管哪些部位、剩幾秒。 */
 export interface PilotHud { hp: number; maxHp: number; foe: { hp: number; max: number; name: string } | null; energy: number; lights: { role: Role; name: string | null; f: boolean; online: boolean }[]; mine: Role[]; left: number }
-export type CarHint = 'hop' | 'warship-aa' | 'aa-gun' | 'warship-helm' | 'warship-steer' | 'warship-load' | 'room' | 'room-exit' | 'room-helm' | 'room-sight' | 'room-rack' | 'room-breech' | 'room-carry' | 'cannon' | 'gunnery' | 'sea-monster' | 'civic' | 'lab' | 'terminal' | 'combiner-pad' | 'combiner-wait' | 'combiner-run' | 'combiner-pilot' | 'home-door' | 'home-console' | 'home-bed' | 'home-desk' | 'home-calc' | 'home-life-book' | 'home-arcade' | 'home-notebook' | 'home-chair' | 'home-study-chair' | 'home-study-desk' | 'home-pig' | 'home-pig-bowl' | 'home-cat' | 'home-use' | 'costco-door' | 'costco-lift' | 'rush-bell' | 'costco-ps5' | 'costco-gta6' | 'costco-snatch' | 'costco-checkout' | 'costco-hotdog' | 'army-drive' | 'army-fly' | 'gondola-board' | 'gondola-wait' | 'gondola-ride' | 'gondola-exit' | 'spring-board' | 'gossip' | 'enter' | 'drive' | 'heli' | 'pilot' | 'ride' | 'carride' | 'plane' | 'flying' | 'boat' | 'boating' | 'station' | 'platform' | 'transfer' | 'board' | 'train-stop' | 'temple' | `rite-${SpotId}` | 'tool' | 'sweep' | 'lounge' | 'cafe-seat' | 'lying' | 'office-door' | 'office-exit' | 'office-seat' | 'office-screen' | 'office-bar' | 'chair' | null;
+export type CarHint = 'hop' | 'warship-aa' | 'aa-gun' | 'warship-helm' | 'warship-steer' | 'warship-load' | 'room' | 'room-exit' | 'room-helm' | 'room-sight' | 'room-rack' | 'room-breech' | 'room-carry' | 'cannon' | 'gunnery' | 'sea-monster' | 'civic' | 'lab' | 'terminal' | 'combiner-pad' | 'combiner-wait' | 'combiner-run' | 'combiner-pilot' | 'home-door' | 'home-console' | 'home-bed' | 'home-desk' | 'home-calc' | 'home-life-book' | 'home-arcade' | 'home-notebook' | 'home-chair' | 'home-study-chair' | 'home-study-desk' | 'home-pig' | 'home-pig-bowl' | 'home-pig-pen' | 'home-pig-pen-gate' | 'home-sofa-buddy' | 'home-upper-sofa' | 'wildlife' | 'home-cat' | 'home-use' | 'costco-door' | 'costco-lift' | 'rush-bell' | 'costco-ps5' | 'costco-gta6' | 'costco-snatch' | 'costco-checkout' | 'costco-hotdog' | 'army-drive' | 'army-fly' | 'gondola-board' | 'gondola-wait' | 'gondola-ride' | 'gondola-exit' | 'spring-board' | 'gossip' | 'enter' | 'drive' | 'heli' | 'pilot' | 'ride' | 'carride' | 'plane' | 'flying' | 'boat' | 'boating' | 'station' | 'platform' | 'transfer' | 'board' | 'train-stop' | 'temple' | `rite-${SpotId}` | 'tool' | 'sweep' | 'lounge' | 'cafe-seat' | 'lying' | 'office-door' | 'office-exit' | 'office-seat' | 'office-screen' | 'office-bar' | 'chair' | null;
 // hit：被車撞、被打倒（S35 的朗讀都是「你倒下了」）；fall：跳傘摔死（S36）
 export type DeathCause = 'hit' | 'fall' | 'drown';
 // door 站在能上頂樓的門口、up／down 搭電梯中、roof 在頂樓、fall 自由落體、chute 開傘了；floors 是那棟蓋好的層數（空中是 0）
@@ -2566,7 +2573,10 @@ export class CityScene {
     this.camera.position.lerpVectors(c.position, c.target, ease);
     this.camera.quaternion.slerpQuaternions(c.look, c.facing, ease);
   }
-  private homePig: HomePig | null = null; // 一樓寵物豬（S199）
+  private homePig: HomePig | null = null;
+  private homePigPen: HomePigPen | null = null;
+  private homePigPenView: HomePigPenView | null = null;
+  private homeSofaBuddyView: HomeSofaBuddyView | null = null; // 一樓寵物豬（S199）
   private homeCat: HomeCat | null = null; // 一樓窗邊 OIIA 貓咪（S199）
   private pigForm = false; // /pig 玩家變身大豬（從住家走出來自動變回人類並冒煙，/people 手動變回人類）
   private pigFormKind: PigFormKind = 'pink';
@@ -2579,6 +2589,12 @@ export class CityScene {
   // 自己的 pigHorde、別人的 peerHordes（照他送的 ih），pigInfected 是兩邊所有被感染的居民（每格 updatePigHorde 重算）
   private pigInfected = new Set<number>();
   private pigHorde: HordePig[] = [];
+  private wildlife: WildlifeWorld = createWildlifeWorld();
+  private wildlifeRoot = new THREE.Group();
+  private wildlifeViews = new Map<number, AnimalView>();
+  private visitorView: AnimalView | null = null;
+  private visitorViewId = -1;
+  private remoteWildlife: ParsedWildlife | null = null;
   private peerHordes = new Map<number, HordePig[]>();
   private ghostAlt = 0; // 幽靈豬自由飛行高度（Space 飛升 / D 下降）
   private venomHurtAt = 0; // 踩到別隻毒豬毒液的扣血節流
@@ -4570,6 +4586,14 @@ export class CityScene {
       this.homeSun?.dispose();
       this.homeSun = makeHomeSunView();
       this.homeView.root.add(this.homeSun.root);
+      this.homeSofaBuddyView?.dispose();
+      this.homeSofaBuddyView = makeHomeSofaBuddyView();
+      this.homeView.root.add(this.homeSofaBuddyView.root);
+      this.homePigPen = createHomePigPen(this.home);
+      this.homePigPenView?.dispose();
+      this.homePigPenView = makeHomePigPenView(this.homePigPen);
+      this.homePigPenView.root.position.set(this.homePigPen.center.x, this.groundAt(this.homePigPen.center, 0), this.homePigPen.center.z);
+      this.scene.add(this.homePigPenView.root);
       this.scene.add(this.pigWash.held);
       this.putSprayerBack();
       this.homeView.update(this.lootBag, this.ownedLoot);
@@ -10391,6 +10415,7 @@ export class CityScene {
   // F：開直升機時下機；直升機旁邊上機；其他照舊上下車（頂樓、空中不能上車）
   private pressF() {
     if (this.odm) return; // 盪在空中不能上車（S188）
+    if (this.mode === 'walk' && !this.driving && !this.inVehicle && this.feedNearbyWildlife()) return;
     if (this.mode === 'walk' && !this.driving && !this.inVehicle && nearHomePig(this.home, this.homePig, this.eye, this.feet()) && this.home && this.homePig) {
       const res = slapHomePig(this.homePig, { x: this.eye.x - this.home.center.x, z: this.eye.z - this.home.center.z });
       this.playPigOink(res.reaction === 'angry' || res.reaction === 'flee');
@@ -10937,6 +10962,7 @@ export class CityScene {
     this.eye.z = l.z;
     this.faceRite(l.heading);
     // 躺著眼睛低，平視的話海只剩地平線一條：一開始稍微往下看浪打上來的地方（之後滑鼠自己轉）
+    if (l.kind === 'lie') this.thirdPerson = true;
     this.camera.rotateX(-0.12);
     this.beginRite({ kind: l.kind, at: Date.now() / 1000, seed: newSeed(), n: 1, plant: false });
     return true;
@@ -13047,6 +13073,12 @@ export class CityScene {
       const catAt = homeCatLounger(Date.now(), taken, others.length > 0);
       this.homeView?.setCat(catAt, homeCatPattern(Date.now()));
     }
+    if (this.homePigPen && this.homePigPenView) {
+      const badWeather = this.weather.rain > 0.12 || this.weather.snow > 0.12;
+      stepHomePigPen(this.homePigPen, dt, badWeather);
+      this.homePigPenView.update(this.homePigPen, dt);
+    }
+    this.homeSofaBuddyView?.update(dt);
     this.homeView?.setTv(this.homeTvChannel, now / 1000, this.homePs5);
     this.homeView?.setComputer(this.homePcOn);
     if (this.homeUseState.toaster === 'toasting' && now >= this.homeToastReadyAt) this.updateHomeUse({ toaster: 'ready' });
@@ -13173,6 +13205,7 @@ export class CityScene {
         // 木頭豬飛葉快刀命中其他玩家造成 20 點傷害
         for (const [id, peer] of this.peers) {
           if (peer.state.mode !== 'walk' || peer.state.pose === 'die' || peer.state.pig === 'ghost') continue;
+      if (poisonBubble && peer.state.pig === 'green') continue; // 同為病毒豬不互相毒傷
           if (Math.hypot(peer.shown.x - leaf.x, peer.shown.z - leaf.z) < 0.36) {
             this.hits.push({ to: id, w: 'punch' });
             this.markHit(id);
@@ -13689,6 +13722,11 @@ export class CityScene {
     if (nearHomeCat(this.home, this.homeCat, this.eye, feet)) return 'home-cat';
     if (this.pigForm && nearHomePigMat(this.home, this.eye, feet)) return 'home-pig-bowl';
     if (nearHomePig(this.home, this.homePig, this.eye, feet)) return 'home-pig';
+    if (nearHomePigPenGate(this.homePigPen, this.eye, feet)) return 'home-pig-pen-gate';
+    if (nearHomePigPen(this.homePigPen, this.eye, feet)) return 'home-pig-pen';
+    if (nearHomeSofaBuddy(this.home, this.eye, feet)) return 'home-sofa-buddy';
+    if (nearHomeUpperSofa(this.home, this.eye, feet)) return 'home-upper-sofa';
+    if (this.nearbyWildlife()) return 'wildlife';
     if (nearHomePigBowl(this.home, this.eye, feet)) return 'home-pig-bowl';
     if (nearHomeNotebook(this.home, this.eye, feet)) return 'home-notebook';
     if (nearHomeConsole(this.home, this.eye, feet)) return 'home-console';
@@ -13742,6 +13780,14 @@ export class CityScene {
       const onMat = this.rite?.kind === 'pew' && !!this.home && Math.hypot(this.eye.x - this.home.pigTvSpot.x, this.eye.z - this.home.pigTvSpot.z) < 0.25;
       return onMat ? '正霸佔小豬專屬地墊看電視 🐷 · WASD 起身' : '小豬專屬地墊 · 按 E 霸佔坐下（趕走小豬）';
     }
+    if (nearHomePigPenGate(this.homePigPen, this.eye, feet)) return this.homePigPen?.gateOpen ? '🚪 豬圈柵欄門（開啟中）· 按 E 關門' : '🚪 豬圈柵欄門（已關上）· 按 E 開門進入';
+    const wlNear = this.nearbyWildlife();
+    if (wlNear) {
+      return `${ANIMAL_ICON[wlNear.species]} ${ANIMAL_LABEL[wlNear.species]} · 按 E 摸摸 / 按 F 餵點心跟隨`;
+    }
+    if (nearHomePigPen(this.homePigPen, this.eye, feet)) return this.homePigPen?.badWeather ? '🐷 住家小豬圈（小豬在屋內躲雨）· 按 E 摸摸 / F 餵飼料' : '🐷 住家小豬圈 · 按 E 摸摸小豬 / F 倒飼料';
+    if (nearHomeSofaBuddy(this.home, this.eye, feet)) return '🔔 哆啦O夢 · 按 E 跟他聊聊';
+    if (nearHomeUpperSofa(this.home, this.eye, feet)) return '🛋️ 二樓沙發 · 按 E 坐下休息';
     if (nearHomePig(this.home, this.homePig, this.eye, feet)) {
       return this.homePig?.state === 'charge'
         ? '🐗 小豬正在使出【豬突猛進】！快閃開！'
@@ -14244,6 +14290,17 @@ export class CityScene {
     if (nearHomeDesk(this.home, this.eye, feet)) return this.openHomeComputer();
     if (nearHomeStudyChair(this.home, this.eye, feet)) return this.sitOnStudyChair();
     if (nearHomeLifeBook(this.home, this.eye, feet)) { this.look.unlock(); this.events.lifeBook?.(); return true; }
+    if (nearHomeSofaBuddy(this.home, this.eye, feet)) { this.look.unlock(); this.events.sofaBuddy?.(); return true; }
+    if (nearHomeUpperSofa(this.home, this.eye, feet) && this.home) {
+      this.stopAiming();
+      this.keys.clear();
+      this.eye.x = this.home.center.x + HOME_UPPER_SOFA_LOCAL.x;
+      this.eye.z = this.home.center.z + HOME_UPPER_SOFA_LOCAL.z;
+      this.faceRite(HOME_UPPER_SOFA_LOCAL.heading);
+      this.thirdPerson = true;
+      this.beginRite({ kind: 'pew', at: Date.now() / 1000, seed: newSeed(), n: 1, plant: false });
+      return true;
+    }
     if (nearHomeStudyDesk(this.home, this.eye, feet)) return this.openStudyComputer();
     if (nearHomeCat(this.home, this.homeCat, this.eye, feet) && this.homeCat) {
       const res = tapHomeCat(this.homeCat);
@@ -14264,6 +14321,17 @@ export class CityScene {
       if (this.homePig) shooHomePigFromMat(this.homePig);
       this.playPigOink(false);
       this.events.pigReact?.('happy', '🐷 你霸佔了小豬的專屬地墊！小豬只好默默去別的地方晃晃…');
+      return true;
+    }
+    if (nearHomePigPenGate(this.homePigPen, this.eye, feet) && this.homePigPen) {
+      const msg = toggleHomePigPenGate(this.homePigPen);
+      this.events.pigReact?.('happy', msg);
+      return true;
+    }
+    if (this.petNearbyWildlife()) return true;
+    if (nearHomePigPen(this.homePigPen, this.eye, feet) && this.homePigPen) {
+      const msg = petHomePigPen(this.homePigPen, this.eye);
+      this.events.pigReact?.('happy', msg);
       return true;
     }
     if (nearHomePig(this.home, this.homePig, this.eye, feet) && this.home && this.homePig) {
@@ -14992,6 +15060,7 @@ export class CityScene {
     if (!this.canFight() || !this.walkArea) return;
     const attackerPeer = !cop ? this.peers.get(from) : undefined;
     const fromVirusPig = attackerPeer?.state.mode === 'walk' && attackerPeer.state.pig === 'green' && weapon === 'punch';
+    if (fromVirusPig && this.pigForm && this.pigFormKind === 'green') return; // 同為病毒豬不互相攻擊
     if (fromVirusPig) {
       if (this.venomPoisonLeft <= 0) {
         this.events.pigReact?.('angry', '💚🫧 你中了病毒豬的劇毒，頭上開始冒綠色毒泡！');
@@ -17068,9 +17137,11 @@ export class CityScene {
       if (this.firstPerson) this.immersiveCamera();
       else this.riteCamera(dt);
     } else if (this.lying()) {
-      // 躺椅上（S132）：第一人稱、眼睛照躺姿，滑鼠照常轉頭（PointerLockControls 只轉方向）
-      this.firstPerson = true;
-      this.lieEye(this.camera.position);
+      // 沙灘椅／躺椅上：預設以第三人稱看得到自己躺下的樣子（按 V 可切換第一人稱）
+      const useFirst = !this.thirdPerson;
+      this.firstPerson = useFirst;
+      if (useFirst) this.lieEye(this.camera.position);
+      else this.camera.position.copy(this.viewpoint(look));
     } else if (this.homeSeatCam()) {
       this.firstPerson = !this.thirdPerson;
     } else {
@@ -17574,10 +17645,12 @@ export class CityScene {
         }
       }
     }
-    // 別人感染的小豬靠近咬人：每 0.65 秒咬 14 血，咬死直接變病毒綠豬（若為妖精豬群則變妖精豬）
+    // 別人感染的小豬靠近咬人：每 0.65 秒咬 14 血，咬死直接變病毒綠豬（同類病毒豬／妖精豬免疫不被咬）
     if (now - this.hordeBiteAt > 650) {
       let bittenByOwner: number | null = null;
       for (const [ownerId, fs] of this.peerHordes) {
+        const ownerPig = this.peers.get(ownerId)?.state.pig === 'fairy' ? 'fairy' : 'green';
+        if (this.pigForm && this.pigFormKind === ownerPig) continue;
         for (const f of fs) {
           if (Math.hypot(f.x - this.eye.x, f.z - this.eye.z) < 0.85) {
             bittenByOwner = ownerId;
@@ -17602,8 +17675,8 @@ export class CityScene {
         }
       }
     }
-    // 0) 走進別隻妖精豬（或其小妖精豬）的白色毒霧：不斷扣血並進入 5 秒中毒狀態；中毒期間持續扣血
-    const inMist = this.pigSkillFx.inPeerMist(this.eye.x, this.eye.z);
+    // 0) 走進別隻妖精豬（或其小妖精豬）的白色毒霧：不斷扣血並進入 5 秒中毒狀態（同為妖精豬免疫）
+    const inMist = !(this.pigForm && this.pigFormKind === 'fairy') && this.pigSkillFx.inPeerMist(this.eye.x, this.eye.z);
     if (inMist) {
       if (this.fairyPoisonLeft <= 0) {
         this.events.pigReact?.('angry', '🌫️☠️ 你吸入了妖精豬的白色毒霧，陷入中毒狀態！');
@@ -17634,8 +17707,8 @@ export class CityScene {
         }
       }
     }
-    // 1) 踩到別隻毒豬留下的毒液：掛上中毒狀態（頭上冒綠泡）＋慢慢毒死；毒死不真死而是直接變成病毒綠豬！
-    if (this.pigSkillFx.inPeerVenom(this.eye.x, this.eye.z)) {
+    // 1) 踩到別隻毒豬留下的毒液：掛上中毒狀態（頭上冒綠泡）＋慢慢毒死（同為病毒豬免疫）
+    if (!(this.pigForm && this.pigFormKind === 'green') && this.pigSkillFx.inPeerVenom(this.eye.x, this.eye.z)) {
       if (this.venomPoisonLeft <= 0) {
         this.events.pigReact?.('angry', '💚🫧 你踩到病毒豬的毒液，頭上開始冒綠色毒泡！');
       }
@@ -18018,7 +18091,7 @@ export class CityScene {
       }
       f.heading = Math.atan2(dx, dz);
     };
-    const place = (fs: HordePig[], center: { x: number; z: number }, y: number | undefined, isMine: boolean) => {
+    const place = (fs: HordePig[], center: { x: number; z: number }, y: number | undefined, isMine: boolean, ownerId = -1) => {
       swarmStep(fs, center, t, dt);
       const myKind: PigFormKind = this.pigFormKind === 'fairy' ? 'fairy' : 'green';
       const newInfectIds: number[] = [];
@@ -18029,7 +18102,7 @@ export class CityScene {
           let target: { kind: 'peer' | 'res' | 'cop'; id: number; x: number; z: number } | null = null;
           if (Math.hypot(f.x - center.x, f.z - center.z) < 6.0) {
             for (const [pid, peer] of this.peers) {
-              if (peer.state.mode !== 'walk' || peer.state.pose === 'die' || peer.state.pig === 'ghost' || peer.state.pig === 'gold') continue;
+              if (peer.state.mode !== 'walk' || peer.state.pose === 'die' || peer.state.pig === 'ghost' || peer.state.pig === 'gold' || peer.state.pig === myKind) continue;
               const d = Math.hypot(peer.shown.x - f.x, peer.shown.z - f.z);
               if (d < bestDist) { bestDist = d; target = { kind: 'peer', id: pid, x: peer.shown.x, z: peer.shown.z }; }
             }
@@ -18085,8 +18158,8 @@ export class CityScene {
               }
             }
           }
-        } else if (!isMine && this.mode === 'walk' && this.dead === null && !this.isPigInvincible()) {
-          // 別人感染的小豬：若自己靠近 3.4 單位，小豬會主動撲過來咬自己
+        } else if (!isMine && this.mode === 'walk' && this.dead === null && !this.isPigInvincible() && !(this.pigForm && this.pigFormKind === (this.peers.get(ownerId)?.state.pig === 'fairy' ? 'fairy' : 'green'))) {
+          // 別人感染的小豬：若自己靠近 3.4 單位且非同類，小豬會主動撲過來咬自己
           const d = Math.hypot(this.eye.x - f.x, this.eye.z - f.z);
           if (d < 3.4 && Math.hypot(f.x - center.x, f.z - center.z) < 6.0) {
             chaseTarget(f, this.eye.x, this.eye.z);
@@ -18108,7 +18181,7 @@ export class CityScene {
       const next = this.syncHorde(fs, p?.state.horde ?? [], p?.shown ?? fs[0] ?? { x: 0, z: 0 }, hordeKind);
       if (!next.length) { this.peerHordes.delete(id); continue; }
       this.peerHordes.set(id, next);
-      place(next, p!.shown, p!.state.level ?? undefined, false);
+      place(next, p!.shown, p!.state.level ?? undefined, false, id);
     }
     for (const [id, p] of this.peers) if (p.state.horde?.length && !this.peerHordes.has(id)) {
       const hordeKind: PigFormKind = p.state.pig === 'fairy' ? 'fairy' : 'green';
@@ -18125,6 +18198,298 @@ export class CityScene {
       this.peerHordes.clear();
     }
     this.pigInfected = new Set([...this.peerHordes.values()].flat().map((f) => f.id));
+  }
+
+  /** 找玩家附近 1.55 單位內最近的街頭動物或住家串門子訪客。 */
+  private nearbyWildlife(): { id: number; species: AnimalSpecies; isVisitor: boolean; view: AnimalView | null } | null {
+    if (this.mode !== 'walk' || this.dead !== null || this.driving || this.inVehicle) return null;
+    let bestDist = 1.55;
+    let best: { id: number; species: AnimalSpecies; isVisitor: boolean; view: AnimalView | null } | null = null;
+    for (const [id, view] of this.wildlifeViews) {
+      if (!view.species || view.species.startsWith('bird_')) continue;
+      const d = Math.hypot(view.root.position.x - this.eye.x, view.root.position.z - this.eye.z);
+      if (d < bestDist && Math.abs(view.root.position.y - this.feet()) < 1.2) {
+        bestDist = d;
+        best = { id, species: view.species, isVisitor: false, view };
+      }
+    }
+    if (this.visitorView && this.visitorViewId >= 0 && this.visitorView.species && !this.visitorView.species.startsWith('bird_')) {
+      const d = Math.hypot(this.visitorView.root.position.x - this.eye.x, this.visitorView.root.position.z - this.eye.z);
+      if (d < bestDist && Math.abs(this.visitorView.root.position.y - this.feet()) < 1.2) {
+        best = { id: this.visitorViewId, species: this.visitorView.species, isVisitor: true, view: this.visitorView };
+      }
+    }
+    return best;
+  }
+
+  triggerHomeSofaBuddyReply() {
+    this.homeSofaBuddyView?.startReply();
+  }
+
+  private petNearbyWildlife(): boolean {
+    const near = this.nearbyWildlife();
+    if (!near) return false;
+    near.view?.triggerHeart();
+    this.events.pigReact?.('happy', `${ANIMAL_ICON[near.species]} 摸了摸${ANIMAL_LABEL[near.species]}，牠開心地蹭了蹭你！💕`);
+    return true;
+  }
+
+  private feedNearbyWildlife(): boolean {
+    if (this.homePigPen && nearHomePigPen(this.homePigPen, this.eye, this.feet())) {
+      const msg = feedHomePigPen(this.homePigPen);
+      this.events.pigReact?.('happy', msg);
+      return true;
+    }
+    const near = this.nearbyWildlife();
+    if (!near) return false;
+    near.view?.triggerHeart();
+    if (this.trafficHost) {
+      if (near.isVisitor && this.wildlife.visitor && this.wildlife.visitor.id === near.id) {
+        feedAnimal(this.wildlife.visitor, -1);
+      } else {
+        const a = this.wildlife.animals.find((x) => x.id === near.id);
+        if (a) feedAnimal(a, -1);
+      }
+    } else {
+      this.events.wildlifeFeed?.(near.id);
+    }
+    this.events.pigReact?.('happy', `${ANIMAL_ICON[near.species]} 餵了${ANIMAL_LABEL[near.species]}小點心！牠開心地跟著你散步（25 秒）💕`);
+    return true;
+  }
+
+  /** 主機收到其他玩家餵食動物（wf），讓該動物短暫跟隨該玩家。 */
+  feedWildlifeByPeer(connId: number, animalId: number) {
+    if (!this.trafficHost) return;
+    if (this.wildlife.visitor && this.wildlife.visitor.id === animalId) {
+      feedAnimal(this.wildlife.visitor, connId);
+      this.visitorView?.triggerHeart();
+      return;
+    }
+    const a = this.wildlife.animals.find((x) => x.id === animalId);
+    if (a) {
+      feedAnimal(a, connId);
+      this.wildlifeViews.get(a.id)?.triggerHeart();
+    }
+  }
+
+  wildlifeSnapshot() {
+    if (!this.trafficHost) return null;
+    if (!this.wildlife.animals.length && !this.wildlife.visitor) return null;
+    return packWildlife(this.wildlife);
+  }
+
+  applyWildlife(data: unknown) {
+    const parsed = parseWildlife(data);
+    if (parsed) this.remoteWildlife = parsed;
+  }
+
+  private updateWildlife(dt: number) {
+    if (!this.wildlifeRoot.parent) this.scene.add(this.wildlifeRoot);
+    const homeCenter = this.home ? this.home.center : null;
+    let animals: { id: number; species: AnimalSpecies; x: number; y: number; z: number; heading: number; state: 'roam' | 'sit' | 'follow' | 'fly' | 'leave' }[];
+    let visitor: { id: number; species: AnimalSpecies; inside: boolean; x: number; y: number; z: number; heading: number; state: 'roam' | 'sit' | 'follow' | 'fly' | 'leave' } | null;
+
+    if (this.trafficHost || !this.remoteWildlife) {
+      const anchors: { id: number; x: number; z: number }[] = [];
+      if (this.mode === 'walk' && this.dead === null) anchors.push({ id: -1, x: this.eye.x, z: this.eye.z });
+      for (const [id, p] of this.peers) {
+        if (p.state.mode === 'walk' && p.state.pose !== 'die') anchors.push({ id, x: p.shown.x, z: p.shown.z });
+      }
+      const shrinePos = this.shrine ? this.shrine.root.getWorldPosition(new THREE.Vector3()) : null;
+      const shrineCenter = shrinePos ? { x: shrinePos.x, z: shrinePos.z } : null;
+      const npcs = [
+        ...this.residentTargets(),
+        ...this.copTargets(),
+        ...(this.strollers?.positions() ?? []),
+        ...anchors
+      ];
+      const birdRoofs: { x: number; z: number; y: number; maxBirds?: number }[] = [];
+      const birdOpenSpots: { x: number; z: number }[] = [];
+      const alleySpots: { x: number; z: number }[] = [];
+      if (this.layout) {
+        const built = this.layout.buildings.filter((b) => b.builtFloors > 0 && !this.collapses.has(b.key));
+        for (const b of built) {
+          birdRoofs.push({ x: b.x, z: b.z, y: this.roofTop(b) });
+        }
+        for (const b of this.layout.buildings) {
+          if (b.builtFloors === 0) birdOpenSpots.push({ x: b.x, z: b.z });
+        }
+        // 建築物之間的小巷子與縫隙（給老鼠穿梭出沒）
+        for (let bi = 0; bi < built.length; bi++) {
+          const b1 = built[bi]!;
+          for (let bj = bi + 1; bj < built.length; bj++) {
+            const b2 = built[bj]!;
+            const dist = Math.hypot(b1.x - b2.x, b1.z - b2.z);
+            if (dist > (b1.size + b2.size) * 0.55 && dist < (b1.size + b2.size) * 1.45) {
+              alleySpots.push({ x: (b1.x + b2.x) * 0.5, z: (b1.z + b2.z) * 0.5 });
+            }
+          }
+        }
+      }
+      if (this.layout) {
+        // 整座城市各街區廣場與空地邊角也加入地上鳥群落點，走到任何街區都看得到鳥
+        for (const d of this.layout.districts) {
+          const cx = d.x + d.width * 0.5;
+          const cz = d.z + d.depth * 0.5;
+          for (const pt of [
+            { x: cx, z: cz },
+            { x: d.x + 1.2, z: d.z + 1.2 },
+            { x: d.x + d.width - 1.2, z: d.z + d.depth - 1.2 },
+          ]) {
+            const hit = this.walkBoxes.some((bx) => pt.x >= bx.minX && pt.x <= bx.maxX && pt.z >= bx.minZ && pt.z <= bx.maxZ);
+            if (!hit) birdOpenSpots.push(pt);
+          }
+        }
+      }
+      if (this.home) {
+        // 住家外緣黑屋頂正上方（精準貼齊屋頂高度 HOME_H，絕不懸空）與周圍草坪空地
+        birdRoofs.push(
+          { x: this.home.center.x - 2.6, z: this.home.center.z - 2.25, y: HOME_H, maxBirds: 2 },
+          { x: this.home.center.x + 2.9, z: this.home.center.z - 2.25, y: HOME_H, maxBirds: 2 }
+        );
+        birdOpenSpots.push(
+          { x: this.home.center.x + 2.3, z: this.home.center.z + 3.5 },
+          { x: this.home.center.x - 2.2, z: this.home.center.z + 3.4 },
+          { x: this.home.center.x + 0.1, z: this.home.center.z + 4.3 },
+          { x: this.home.center.x - 1.1, z: this.home.center.z - 3.6 },
+          { x: this.home.center.x + 0.9, z: this.home.center.z - 3.7 },
+          { x: this.home.center.x + 2.4, z: this.home.center.z - 3.3 },
+          { x: this.home.center.x - 2.3, z: this.home.center.z - 3.3 },
+          { x: this.home.center.x - 5.2, z: this.home.center.z + 2.6 }
+        );
+      }
+      if (this.shrine) {
+        // 日本神社：紅色鳥居拱門與灰色石燈籠各限停 1 隻（精準貼頂不懸空）；地上鳥群只在開闊前院參道，絕不進神社拜殿室內
+        const sw = (lx: number, ly: number, lz: number, maxBirds?: number) => {
+          const v = this.shrine!.root.localToWorld(new THREE.Vector3(lx, ly, lz));
+          return { x: v.x, z: v.z, y: Math.max(0, v.y - this.groundAt({ x: v.x, z: v.z }, 0)), maxBirds };
+        };
+        birdRoofs.push(
+          sw(-0.7, 1.70, 9, 1), // 紅色鳥居拱門左側（限 1 隻）
+          sw(0.7, 1.70, 9, 1), // 紅色鳥居拱門右側（限 1 隻）
+          sw(-1.6, 0.74, 5, 1), // 灰色石燈籠左側（精準貼頂、限 1 隻不懸空）
+          sw(1.6, 0.74, 5, 1), // 灰色石燈籠右側（精準貼頂、限 1 隻不懸空）
+          sw(-1.3, 2.32, -0.5, 2), // 神社拜殿屋頂左
+          sw(1.3, 2.32, -0.5, 2) // 神社拜殿屋頂右
+        );
+        for (const [lx, lz] of [
+          [-2.4, 7.6],
+          [2.4, 7.6],
+          [0, 7.0],
+          [-2.5, 5.8],
+          [2.5, 5.8],
+          [0, 10.6],
+        ] as const) {
+          const p = sw(lx, 0, lz);
+          birdOpenSpots.push({ x: p.x, z: p.z });
+        }
+      }
+      if (this.homePigPen) {
+        // 豬圈屋頂精簡為 1 個落點（最多停 1~2 隻不群聚），院子保留 1 處偶爾飛入覓食
+        birdOpenSpots.push({ x: this.homePigPen.center.x, z: this.homePigPen.center.z - 0.25 });
+        birdRoofs.push({ x: this.homePigPen.center.x, z: this.homePigPen.center.z + 1.32, y: 1.02 });
+      }
+      const wildlifeBoxes = this.homePigPen
+        ? [...this.walkBoxes, ...homePigPenBoxes(this.homePigPen, 0.16), ...homePigPenExcludeBox(this.homePigPen, 0.2)]
+        : this.walkBoxes;
+      const cars: { x: number; z: number }[] = [
+        ...(this.traffic?.state.cars.map((c) => ({ x: c.x, z: c.z })) ?? []),
+        ...(this.driving ? [{ x: this.driving.car.x, z: this.driving.car.z }] : []),
+      ];
+      const collide = this.walkArea
+        ? { boxes: wildlifeBoxes, area: this.walkArea, npcs, cars, birdRoofs, birdOpenSpots, alleySpots }
+        : undefined;
+      const ev = stepWildlife(this.wildlife, dt, anchors, homeCenter, this.homePoolDoorOpen, Math.random, shrineCenter, collide);
+      if (this.walkArea) {
+        for (const a of this.wildlife.animals) {
+          if (a.state !== 'fly' && a.y < 0.35) {
+            const lp = landingSpot({ x: a.x, z: a.z }, wildlifeBoxes, this.walkArea);
+            a.x = lp.x;
+            a.z = lp.z;
+          }
+        }
+      }
+      if (ev.visitorArrived && this.inHomeNow()) {
+        this.events.pigReact?.('happy', `${ANIMAL_ICON[ev.visitorArrived.species]} 稀客串門子！一隻${ANIMAL_LABEL[ev.visitorArrived.species]}跑來${ev.visitorArrived.inside ? '客廳' : '庭院'}玩了～（按 E 摸摸 / F 餵點心）`);
+      } else if (ev.visitorLeft && this.inHomeNow()) {
+        this.events.pigReact?.('happy', `${ANIMAL_ICON[ev.visitorLeft]} 來串門子的${ANIMAL_LABEL[ev.visitorLeft]}滿足地回家了～`);
+      }
+      animals = this.wildlife.animals;
+      visitor = this.wildlife.visitor;
+    } else {
+      animals = this.remoteWildlife?.animals ?? [];
+      visitor = this.remoteWildlife?.visitor ?? null;
+    }
+
+    const activeIds = new Set(animals.map((a) => a.id));
+    for (const [id, view] of this.wildlifeViews) {
+      if (!activeIds.has(id)) {
+        view.dispose();
+        this.wildlifeViews.delete(id);
+      }
+    }
+    const lerpK = this.trafficHost ? 1 : Math.min(1, dt * 8);
+    for (const a of animals) {
+      let view = this.wildlifeViews.get(a.id);
+      if (!view) {
+        view = makeAnimalView(a.species);
+        const gy = this.groundAt(a, 0) + a.y;
+        view.root.position.set(a.x, gy, a.z);
+        view.root.rotation.y = a.heading;
+        this.wildlifeRoot.add(view.root);
+        this.wildlifeViews.set(a.id, view);
+      }
+      const insideHomeFootprint = !!this.home && a.x >= this.home.box.minX - 0.45 && a.x <= this.home.box.maxX + 0.45 && a.z >= this.home.box.minZ - 0.45 && a.z <= this.home.box.maxZ + 0.45;
+      // 只對正在飛越住家的鳥拉高避開室內，停在屋頂上的鳥直接精準貼齊屋頂不懸空
+      const safeY = insideHomeFootprint && a.species.startsWith('bird_') && a.state === 'fly' ? Math.max(a.y, HOME_H + 0.45) : a.y;
+      const gy = this.groundAt(a, 0) + safeY;
+      view.root.visible = !(insideHomeFootprint && a.species.startsWith('bird_') && this.inHomeNow());
+      view.root.position.x += (a.x - view.root.position.x) * lerpK;
+      view.root.position.y += (gy - view.root.position.y) * lerpK;
+      view.root.position.z += (a.z - view.root.position.z) * lerpK;
+      view.root.rotation.y = a.heading;
+      view.update(a.state, dt);
+    }
+
+    if (!visitor || !homeCenter) {
+      if (this.visitorView) {
+        this.visitorView.dispose();
+        this.visitorView = null;
+        this.visitorViewId = -1;
+      }
+    } else {
+      if (!this.visitorView || this.visitorViewId !== visitor.id) {
+        this.visitorView?.dispose();
+        this.visitorView = makeAnimalView(visitor.species);
+        this.visitorViewId = visitor.id;
+        const wx = homeCenter.x + visitor.x;
+        const wz = homeCenter.z + visitor.z;
+        const wy = this.groundAt({ x: wx, z: wz }, 0) + visitor.y;
+        this.visitorView.root.position.set(wx, wy, wz);
+        this.visitorView.root.rotation.y = visitor.heading;
+        this.wildlifeRoot.add(this.visitorView.root);
+        if (!this.trafficHost && this.inHomeNow()) {
+          this.events.pigReact?.('happy', `${ANIMAL_ICON[visitor.species]} 稀客串門子！一隻${ANIMAL_LABEL[visitor.species]}跑來${visitor.inside ? '客廳' : '庭院'}玩了～（按 E 摸摸 / F 餵點心）`);
+        }
+      }
+      const wx = homeCenter.x + visitor.x;
+      const wz = homeCenter.z + visitor.z;
+      const wy = this.groundAt({ x: wx, z: wz }, 0) + visitor.y;
+      this.visitorView.root.position.x += (wx - this.visitorView.root.position.x) * lerpK;
+      this.visitorView.root.position.y += (wy - this.visitorView.root.position.y) * lerpK;
+      this.visitorView.root.position.z += (wz - this.visitorView.root.position.z) * lerpK;
+      this.visitorView.root.rotation.y = visitor.heading;
+      this.visitorView.update(visitor.state, dt);
+    }
+  }
+
+  private clearWildlife() {
+    for (const v of this.wildlifeViews.values()) v.dispose();
+    this.wildlifeViews.clear();
+    this.visitorView?.dispose();
+    this.visitorView = null;
+    this.visitorViewId = -1;
+    this.wildlifeRoot.removeFromParent();
   }
 
   /** Z 鍵：水豬水窪／木頭豬坐下長葉／懶豬趴枕頭／火焰豬全身怒火／格鬥豬召喚 JOJO 替身酷豬。 */
@@ -18615,7 +18980,8 @@ export class CityScene {
     }
     if (this.playerPigView) this.playerPigView.root.visible = false;
     a.root.visible = showSelf;
-    a.root.position.set(this.eye.x, this.eye.y - EYE_HEIGHT, this.eye.z);
+    const lieLift = this.rite?.kind === 'lie' ? 0.17 : 0;
+    a.root.position.set(this.eye.x, this.eye.y - EYE_HEIGHT + lieLift, this.eye.z);
     setSwimRing(a.root, this.swimmingAt(this.eye, this.feet()) && this.dead === null, this.swimState.ring, this.swimState.breakAge);
     a.root.rotation.z = this.swimState.drowning > 0 ? Math.sin(Date.now()/160)*0.1 : 0; // 坐摩托車時跟著車傾斜過（S43），坐後座被炸死復活後不會一直斜著
     if (move) {
@@ -21149,6 +21515,12 @@ export class CityScene {
     stopTitanTheme();
     stopTitanicTheme();
     this.clearPigHorde(false, true);
+    this.clearWildlife();
+    this.homePigPenView?.dispose();
+    this.homePigPenView = null;
+    this.homePigPen = null;
+    this.homeSofaBuddyView?.dispose();
+    this.homeSofaBuddyView = null;
     this.clearScouts();
     for (const h of this.horses.values()) dropHorse(h);
     this.horses.clear();
@@ -25168,6 +25540,7 @@ export class CityScene {
     this.sweepPlanes();
     this.updateResidents(world);
     this.updatePigHorde(dt);
+    this.updateWildlife(dt);
     this.updateStrollers(world);
     this.updateNpcs(world);
     this.updateCostco(world);

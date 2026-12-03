@@ -1,0 +1,13 @@
+城市野生動物與街道小動物 3D 模型（web/public/models/wildlife/），皆從 Poly Pizza（https://poly.pizza）下載，原始 GLB 未修改。
+CC-BY 3.0 授權（https://creativecommons.org/licenses/by/3.0/）需標示作者與來源：
+
+黑色鳥類（建築物屋頂／日本神社鳥居與石燈籠／空地草坪／高空盤旋，不出現在馬路與人行道）：
+- crow.glb：「Crow」by Poly by Google — https://poly.pizza/m/1MIvWQ5Q3R9（CC-BY 3.0）
+- raven.glb：「Raven」by Poly by Google — https://poly.pizza/m/7eQ51arTYDj（CC-BY 3.0）
+- crow-flying.glb：「Crow (Flying)」by Poly by Google — https://poly.pizza/m/8Ph79kHbt9s（CC-BY 3.0）
+- bird-flying.glb：「Raven (Animated Flight / raven_flyA)」— https://poly.pizza/m/p4puYPVor6（Poly Pizza，CC-BY 3.0，內建上下拍翅動畫，所有鳥類起飛時自動切換）
+
+街道／小巷子小動物：
+- mouse.glb：「Spiny mouse」by Poly by Google — https://poly.pizza/m/eto2qFhG6XY（CC-BY 3.0）
+
+貓咪沿用 ../home/cat.glb（「Cat」by Poly by Google — https://poly.pizza/m/6dM1J6f6pm9，CC-BY 3.0）。

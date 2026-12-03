@@ -23,6 +23,7 @@ import { packDeathNote, parseDeathNote, REAP_DELAY } from '@/city/deathNote';
 import CityNotebook from '@/city/CityNotebook.vue';
 import CityOffboardingScroll from '@/city/CityOffboardingScroll.vue';
 import CityLifeBook from '@/city/CityLifeBook.vue';
+import CityDoraemonModal from '@/city/CityDoraemonModal.vue';
 
 import CityQuitCalc from '@/city/CityQuitCalc.vue';
 import { MAX_COLLAPSES, parseCollapses } from '@/city/collapse';
@@ -500,6 +501,11 @@ const CAR_HINT_TEXT: Record<NonNullable<CarHint>, string> = {
   'home-study-desk': '書房電腦 · 按 E 操作電腦',
   'home-pig': '小豬 · 按 E 摸摸牠 · 按 F 拍打追打',
   'home-pig-bowl': '飼料盆 · 按 E 倒飼料叫小豬來吃',
+  'home-pig-pen': '住家小豬圈 · 按 E 摸摸小豬 / 按 F 倒飼料',
+  'home-pig-pen-gate': '豬圈柵欄門 · 按 E 開門／關門',
+  'home-sofa-buddy': '哆啦O夢 · 按 E 跟他聊聊',
+  'home-upper-sofa': '二樓沙發 · 按 E 坐下休息',
+  wildlife: '街頭動物 · 按 E 摸摸 / 按 F 餵點心跟隨',
   'home-cat': '窗邊的貓 · 按 E 互動（連按兩次觸發 OIIA）',
   'home-use': '住家設備 · 按 E 操作',
   'costco-door': '好市多入口 · 按 E 進門或出門',
@@ -674,6 +680,8 @@ onMounted(async () => {
     arcade: session => { arcadeSession.value = session; },
     studyPc: () => { studyDockOpen.value = true; },
     lifeBook: () => { lifeBookOpen.value = true; },
+    sofaBuddy: () => { sofaBuddyOpen.value = true; },
+    wildlifeFeed: (id) => { sendCity({ wf: id }); },
     pigReact: (reaction, msg) => {
       if (reaction === 'angry') message.warning(msg, { duration: 3200 });
       else if (reaction === 'flee') message.info(msg, { duration: 2600 });
@@ -966,6 +974,31 @@ const notebookOpen = ref(false); // 住家餐桌的筆記本（S171）
 const offboardingScrollItem = ref(false); // 住家連續打家豬三次獲得的神秘卷軸（不永久儲存）
 const offboardingScrollOpen = ref(false);
 const lifeBookOpen = ref(false); // 二樓書房大書櫃發光的書《出社會要注意的大小事》
+const sofaBuddyOpen = ref(false); // 二樓哆啦O夢互動彈窗
+const doraDialog = ref<{ text: string; tone: 'normal' | 'think' | 'sass' } | null>(null);
+let doraTimers: number[] = [];
+function clearDoraDialog() {
+  doraTimers.forEach((id) => window.clearTimeout(id));
+  doraTimers = [];
+  doraDialog.value = null;
+}
+function submitSofaBuddy(_text: string) {
+  sofaBuddyOpen.value = false;
+  clearDoraDialog();
+  scene.value?.triggerHomeSofaBuddyReply();
+  doraDialog.value = { text: '「真拿你沒辦法…」', tone: 'normal' };
+  doraTimers.push(
+    window.setTimeout(() => {
+      doraDialog.value = { text: '（歪頭認真思考中… 🤔）', tone: 'think' };
+    }, 2200),
+    window.setTimeout(() => {
+      doraDialog.value = { text: '「關我屁事，自己想辦法！」', tone: 'sass' };
+    }, 5400),
+    window.setTimeout(() => {
+      doraDialog.value = null;
+    }, 11000)
+  );
+}
 function openOffboardingScroll() {
   if (document.pointerLockElement) document.exitPointerLock?.();
   offboardingScrollOpen.value = true;
@@ -1396,7 +1429,7 @@ function sendChat(text: string) {
   scene.value?.say(null, text);
 }
 // 聖地面板不暫停（使用者要參拜時也能走動）：WASD 照走，走離聖地面板自動收起（場景的 templeAway）
-watch([cityHelpOpen, openKey, phoneOpen, mapOpen, chatOpen, gossipOpen, springBoardOpen, springScanning, springCloseup, civicOpen, guildOpen, ps6Open, workOpen, studyDockOpen, notebookOpen, offboardingScrollOpen, lifeBookOpen, labOpen, flightOpen, ageGateOpen, arcadeSession, carModOpen, quitCalcOpen], ([help, key, phone, map, chat, gossip, board, scanning, closeup, civic, guild, ps6, work, studyDock, notebook, offboardScroll, lifeBook, lab, flight, age, arcade, carMod, quitCalc]) => scene.value?.setPaused(help || !!key || phone || map || chat || gossip || board || scanning || closeup || civic || guild || ps6 || work || studyDock || notebook || offboardScroll || lifeBook || lab || flight || age || !!arcade || !!carMod || quitCalc));
+watch([cityHelpOpen, openKey, phoneOpen, mapOpen, chatOpen, gossipOpen, springBoardOpen, springScanning, springCloseup, civicOpen, guildOpen, ps6Open, workOpen, studyDockOpen, notebookOpen, offboardingScrollOpen, lifeBookOpen, sofaBuddyOpen, labOpen, flightOpen, ageGateOpen, arcadeSession, carModOpen, quitCalcOpen], ([help, key, phone, map, chat, gossip, board, scanning, closeup, civic, guild, ps6, work, studyDock, notebook, offboardScroll, lifeBook, sofaBuddy, lab, flight, age, arcade, carMod, quitCalc]) => scene.value?.setPaused(help || !!key || phone || map || chat || gossip || board || scanning || closeup || civic || guild || ps6 || work || studyDock || notebook || offboardScroll || lifeBook || sofaBuddy || lab || flight || age || !!arcade || !!carMod || quitCalc));
 // 打開那一刻人站的位置（手機開著人不會動）
 const phoneFrom = ref<Point | null>(null);
 const phoneTasks = computed(() => myTasks(issues.value, auth.user?.id ?? null, phoneFrom.value, layout.value.buildings));
@@ -1437,7 +1470,11 @@ function setMap(open: boolean) {
 }
 function onPhoneKey(e: KeyboardEvent) {
   if (isEditable(e.target) || e.ctrlKey || e.metaKey || e.altKey || e.repeat) return;
-  if (civicOpen.value || guildOpen.value || notebookOpen.value || offboardingScrollOpen.value || lifeBookOpen.value) return; // 選單（naive-ui 自己處理 Esc）與公會自己收按鍵
+  if (e.code === 'KeyQ' && doraDialog.value && doraDialog.value.tone === 'sass') {
+    clearDoraDialog();
+    return;
+  }
+  if (civicOpen.value || guildOpen.value || notebookOpen.value || offboardingScrollOpen.value || lifeBookOpen.value || sofaBuddyOpen.value) return; // 選單（naive-ui 自己處理 Esc）與公會自己收按鍵
   if (rebuildHud.value) return; // 擺盪重蓋中（S189）按鍵都給場景
   if (flightOpen.value) { if (e.code === 'Escape' && !document.pointerLockElement) flightOpen.value = false; return; } // 景點航線（S205）：鎖著滑鼠時 Esc 是放開滑鼠，再按一次才下飛機
   if (labOpen.value) { if (e.code === 'Escape') labOpen.value = false; return; } // 實驗室課程（S193）：← → 由 LabCourse 自己收
@@ -1640,6 +1677,7 @@ const offCity = !PLAY ? () => {} : onCity((e) => {
   const { host, me } = trafficHost();
   scene.value?.setTrafficHost(me, !online.size, connectionId(),host);
   if (!me && e.from === host && d.t) scene.value?.applyTraffic(d.t);
+  if (me && typeof (e.data as { wf?: unknown }).wf === 'number') scene.value?.feedWildlifeByPeer(e.from, (e.data as { wf: number }).wf);
   // 藏槍點被誰撿走（S35-2）：主機帶 gp
   if (!me && e.from === host && scene.value) {
     // 地上的補血零食（S36-6）：主機帶 sn
@@ -1648,6 +1686,9 @@ const offCity = !PLAY ? () => {} : onCity((e) => {
     // 城市居民（S53）：主機帶 rs，scene 驗過才整份換掉
     const rs = (e.data as { rs?: unknown }).rs;
     if (rs !== undefined) scene.value.applyResidents(rs);
+    // 城市不定時動物與住家串門子訪客：主機帶 wl 同步給所有玩家
+    const wl = (e.data as { wl?: unknown }).wl;
+    if (wl !== undefined) scene.value.applyWildlife(wl);
     const lm = parseLamps(e.data);
     if (lm) lamps.value = lm;
     const cd = parseCandles(e.data);
@@ -1833,6 +1874,8 @@ const presence = !PLAY ? undefined : setInterval(() => {
     // 城市居民（S53）：主機跑，跟車流一起廣播
     const rs = sc.residentSnapshot();
     if (rs) state.rs = rs;
+    const wl = sc.wildlifeSnapshot();
+    if (wl) (state as { wl?: unknown }).wl = wl;
     const now = Date.now() / 1000;
     state.lm = packLamps(lamps.value.filter((l) => l.until > now));
     state.cd = packCandles(candles.value);
@@ -2101,6 +2144,25 @@ onBeforeUnmount(offChange);
         <CityNotebook v-if="notebookOpen" :players="notebookPlayers" @close="notebookOpen = false" @write="writeDeathNote" />
         <CityOffboardingScroll v-if="offboardingScrollOpen" @close="closeOffboardingScroll" />
         <CityLifeBook v-if="lifeBookOpen" @close="lifeBookOpen = false" />
+        <CityDoraemonModal v-if="sofaBuddyOpen" @close="sofaBuddyOpen = false" @submit="submitSofaBuddy" />
+        <Teleport to="body">
+          <div v-if="doraDialog" class="dora-rpg-bar" :class="`tone-${doraDialog.tone}`">
+            <div class="dora-rpg-avatar">🔔</div>
+            <div class="dora-rpg-body">
+              <div class="dora-rpg-name">哆啦O夢</div>
+              <div class="dora-rpg-text">{{ doraDialog.text }}</div>
+            </div>
+            <button
+              v-if="doraDialog.tone === 'sass'"
+              type="button"
+              class="dora-rpg-close"
+              title="按 Q 或點擊關閉"
+              @click="clearDoraDialog"
+            >
+              按 Q / ✕
+            </button>
+          </div>
+        </Teleport>
         <CityGossip v-if="gossipOpen" @close="gossipOpen = false" @count="scene?.setGossipCount($event)" @read="markGossipRead" />
         <CitySansa
           v-if="templeOpen === 'sansa'"
@@ -3461,5 +3523,79 @@ onBeforeUnmount(offChange);
   background: rgba(51, 65, 85, 0.88);
   border-color: rgba(148, 163, 184, 0.75);
   color: #f8fafc;
+}
+</style>
+
+<style>
+.dora-rpg-bar {
+  position: fixed;
+  bottom: 28px;
+  left: 50%;
+  transform: translateX(-50%);
+  z-index: 90;
+  width: min(560px, 92vw);
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  padding: 16px 20px;
+  border-radius: 18px;
+  border: 2px solid #38bdf8;
+  background: rgba(15, 23, 42, 0.92);
+  color: #f8fafc;
+  box-shadow: 0 20px 50px rgba(0, 0, 0, 0.5), 0 0 0 3px rgba(56, 189, 248, 0.2);
+  backdrop-filter: blur(10px);
+  font-family: 'Microsoft JhengHei', 'PingFang TC', sans-serif;
+  pointer-events: auto;
+}
+.dora-rpg-bar.tone-sass {
+  border-color: #fb923c;
+  background: rgba(67, 20, 7, 0.94);
+  box-shadow: 0 20px 50px rgba(0, 0, 0, 0.55), 0 0 0 3px rgba(251, 146, 60, 0.25);
+}
+.dora-rpg-avatar {
+  width: 46px;
+  height: 46px;
+  border-radius: 50%;
+  border: 2.5px solid #dc2626;
+  background: linear-gradient(145deg, #fde047, #f59e0b);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 24px;
+  flex-shrink: 0;
+  box-shadow: 0 4px 12px rgba(245, 158, 11, 0.35);
+}
+.dora-rpg-body {
+  flex: 1;
+  min-width: 0;
+}
+.dora-rpg-name {
+  font-size: 12px;
+  font-weight: 700;
+  letter-spacing: 0.06em;
+  color: #7dd3fc;
+}
+.dora-rpg-text {
+  margin-top: 3px;
+  font-size: 18px;
+  font-weight: 800;
+  line-height: 1.4;
+  color: #ffffff;
+}
+.dora-rpg-bar.tone-sass .dora-rpg-text {
+  color: #fde047;
+}
+.dora-rpg-close {
+  border: none;
+  background: transparent;
+  color: #94a3b8;
+  font-size: 16px;
+  padding: 6px 8px;
+  border-radius: 8px;
+  cursor: pointer;
+}
+.dora-rpg-close:hover {
+  background: rgba(255, 255, 255, 0.12);
+  color: #ffffff;
 }
 </style>

@@ -58,6 +58,7 @@
 2026-11-26 住家一樓寵物豬（S198）：
 - pig.glb：「Pig」by Poly by Google — https://poly.pizza/m/6XC3XssJIU_（CC-BY 3.0），原始 GLB 未修改。
 - oiia-cat.glb：「Dingus the cat」by alwayshasbean — https://poly.pizza/m/4dXgbKLHD9（CC-BY 3.0），原始 GLB 未修改。
+- sofa-buddy.glb：二樓沙發旁互動角色 — https://poly.pizza/m/bjWib-18r-C（Poly Pizza，CC-BY 3.0），原始 GLB 未修改。
 
 2026-12-01 住家二樓書房書桌上的計算機（S223，原本放一樓電競桌，同日使用者改放二樓）：
 - calculator.glb：「Calculator」by smallbigsquare — https://poly.pizza/m/zxExCN4Uv5（CC0），原始 GLB 未修改。
