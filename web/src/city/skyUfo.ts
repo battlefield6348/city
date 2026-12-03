@@ -134,9 +134,10 @@ export function createSkyUfo(): SkyUfoController {
   }
 
   // 2) 柔和機體微光光源（不搶原本模型顏色，白天黑夜都有微光）
-  const glowLight = new THREE.PointLight(0x7dd3fc, 6, 22, 1.4);
-  glowLight.position.set(0, -0.2, 0);
-  body.add(glowLight);
+  // 掛在 root、一直留在場景（沒飛碟時強度 0）：點光源跟著 craft 出現消失的話，場景點光源數在 0、1 之間跳，
+  // 全城受光材質每次都要重新編譯，實機一卡好幾秒（2026-12-03 使用者回報 AI 城很卡時量到）
+  const glowLight = new THREE.PointLight(0x7dd3fc, 0, 22, 1.4);
+  root.add(glowLight);
 
   // 3) 強力綁架光線柱（雙層白藍光柱 + 上升能量環 + 地面發光圓盤，採 NormalBlending 不干擾電視挖洞）
   const beamGroup = new THREE.Group();
@@ -499,6 +500,7 @@ export function createSkyUfo(): SkyUfoController {
         }
       }
 
+      glowLight.intensity = 0;
       if (phase === 'idle') {
         cooldown -= step;
         if (cooldown <= 0) pickMissionAndSpawn(ctx);
@@ -817,6 +819,7 @@ export function createSkyUfo(): SkyUfoController {
       outerFlameMat.opacity = Math.min(0.92, thrust * 0.9);
       innerFlameMat.opacity = Math.min(1, thrust * 1.05);
       glowLight.intensity = (phase === 'abduct' && beamGroup.visible ? 16 : 6 + thrust * 5) * craftVis;
+      glowLight.position.set(posX, posY - 0.2 * craftVis, posZ);
 
       if (thrust > 0.45 && craftVis > 0.15) {
         emitAccum += step * (16 + thrust * 20);
