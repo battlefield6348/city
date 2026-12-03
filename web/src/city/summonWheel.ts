@@ -6,6 +6,7 @@ export const SUMMON_SLOTS = [
   { kind: 'heli', label: '🚁 直升機' },
   { kind: 'jet', label: '✈️ 戰鬥機' },
   { kind: 'plane', label: '🛩️ 飛機' },
+  { kind: 'ufo', label: '🛸 UFO', note: '自由飛行' },
   { kind: 'car', label: '🚗 私家車', note: '隨機一款' },
   { kind: 'moto', label: '🏍️ 我的機車', note: '手機選的' } // S226：中間放開是我的車，這格是我的機車
 ] as const;

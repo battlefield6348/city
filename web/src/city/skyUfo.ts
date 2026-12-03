@@ -133,10 +133,20 @@ export function createSkyUfo(): SkyUfoController {
     flameGroups.push(fg);
   }
 
-  // 2) 柔和機體微光光源（不搶原本模型顏色，白天黑夜都有微光）
-  // 掛在 root、一直留在場景（沒飛碟時強度 0）：點光源跟著 craft 出現消失的話，場景點光源數在 0、1 之間跳，
-  // 全城受光材質每次都要重新編譯，實機一卡好幾秒（2026-12-03 使用者回報 AI 城很卡時量到）
-  const glowLight = new THREE.PointLight(0x7dd3fc, 0, 22, 1.4);
+  // 2) 強烈純白自體發光外環與光源（保留原模型配色；點光源掛在 root、沒飛碟時強度 0，避免場景點光源數跳動觸發全城著色器重編）
+  const whiteHaloMat = new THREE.MeshBasicMaterial({
+    color: 0xf8fafc,
+    transparent: true,
+    opacity: 0.78,
+    depthWrite: false,
+    toneMapped: false,
+  });
+  const whiteHalo = new THREE.Mesh(new THREE.TorusGeometry(1.56, 0.065, 10, 36), whiteHaloMat);
+  whiteHalo.rotation.x = Math.PI / 2;
+  whiteHalo.position.y = -0.06;
+  body.add(whiteHalo);
+
+  const glowLight = new THREE.PointLight(0xe0f2fe, 0, 30, 1.3);
   root.add(glowLight);
 
   // 3) 強力綁架光線柱（雙層白藍光柱 + 上升能量環 + 地面發光圓盤，採 NormalBlending 不干擾電視挖洞）
@@ -285,17 +295,16 @@ export function createSkyUfo(): SkyUfoController {
       const center = box2.getCenter(new THREE.Vector3());
       model.position.sub(center);
 
-      const softBlue = new THREE.Color(0x93c5fd);
       model.traverse((c) => {
         const mesh = c as THREE.Mesh;
         if (!mesh.isMesh || !mesh.material) return;
         const glow = (m: THREE.Material) => {
           const cloned = m.clone();
           if ('emissive' in cloned && cloned.emissive instanceof THREE.Color) {
-            const orig = 'color' in cloned && cloned.color instanceof THREE.Color ? cloned.color : softBlue;
+            const orig = 'color' in cloned && cloned.color instanceof THREE.Color ? cloned.color : new THREE.Color(0xffffff);
             const isLightPart = /Свет|Турбо|Экран|Полосы/i.test(cloned.name || '');
-            cloned.emissive.copy(orig).lerp(softBlue, isLightPart ? 0.55 : 0.25);
-            (cloned as THREE.MeshStandardMaterial).emissiveIntensity = isLightPart ? 0.85 : 0.32;
+            cloned.emissive.copy(orig);
+            (cloned as THREE.MeshStandardMaterial).emissiveIntensity = isLightPart ? 0.55 : 0.14;
           }
           return cloned;
         };

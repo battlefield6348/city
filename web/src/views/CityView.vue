@@ -258,6 +258,7 @@ const cityTeam: number | null =
 watch(() => route.query.team, () => window.location.reload());
 setCityRoom(cityTeam ?? 0);
 const cityTheme = shallowRef<CityTheme>(CITY_THEMES.default);
+const aiCityTeamIdRef = ref<number | null>(null);
 const sprints = ref<Sprint[]>([]);
 const loading = ref(false);
 // 載入畫面（S75）：工單第一次抓完（成功失敗都算）而且場景的模型都載完才收起來，之後不再出現
@@ -277,9 +278,18 @@ let bootTimer: ReturnType<typeof setTimeout> | undefined;
 onBeforeUnmount(() => clearTimeout(bootTimer));
 watch([issuesReady, kits], () => {
   if (!issuesReady.value || kits.value.total === 0 || kits.value.done < kits.value.total || bootTimer) return;
+  const finishBoot = () => {
+    booted.value = true;
+    try {
+      if (sessionStorage.getItem('iini-city-ufo-warp') === '1') {
+        sessionStorage.removeItem('iini-city-ufo-warp');
+        window.setTimeout(() => scene.value?.enterPilotUfo(true), 250);
+      }
+    } catch { /* ignore */ }
+  };
   const wait = launch.value ? bootStart + LAUNCH_BOOT_MS - Date.now() : 0;
-  if (wait <= 0) booted.value = true;
-  else bootTimer = setTimeout(() => (booted.value = true), wait);
+  if (wait <= 0) finishBoot();
+  else bootTimer = setTimeout(finishBoot, wait);
 });
 const host = ref<HTMLDivElement | null>(null);
 const scene = shallowRef<CityScene | null>(null);
@@ -656,6 +666,7 @@ onMounted(async () => {
   // 團隊城市主題（S225）：著色器在建場景後編譯，所以先讀到這座城市的主題；讀不到照一般主題
   const teams = await api<Team[]>('GET', '/teams').catch(() => [] as Team[]);
   const aiCityTeamId = teams.find((t) => t.theme === 'cyberpunk' || /ai|future|賽博/i.test(t.name))?.id ?? null;
+  aiCityTeamIdRef.value = aiCityTeamId;
   cityTheme.value = themeOf(teams.find((t) => t.id === cityTeam)?.theme);
   setCityTheme(cityTheme.value);
   if (!host.value) return; // 等 /teams 時離開了頁面
@@ -695,6 +706,7 @@ onMounted(async () => {
       sofaBuddyOpen.value = true;
     },
     wildlifeFeed: (id) => { sendCity({ wf: id }); },
+    ufoAbductPeer: (targetId) => { sendCity({ ua: targetId }); },
     pigReact: (reaction, msg) => {
       if (reaction === 'angry') message.warning(msg, { duration: 3200 });
       else if (reaction === 'flee') message.info(msg, { duration: 2600 });
@@ -815,6 +827,13 @@ onMounted(async () => {
       message.warning('🛸 你被 UFO 吸進飛碟，強制傳送到 AI 城市了！', { duration: 4000 });
       const targetHref = router.resolve({ name: 'city', query: { team: String(aiCityTeamId) } }).href;
       window.setTimeout(() => { window.location.assign(targetHref); }, 450);
+    },
+    ufoWarpCity: () => {
+      const goingToAi = aiCityTeamId !== null && cityTeam !== aiCityTeamId;
+      const targetTeam = goingToAi ? String(aiCityTeamId) : '0';
+      try { sessionStorage.setItem('iini-city-ufo-warp', '1'); } catch { /* ignore */ }
+      const targetHref = router.resolve({ name: 'city', query: { team: targetTeam } }).href;
+      window.location.assign(targetHref);
     },
     cookCam: (on) => {
       cookView.value = on;
@@ -1694,6 +1713,14 @@ const offCity = !PLAY ? () => {} : onCity((e) => {
   scene.value?.setTrafficHost(me, !online.size, connectionId(),host);
   if (!me && e.from === host && d.t) scene.value?.applyTraffic(d.t);
   if (me && typeof (e.data as { wf?: unknown }).wf === 'number') scene.value?.feedWildlifeByPeer(e.from, (e.data as { wf: number }).wf);
+  const myConnId = connectionId();
+  if (myConnId !== null && (e.data as { ua?: unknown }).ua === myConnId) {
+    const goingToAi = aiCityTeamIdRef.value !== null && cityTeam !== aiCityTeamIdRef.value;
+    const targetTeam = goingToAi ? String(aiCityTeamIdRef.value) : '0';
+    message.warning('🛸 你被其他玩家的 UFO 光束吸進飛碟，強制送往另一座城市了！', { duration: 4000 });
+    const targetHref = router.resolve({ name: 'city', query: { team: targetTeam } }).href;
+    window.setTimeout(() => { window.location.assign(targetHref); }, 550);
+  }
   // 藏槍點被誰撿走（S35-2）：主機帶 gp
   if (!me && e.from === host && scene.value) {
     // 地上的補血零食（S36-6）：主機帶 sn
