@@ -22771,15 +22771,15 @@ export class CityScene {
     const pier = (w: number, h: number) => new THREE.CylinderGeometry(w * 0.7 * Math.SQRT2, (w / 2) * Math.SQRT2, h, 4).rotateY(Math.PI / 4);
     const pillar = pier(0.4, H - T);
     const pillarMat = new THREE.MeshLambertMaterial({ color: KR.pillar, flatShading: true }); // 四邊柱共用頂點，平滑法線會打光成圓柱（審查抓到）
+    // 橋墩、門形橋墩橫樑全部合成一塊畫（2026-12-03 效能：原本一根一個 mesh，每格約 100 次繪製；都不會動、2D 整組藏）
+    const pierGeos: THREE.BufferGeometry[] = [];
+    const beamGeos: THREE.BufferGeometry[] = []; // 橫樑離地高，另一塊：2D 才會標 HIGH_LAYER（addHigh 照整塊最低點判斷）
     for (let s = 0; s < len; s += PILLAR_EVERY) {
       const p = center.getPointAt(s / len);
       if (onCross({ x: p.x, z: p.y })) continue;
-      const m = new THREE.Mesh(pillar.clone(), pillarMat.clone());
-      m.position.set(p.x, (H - T) / 2, p.y);
+      pierGeos.push(pillar.clone().translate(p.x, (H - T) / 2, p.y));
       // 高架底下開得過去（2026-11-03 使用者要求）：橋墩擋車（底部半寬 0.2）
       this.driveBoxes.push({ minX: p.x - RING_PIER, maxX: p.x + RING_PIER, minZ: p.y - RING_PIER, maxZ: p.y + RING_PIER });
-      m.castShadow = true;
-      this.addHigh(markSwap(m));
     }
     // 交流道指示牌（S44-4）：每個交流道（地面道路穿過環線底下那點）沿環線往兩邊各退 SIGN_BEFORE 一座門架，跨過整個橋面
     // （柱子落在兩側護欄上，不擋車道），牌面朝外（迎著往交流道開過來的車）。帶狀路面沒記行進方向，分不出哪條匝道是出口，所以兩邊都放
@@ -22872,22 +22872,23 @@ export class CityScene {
     // 橫貫線在城裡的門形橋墩橫樑（S128：柱子立在兩側人行道，橫樑橫過馬路托住橋面）
     for (const { a, b, y } of hw.portals) {
       const len = Math.hypot(b.x - a.x, b.z - a.z) + 2 * TRUNK_PIER;
-      const m = new THREE.Mesh(new THREE.BoxGeometry(0.3, 0.3, len), pillarMat.clone());
-      m.position.set((a.x + b.x) / 2, y - T - 0.15, (a.z + b.z) / 2);
-      m.rotation.y = Math.atan2(b.x - a.x, b.z - a.z);
-      m.castShadow = true;
-      this.addHigh(markSwap(m));
+      beamGeos.push(new THREE.BoxGeometry(0.3, 0.3, len).rotateY(Math.atan2(b.x - a.x, b.z - a.z)).translate((a.x + b.x) / 2, y - T - 0.15, (a.z + b.z) / 2));
     }
     // 帶狀路面的橋墩（城裡的是橫貫線門形橋墩的柱子）
     for (const p of hw.pillars) {
       const w = p.city ? 2 * TRUNK_PIER : 0.3;
-      const m = new THREE.Mesh(pier(w, p.y - T), pillarMat.clone());
-      m.position.set(p.x, (p.y - T) / 2, p.z);
-      m.castShadow = true;
-      this.addHigh(markSwap(m));
+      pierGeos.push(pier(w, p.y - T).translate(p.x, (p.y - T) / 2, p.z));
       // 城外匝道的橋墩也擋草地上的車（城裡的在 setLayout 另外放）
       if (!p.city) this.driveBoxes.push({ minX: p.x - w / 2, maxX: p.x + w / 2, minZ: p.z - w / 2, maxZ: p.z + w / 2 });
     }
+    for (const geos of [pierGeos, beamGeos]) {
+      if (!geos.length) continue;
+      const m = new THREE.Mesh(mergeGeometries(geos), pillarMat);
+      for (const g of geos) g.dispose();
+      m.castShadow = true;
+      this.addHigh(markSwap(m));
+    }
+    pillar.dispose();
   }
 
   // 郊區機場（S40）：地面（停機坪、下車處是水泥，滑行道、跑道是柏油）、跑道標線、航廈（玻璃帷幕的長方塊）、塔台（柱子加玻璃塔頂）
@@ -24311,6 +24312,8 @@ export class CityScene {
       }
       for (const mesh of meshes) {
         mesh.count = i;
+        // 0 台時整塊藏起來：three 不會真的畫 0 個實例，但換程式、傳 uniform 照做（AI 城私人車款多，一格白做約 170 次）
+        mesh.visible = i > 0;
         mesh.instanceMatrix.needsUpdate = true;
         if (mesh.instanceColor) mesh.instanceColor.needsUpdate = true;
       }
