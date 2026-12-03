@@ -2,6 +2,8 @@
 // Quaternius Cyberpunk Game Kit（CC0，public/models/cyberpunk-kit/）的招牌冷氣天線，與沿街飛的飛行車。
 // 主題 neon 開著才建；CityScene 在 buildCity 重建、loop 每格 update、clearCity／dispose 釋放。
 import * as THREE from 'three';
+import { lookScale } from './futureLook';
+import { FX, NEON_HEAD, neonSwap } from './futureShaders';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 
 import { BLADE_TEXTS, FACADE_COLORS, KIT_GROUND, KIT_ROOF, cyberDecor, flyerPose, skyLanes, type KitName, type Tower } from './cyberpunk';
@@ -60,6 +62,8 @@ export interface CyberCity {
   update(t: number): void;
   /** 遠景巨型大樓（郊區算好之後才知道放哪，所以另外加；跟著 dispose 一起釋放） */
   addSkyline(towers: Tower[]): void;
+  /** 全息樹亮度（樹冠、投影頭與地面環）與外框線條強度的倍率，1 是原樣（S228 走路模式調暗、線條加強） */
+  setTreeLook(glow: number, lines: number): void;
   dispose(): void;
 }
 
@@ -89,17 +93,20 @@ const TOWER_FRAG = /* glsl */ `
   vec3 lamp = mix(vec3(${SKY_LAMPS[0]}), vec3(${SKY_LAMPS[1]}), step(0.75, fract(h * 13.0)));
   float band = step(fract(vTowerW.y / 9.0), 0.04) * step(0.5, fract(floor(vTowerW.y / 9.0) * 0.618 + floor(vTowerW.x * 0.07 + vTowerW.z * 0.05) * 0.37));
   vec3 bandCol = mix(vec3(0.99, 0.93, 0.04), vec3(1.0, 0.0, 0.24), step(0.5, fract(floor(vTowerW.y / 9.0) * 0.43)));
-  totalEmissiveRadiance += side * (lamp * lit * 0.9 + bandCol * band * 1.4);
+  ${neonSwap('bandCol', 'vec2(floor(vTowerW.y / 9.0), floor(vTowerW.x * 0.07 + vTowerW.z * 0.05))')}
+  totalEmissiveRadiance += side * (lamp * lit * 0.9 + bandCol * band * 1.4) * TOWER_GLOW;
 }`;
 
 /** 巨塔外牆材質（遠景天際線；S227 使用者偏好同事原本的霧中巨塔，照原樣保留）：窗格照世界座標，跟幾何怎麼縮放無關 */
 function towerMaterial() {
   const mat = new THREE.MeshLambertMaterial({ color: '#16181f' });
+  const glow = lookScale('skylineGlow').toFixed(3); // AI 城光影（S228）：遠景窗光燈條不能比街區刺眼
   mat.onBeforeCompile = (sh) => {
     sh.vertexShader = 'varying vec3 vTowerW;\nvarying vec3 vTowerN;\n' + sh.vertexShader.replace('#include <project_vertex>', TOWER_VERT);
-    sh.fragmentShader = 'varying vec3 vTowerW;\nvarying vec3 vTowerN;\n' + sh.fragmentShader.replace('#include <emissivemap_fragment>', TOWER_FRAG);
+    Object.assign(sh.uniforms, FX);
+    sh.fragmentShader = NEON_HEAD + 'varying vec3 vTowerW;\nvarying vec3 vTowerN;\n' + sh.fragmentShader.replace('#include <emissivemap_fragment>', TOWER_FRAG.replace('TOWER_GLOW', glow));
   };
-  mat.customProgramCacheKey = () => 'cyber-tower';
+  mat.customProgramCacheKey = () => `cyber-tower-${glow}-neon`;
   return mat;
 }
 
@@ -341,6 +348,7 @@ export function makeCyberCity(layout: CityLayout, kit: CyberKit | null, plate: n
     }
   }
 
+  let treeMats: { crown: THREE.MeshBasicMaterial; glow: THREE.MeshBasicMaterial; edge: THREE.LineBasicMaterial } | null = null;
   // 全息樹（S225 同事的呈現，S227 使用者要求保留）：深色燈桿頂著半透明發光的二十面體樹冠加外框線；CityScene 在 neon 時不畫實體樹
   const spots = decorSpots(layout);
   const trees = spots.filter((s) => s.kind !== 'planter');
@@ -360,6 +368,7 @@ export function makeCyberCity(layout: CityLayout, kit: CyberKit | null, plate: n
     crownMat.color.set(HOLO_TREE);
     const edgeMat = new THREE.LineBasicMaterial({ color: '#9fe3d8', transparent: true, opacity: 0.35, depthWrite: false, toneMapped: false });
     owned.push(stem, head, ring, lower, upper, crown, edges, stemMat, glowMat, crownMat, edgeMat);
+    treeMats = { crown: crownMat, glow: glowMat, edge: edgeMat };
     const stems = add(new THREE.InstancedMesh(stem, stemMat, trees.length));
     const heads = add(new THREE.InstancedMesh(head, glowMat, trees.length));
     const rings = add(new THREE.InstancedMesh(ring, glowMat, trees.length));
@@ -455,10 +464,22 @@ export function makeCyberCity(layout: CityLayout, kit: CyberKit | null, plate: n
     addAdverts(ads);
   };
 
+  const base = new THREE.Color(HOLO_TREE);
+  let treeKey = '';
+  const setTreeLook = (glow: number, lines: number) => {
+    const key = `${glow}|${lines}`;
+    if (!treeMats || key === treeKey) return;
+    treeKey = key;
+    treeMats.crown.color.copy(base).multiplyScalar(glow);
+    treeMats.glow.color.copy(base).multiplyScalar(glow);
+    treeMats.edge.opacity = Math.min(1, 0.35 * lines);
+  };
+
   return {
     root,
     update,
     addSkyline,
+    setTreeLook,
     dispose() {
       root.traverse((o) => o instanceof THREE.InstancedMesh && o.dispose());
       root.removeFromParent();

@@ -20,8 +20,20 @@ const U = {
   wxCut: { value: new Array<number>(MAX_SHELTERS).fill(0) },
   // 地面挖洞（2026-11-27 住家泳池往地下挖）：世界座標 minX, minZ, maxX, maxZ，範圍裡貼地（y −0.03～0.02：城市柏油 0、郊區草地 −0.02、住家草坪 0.015）、朝上的地面不畫
   wxHole: { value: new THREE.Vector4(0, 0, -1, -1) },
-  wxHole2: { value: new THREE.Vector4(0, 0, -1, -1) } // 第二個洞（S222 住家車庫的升降井）
+  wxHole2: { value: new THREE.Vector4(0, 0, -1, -1) }, // 第二個洞（S222 住家車庫的升降井）
+  wxEven: { value: 0 }, // 1＝整片一樣濕、不分一塊塊水坑（AI 城走路模式，S228）
+  wxPuddleCut: { value: 0.58 } // 水坑門檻（雜訊高於這個才積水；AI 城 S228 照設定調，一般城市不變）
 };
+
+/** 地面濕度統一 0～1（2026-12-03 使用者：走進城市地面濕度全部統一、不用一塊一塊） */
+export function setGroundEven(even: number) {
+  U.wxEven.value = even;
+}
+
+/** 水坑面積 0～1（S228 AI 城）：0.45 等於原本一般城市的面積 */
+export function setPuddleCover(cover: number) {
+  U.wxPuddleCut.value = 0.58 + (0.45 - Math.min(1, Math.max(0, cover))) * 0.5;
+}
 
 /** 住家泳池（往地下挖）上方那塊地面挖空；null 收掉。城市柏油地面（y 0）與郊區草地（y −0.02）都套了這組著色器。 */
 export function setGroundHole(box: Box | null, slot: 0 | 1 = 0) {
@@ -48,6 +60,8 @@ uniform vec4 wxBox[${MAX_SHELTERS}];
 uniform float wxCut[${MAX_SHELTERS}];
 uniform vec4 wxHole;
 uniform vec4 wxHole2;
+uniform float wxPuddleCut;
+uniform float wxEven;
 float wxHash(vec2 p) { return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }
 float wxNoise(vec2 p) {
   vec2 i = floor(p), f = fract(p);
@@ -89,11 +103,29 @@ if ((wxSnow > 0.001 || wxWet > 0.001) && wxDist < ${REACH_HIGH.toFixed(1)}) {
   diffuseColor.rgb = mix(diffuseColor.rgb, wxSnowCol, wxCover);
   // 雨天：朝上的面變深、帶天空反光；平地上一塊塊水坑更暗更亮
   float wxW = wxWet * (1.0 - wxCover);
-  float wxPuddle = wxW * smoothstep(0.92, 0.99, wxN.y) * wxOpen * wxNear * smoothstep(0.58, 0.68, wxNoise(wxP.xz * 0.7 + 31.0));
+  float wxPuddle = wxW * smoothstep(0.92, 0.99, wxN.y) * wxOpen * wxNear * mix(smoothstep(wxPuddleCut, wxPuddleCut + 0.1, wxNoise(wxP.xz * 0.7 + 31.0)), 0.5, wxEven);
   diffuseColor.rgb *= 1.0 - wxW * (0.22 + 0.3 * wxUp) - wxPuddle * 0.5;
   float wxFres = pow(1.0 - clamp(dot(normalize(vViewPosition), normal), 0.0, 1.0), 3.0);
   // 反光只在斜看時明顯（低角度看過去像鏡面），從上往下看水坑是暗的——正面也加亮的話又變回一片片淺色斑（S182 被嫌的樣子）
   totalEmissiveRadiance += wxSky * (wxW * wxUp * 0.06 + wxPuddle * 0.55) * (0.03 + 0.97 * wxFres);
+#ifdef LL_HEAD
+  // AI 城局部光（S228，futureShaders.ts）：濕地倒影——附近真的有的燈、招牌、車燈才映在路上；水坑光澤高、濕柏油模糊
+  if (llReflect > 0.001 && llCount > 0) {
+    float wxGloss = wxW * wxUp * (1.0 - wxHigh);
+    vec3 wxV = normalize(cameraPosition - wxP);
+    vec3 wxSpec = llSpecular(wxP, wxN, wxV, max(2.0, mix(10.0, 60.0, clamp(wxPuddle / max(wxW, 0.001), 0.0, 1.0)) * llSharp));
+    // 外圍柔光：很寬的反光瓣，讓燈的倒影往外暈開（S228 走路模式調）
+    if (llSpread > 0.001) wxSpec = mix(wxSpec, llSpecular(wxP, wxN, wxV, 2.5), llSpread);
+    vec3 wxRefl = wxSpec * (wxGloss * 0.35 + wxPuddle * 0.9) * llReflect * (0.25 + 0.75 * wxFres);
+    if (llCool > 0.001) {
+      float wxLum = dot(wxRefl, vec3(0.2126, 0.7152, 0.0722));
+      wxRefl = mix(wxRefl, vec3(0.35, 0.3, 1.0) * (wxLum / 0.3612), llCool);
+    }
+    float wxPeak = max(wxRefl.r, max(wxRefl.g, wxRefl.b));
+    if (llPeak > 0.001 && wxPeak > llPeak) wxRefl *= llPeak / wxPeak;
+    totalEmissiveRadiance += wxRefl;
+  }
+#endif
 }
 `;
 

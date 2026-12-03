@@ -3,6 +3,8 @@
 // 零件只分三種材質：solid（牆、金屬、植栽，頂點色）、glass（窗格著色器，頂點色是玻璃底色）、glow（燈具與招牌），
 // 工單建築一棟一組，遠景天際線整圈合成三塊。
 import * as THREE from 'three';
+import { lookScale } from './futureLook';
+import { neonStripHook } from './futureShaders';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 
 import { SERIES, seriesRng, type Series } from './futureCity';
@@ -34,6 +36,7 @@ const PALETTES = {
   home: { panel: ['#c6c4b8', '#edf0e4'], metal: ['#526d62', '#849b91'], glass: '#566e70', accent: '#e8c58e' },
   works: { panel: ['#87939b', '#c4cbcd'], metal: ['#414d59', '#5a6670'], glass: '#4a5c66', accent: '#d7a449' }
 } as const;
+
 type Palette = (typeof PALETTES)[keyof typeof PALETTES];
 const FAMILY: Record<Series, Palette> = {
   streamline: PALETTES.tech, faceted: PALETTES.tech, twin: PALETTES.tech,
@@ -799,10 +802,12 @@ export interface SeriesMaterials {
 export function seriesMaterials(floor: number, lit = 0.42, gain = 0.62, col = 0.42): SeriesMaterials {
   const solid = new THREE.MeshLambertMaterial({ vertexColors: true });
   const glass = new THREE.MeshLambertMaterial({ vertexColors: true });
-  const { hook, key } = glassHook(floor, lit, gain, false, col);
+  const { hook, key } = glassHook(floor, lit, gain * lookScale('buildingGlow'), false, col);
   glass.onBeforeCompile = hook;
   glass.customProgramCacheKey = () => key;
   const glow = new THREE.MeshBasicMaterial({ vertexColors: true, toneMapped: false });
+  glow.color.setScalar(lookScale('buildingGlow'));
+  neonStripHook(glow);
   const holo = holoMaterial();
   return { solid, glass, glow, holo, dispose: () => [solid, glass, glow, holo].forEach((m) => m.dispose()) };
 }

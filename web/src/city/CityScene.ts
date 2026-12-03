@@ -27,7 +27,7 @@ import { ExclaimMarks, exclaimGeometry } from './exclaim';
 import { StrollerView } from './strollerView';
 import { bouncerLine, bouncerPosts, packShove, pickBouncer, PUSH_BACK, PUSH_REARM, PUSH_SECONDS, pushAt, type AgeGate } from './bouncer';
 import { BouncerView } from './bouncerModel';
-import { patchWeatherTree, setGroundHole, setWeatherSurface, MAX_SHELTERS } from './weatherSurface';
+import { patchWeatherTree, setGroundEven, setGroundHole, setPuddleCover, setWeatherSurface, MAX_SHELTERS } from './weatherSurface';
 import { atBar, BAR, atClubSwitch, atOfficeDoor, atOfficeExit, CLUB_SCREEN, fromOffice, inOffice, nearOfficeSeat, OFFICE, OFFICE_H, officeDoorOutside, officeSite, officeWalk, type OfficeSite } from './office';
 import { buildOfficeRoom, fitOfficeKit, makeClubBuilding, makeOfficeSign, OFFICE_FILES, OFFICE_URL, updateOfficeRoom, type OfficeKit } from './officeModel';
 import { isStreak, LOOK_SECONDS, REACT_RANGE, STUN_SECONDS } from './strollers';
@@ -204,6 +204,9 @@ import { COMBINE, TITLE_AT } from './combinerParts';
 import { CSS3DObject, CSS3DRenderer } from 'three/examples/jsm/renderers/CSS3DRenderer.js';
 import { DrunkFx } from './drunkFx';
 import { NeonBloom } from './neonBloom';
+import { FUTURE_LOOK, QUALITY_LIGHTS, loadLookOverrides, loadQuality, lookScale, qualityLook, setActiveLook, WALK_LOOK, type FutureLook, type Quality, type Region } from './futureLook';
+import { LightPicker, blockEmitters, blockRegion, emitter, glowEmitters, type Emitter } from './futureLights';
+import { FX, installFutureShaders, localLightMax, neonStripHook, noGlowGain, patchLocalLightTree, setLocalLights, uninstallFutureShaders } from './futureShaders';
 import { addDrink, blackedOut, BLACKOUT_SECONDS, drunkAt, DRINKS, SOBER, stagger, swayAngles, swayOf, type Drunk } from './drink';
 import { mediaKind, SCREEN_DEFAULT, tvAdvance, tvKey, tvOn, tvPosition, TV_OFF, type HomeTvState, type ScreenState } from './homeTv';
 
@@ -2440,8 +2443,8 @@ function dimInShader(mat: THREE.MeshLambertMaterial, sky: THREE.Color, accent?: 
 		float pick = fract(sin(dot(key, vec3(39.346, 11.135, 83.155))) * 43758.5453);
 		float on = step(home, ${THEME.windowHomes.toFixed(2)}) * step(pick, ${THEME.windowLit.toFixed(2)}) * smoothstep(0.0, 0.08, windowNight - (0.3 + 0.4 * fract(pick * 17.0)));
 		vec3 lamp = mix(vec3(${THEME.lamps[0].map((v) => v.toFixed(2)).join(', ')}), vec3(${THEME.lamps[1].map((v) => v.toFixed(2)).join(', ')}), step(0.75, fract(pick * 31.0)));
-		totalEmissiveRadiance += lamp * on * (1.0 - vDim) * ${THEME.windowGain.toFixed(2)};
-	}${THEME.accentGlow ? `\n\tif (${hit}) totalEmissiveRadiance += vAccent * ${THEME.accentGlow.toFixed(2)} * (1.0 - vDim);` : ''}`;
+		totalEmissiveRadiance += lamp * on * (1.0 - vDim) * ${(THEME.windowGain * lookScale('buildingGlow')).toFixed(2)};
+	}${THEME.accentGlow ? `\n\tif (${hit}) totalEmissiveRadiance += vAccent * ${(THEME.accentGlow * lookScale('buildingGlow')).toFixed(2)} * (1.0 - vDim);` : ''}`;
     }
     shader.vertexShader = vs + shader.vertexShader.replace('#include <begin_vertex>', `#include <begin_vertex>\n\t${set}`);
     shader.fragmentShader =
@@ -2456,8 +2459,32 @@ function dimInShader(mat: THREE.MeshLambertMaterial, sky: THREE.Color, accent?: 
 // 團隊城市主題（S225）：換城市是整頁重新載入，建場景前 setCityTheme 設一次，著色器編譯時讀
 let THEME: CityTheme = CITY_THEMES.default;
 const BLOOM = typeof location === 'undefined' || new URLSearchParams(location.search).get('bloom') !== 'off';
+// AI 城夜間光影（S228，futureLook.ts）：建場景前照畫質與開發面板覆寫算好、裝上著色器；一般城市是 null。
+// 開發對照：`?look=off` 整套關掉（回到 S228 之前），`?lookoff=local,wet,grade,bloom,fog,neon` 分項關
+const LOOK_QUERY = typeof location === 'undefined' ? new URLSearchParams() : new URLSearchParams(location.search);
+const LOOK_OFF = new Set((LOOK_QUERY.get('lookoff') ?? '').split(',').filter(Boolean));
+let FUTURE: FutureLook | null = null; // 俯瞰用（固定）
+let FUTURE_WALK: FutureLook | null = null; // 走進城市用：FUTURE 再蓋 WALK_LOOK
+let QUALITY: Quality = 'standard';
 export function setCityTheme(t: CityTheme) {
   THEME = t;
+  FUTURE = FUTURE_WALK = null;
+  if (t.neon && LOOK_QUERY.get('look') !== 'off') {
+    QUALITY = loadQuality();
+    const off = (l: FutureLook): FutureLook => ({
+      ...l,
+      bloom: l.bloom && BLOOM && !LOOK_OFF.has('bloom'),
+      localLights: l.localLights && !LOOK_OFF.has('local'),
+      wet: l.wet && !LOOK_OFF.has('wet'),
+      grade: l.grade && !LOOK_OFF.has('grade'),
+      fog: l.fog && !LOOK_OFF.has('fog')
+    });
+    FUTURE = off({ ...FUTURE_LOOK, ...qualityLook(QUALITY) });
+    // 開發面板（?lighting=debug）調的值只套走路
+    FUTURE_WALK = off({ ...FUTURE_LOOK, ...WALK_LOOK, ...qualityLook(QUALITY), ...(LOOK_QUERY.get('lighting') === 'debug' ? loadLookOverrides() : {}) });
+    installFutureShaders(FUTURE_WALK, FUTURE_WALK.localLights ? QUALITY_LIGHTS[QUALITY] : 0);
+  } else uninstallFutureShaders();
+  setActiveLook(FUTURE);
   setUrbanOnly(t.neon);
   // AI 城（S227）：高架、匝道、地下道換夜色色票（KR 是模組層級的值，換城市整頁重新載入）
   if (t.neon) Object.assign(KR, { asphalt: '#2c3b50', line: '#708398', curb: '#8fa0b3', side: '#40556d', pillar: '#40556d', ceiling: '#23344a' });
@@ -3159,7 +3186,7 @@ export class CityScene {
   private held: Held | null = null;
   // 曳光彈（S206）：從起點飛到終點，飛到時跑 land（扣血、噴碎屑、彈孔）；幾何、材質全部共用
   private tracers: { obj: THREE.Object3D; from: THREE.Vector3; dir: THREE.Vector3; len: number; d: number; land: (() => void) | null }[] = [];
-  private tracerCore = new THREE.MeshBasicMaterial({ color: '#ffd27a', transparent: true, opacity: 0.95, depthWrite: false, blending: THREE.AdditiveBlending });
+  private tracerCore = noGlowGain(new THREE.MeshBasicMaterial({ color: '#ffc980', transparent: true, opacity: 0.5, depthWrite: false, blending: THREE.AdditiveBlending }));
   private tracerGeo = new THREE.BoxGeometry(0.035, 0.035, 1);
   private tracerGlow: THREE.SpriteMaterial | null = null;
   private tracerPool: THREE.Group[] = []; // 用完的曳光彈物件收回來重複用（火神機砲連發不會一直新建）
@@ -3268,6 +3295,11 @@ export class CityScene {
   // OFFICE 資訊業紓壓遊樂場（S162）：側門在哪一棟、招牌、地圖底下的房間、家具模型、自己在不在裡面
   private drunk: Drunk = SOBER; // 夜店吧檯喝了多少（S185，見 drink.ts）
   private drunkFx: DrunkFx | null = null; // 第一次喝醉才建
+  // AI 城局部光（S228）：代表性街區範圍與固定光源在第一次用到時照佈局算（setLayout 清掉重算）；會動的每格重填
+  private futureRegion: Region | null = null;
+  private futureReady = false;
+  private lightPicker = new LightPicker();
+  private lightDyn: Emitter[] = [];
   private neonBloom: NeonBloom | null = null; // S227 AI 城泛光，第一次畫才建；網址 ?bloom=off 關掉
   private blackoutAt: number | null = null; // 斷片倒地的時間（秒），送回家床上就清掉
   private bartender: { root: THREE.Object3D; mixer: THREE.AnimationMixer; idle: THREE.AnimationAction; pour: THREE.AnimationAction } | null = null;
@@ -3371,7 +3403,8 @@ export class CityScene {
   private headlightMat = new THREE.SpriteMaterial({ map: this.glowMap, color: '#fff6d8', blending: THREE.AdditiveBlending, depthWrite: false, transparent: true });
   private myLights: THREE.Group | null = null;
   private flashUntil = 0; // 按一下 H 至少亮到這時候（秒，performance.now）
-  private flash = new THREE.Sprite(new THREE.SpriteMaterial({ color: '#ffd27a', blending: THREE.AdditiveBlending, depthWrite: false }));
+  // 槍口火光：柔邊光點（2026-12-03 使用者：射擊的光太刺眼；原本是沒貼圖的實心方塊、第一人稱貼在鏡頭前，又被 AI 城泛光放大）
+  private flash = new THREE.Sprite(new THREE.SpriteMaterial({ map: this.glowMap, color: '#ffc98a', transparent: true, opacity: 0.55, blending: THREE.AdditiveBlending, depthWrite: false }));
   private flashAge = Infinity;
   private shotProps: { box: Box; top: number; kind: Impact }[] = [];
   private recentHits = new Map<number, number>();
@@ -3466,7 +3499,7 @@ export class CityScene {
     this.holes.frustumCulled = false;
     for (let i = 0; i < HOLE_MAX; i++) this.holes.setMatrixAt(i, new THREE.Matrix4().makeScale(0, 0, 0));
     this.scene.add(this.holes);
-    this.flash.scale.setScalar(0.09);
+    this.flash.scale.setScalar(0.06);
     this.flash.visible = false;
     this.scene.add(this.flash);
 
@@ -4623,6 +4656,7 @@ export class CityScene {
       setGroundHole(null, 1);
       this.sprayHeld = false;
     }
+    this.futureReady = false;
     this.addStreets(layout);
     if (this.decorKit && !THEME.neon) this.addTrees(this.decorKit, layout); // AI 城畫全息樹（cyberpunkModel.ts）
     if (this.carKit) this.addCars(this.carKit, layout);
@@ -5041,6 +5075,26 @@ export class CityScene {
     for (const fx of this.nightFx) fx(night);
     // 被篩掉的（沒貼圖的）建築是繪製時往天空色混的：天色變得夠多就重畫一次，不然白天混進去的顏色到了晚上很突兀
     if (this.dimmed.size && Math.abs(this.paintSky.r - sky.r) + Math.abs(this.paintSky.g - sky.g) + Math.abs(this.paintSky.b - sky.b) > 0.06) this.paint();
+    this.applyFutureAtmosphere();
+  }
+
+  /** 目前這個模式的 AI 城光影：走路用 FUTURE_WALK，俯瞰、選落點用 FUTURE */
+  private lookNow() {
+    return this.mode === 'walk' ? FUTURE_WALK : FUTURE;
+  }
+
+  /** AI 城夜間光影（S228）：天空、霧、環境光、月光用固定的設定值（深青綠暗部、不是純黑，也不是整片拉亮）；一般城市不動 */
+  private applyFutureAtmosphere() {
+    const L = this.lookNow();
+    if (!L) return;
+    (this.scene.background as THREE.Color).set(L.skyColor);
+    (this.scene.fog as THREE.Fog).color.set(L.fogColor);
+    this.dimSky.set(L.fogColor);
+    this.hemi.color.set(L.hemiSky);
+    this.hemi.groundColor.set(L.hemiGround);
+    this.hemi.intensity = L.hemiIntensity;
+    this.sun.color.set(L.moonColor);
+    this.sun.intensity = L.moonIntensity;
   }
 
   /** 會發光的玻璃：夜色 n 時 emissive ＝ 顏色 × n（先套一次目前的夜色）。重建城市時 `nightFx` 跟著清掉。 */
@@ -5073,6 +5127,7 @@ export class CityScene {
     this.hemi.intensity = p.hemi.intensity;
     this.sun.color.set(p.sun.color);
     this.sun.intensity = p.sun.intensity;
+    this.applyFutureAtmosphere();
   }
 
   /** 篩選：不符合的建築退到背景（不移除，城市格局才不會跳動），也不能點。 */
@@ -5246,6 +5301,9 @@ export class CityScene {
   benchRenderer(): THREE.WebGLRenderer {
     return this.renderer;
   }
+
+  /** 開發用固定攝影機（S228 光影前後對照）：走路模式照遊戲畫面算（夜色、霧、雨），只換算圖時的鏡頭位置；null 放回 */
+  photoCam: { pos: THREE.Vector3; look: THREE.Vector3 } | null = null;
 
   /** 城市載完、建好了沒（模型都載完、有佈局） */
   benchReady(): boolean {
@@ -9534,7 +9592,15 @@ export class CityScene {
     const k = this.pixelOn ? 0 : this.timeMix;
     const list = shelters.map((s) => ({ box: s.box, cut: s.roof - 0.15 }));
     for (const l of this.landmarks.values()) if (list.length < MAX_SHELTERS) list.push({ box: l.box, cut: l.y + l.top * 0.6 });
-    setWeatherSurface(g.snow * k, g.wet * k, this.dimSky, list);
+    // AI 城（S228）：濕潤度與水坑面積照光影設定，分項對照關掉濕地時整個不濕
+    const look = this.lookNow();
+    const wet = look ? (look.wet ? look.wetness : 0) : 1;
+    if (look) setPuddleCover(look.puddleCover);
+    setGroundEven(look ? look.wetEven : 0);
+    FX.fxWalk.value = FUTURE && this.mode === 'walk' ? 1 : 0; // 走路模式才把偏黃的燈條換成霓虹（futureShaders.ts）
+    FX.fxStrip.value = look?.stripGain ?? 1;
+    this.cyber?.setTreeLook(look?.holoTreeGlow ?? 1, look?.holoTreeLines ?? 1);
+    setWeatherSurface(g.snow * k, g.wet * k * wet, this.dimSky, list);
   }
 
   /** CityView 照帳號給（/me 的 age_gate、手機設定改了也給）；只影響下一次要進門。 */
@@ -12133,8 +12199,8 @@ export class CityScene {
       obj = new THREE.Group();
       const core = new THREE.Mesh(this.tracerGeo, this.tracerCore);
       core.name = 'core';
-      const glow = new THREE.Sprite((this.tracerGlow ??= new THREE.SpriteMaterial({ map: this.glowMap, color: '#ffc861', transparent: true, depthWrite: false, blending: THREE.AdditiveBlending })));
-      glow.scale.setScalar(0.32);
+      const glow = new THREE.Sprite((this.tracerGlow ??= new THREE.SpriteMaterial({ map: this.glowMap, color: '#ffc861', transparent: true, opacity: 0.45, depthWrite: false, blending: THREE.AdditiveBlending })));
+      glow.scale.setScalar(0.2);
       glow.name = 'glow';
       obj.add(core, glow);
     }
@@ -19213,6 +19279,10 @@ export class CityScene {
     const fog = this.scene.fog as THREE.Fog;
     fog.near = v.fogNear;
     fog.far = v.fogFar;
+    // AI 城（S228）：走路的霧照光影設定；分項對照關掉霧時推到看不到
+    const look = v === WALK_VIEW ? FUTURE_WALK : FUTURE;
+    if (look && v === WALK_VIEW) [fog.near, fog.far] = [look.fogNear, look.fogFar];
+    if (look && !look.fog) [fog.near, fog.far] = [5000, 6000];
   }
 
   private setMode(mode: CityMode) {
@@ -23172,15 +23242,16 @@ export class CityScene {
     // 藍圖樓層（招牌）：還沒 Done 的建築整棟（樓層數＝點數，S178）畫成半透明＋藍圖線
     const ghostItems = ghost.map(([b, f]) => ({ b, x: b.x, y: floorY(f), z: b.z, w: b.size }));
     const gp = this.palette.ghost;
+    const ghostGlow = lookScale('blueprintGlow');
     this.addLayer(
       floorGeo,
-      new THREE.MeshBasicMaterial({ transparent: true, opacity: gp.opacity, depthWrite: false }),
+      new THREE.MeshBasicMaterial({ transparent: true, opacity: gp.opacity, depthWrite: false, color: new THREE.Color().setScalar(ghostGlow) }),
       ghostItems.map((g) => ({ ...g, color: typeColor(g.b.type).lerp(new THREE.Color(gp.tint), gp.mix) })),
       { pickable: true, ghost: true }
     );
     this.addLayer(
       floorGeo,
-      new THREE.MeshBasicMaterial({ wireframe: true, transparent: true, opacity: gp.wireOpacity }),
+      new THREE.MeshBasicMaterial({ wireframe: true, transparent: true, opacity: gp.wireOpacity, color: new THREE.Color().setScalar(ghostGlow) }),
       ghostItems.map((g) => ({ ...g, color: new THREE.Color(gp.wire) })),
       {}
     );
@@ -23739,11 +23810,13 @@ export class CityScene {
     const solid = new THREE.MeshLambertMaterial({ vertexColors: true });
     const glass = new THREE.MeshLambertMaterial({ vertexColors: true });
     const glow = new THREE.MeshBasicMaterial({ vertexColors: true, toneMapped: false });
+    glow.color.setScalar(lookScale('buildingGlow'));
     for (const m of [solid, glow]) {
       m.onBeforeCompile = dim.hook;
       m.customProgramCacheKey = () => dim.key;
     }
-    const pane = glassHook(FLOOR_HEIGHT, 0.42, 0.62, true);
+    neonStripHook(glow);
+    const pane = glassHook(FLOOR_HEIGHT, 0.42, 0.62 * lookScale('buildingGlow'), true);
     glass.onBeforeCompile = (sh) => {
       dim.hook(sh);
       pane.hook(sh);
@@ -25286,10 +25359,50 @@ export class CityScene {
    * 量過：在城市中心走路時八卦山、松樹、園區、海這些都在霧外面，原本照畫，佔約四成三角形。
    * 不管：視錐剔除關掉的（車、特效：包圍球不準）、海（userData.beach：自己的霧比較淡）。俯瞰（霧在 460）不做。
    */
+  /** AI 城局部光（S228）：街區固定光源＋列車車廂、我開的車的車燈，挑鏡頭附近的寫進著色器；材質每秒補一次（跟積雪濕地同一個節奏） */
+  private futureLightPatchAt = 0;
+  private updateFutureLights() {
+    const L = this.lookNow();
+    if (!L || !this.layout) return;
+    if (!this.futureReady) {
+      this.futureReady = true;
+      const rails = [this.rail, this.branch];
+      this.futureRegion = blockRegion(this.layout, rails);
+      const region = this.futureRegion;
+      const lit = region ? this.layout.buildings.filter((b) => this.futureSet.has(b.key)).map((b) => ({ x: b.x, z: b.z, h: b.floors * FLOOR_HEIGHT })) : [];
+      this.lightPicker.statics = region ? [...blockEmitters(this.layout, region, rails), ...glowEmitters(this.layout, region, lit)] : [];
+    }
+    const now = performance.now();
+    if (L.localLights && now > this.futureLightPatchAt) {
+      this.futureLightPatchAt = now + 1000;
+      if (patchLocalLightTree(this.scene)) this.renderer.compileAsync(this.scene, this.camera).catch(() => {});
+    }
+    const dyn = this.lightDyn;
+    dyn.length = 0;
+    for (const cars of [...this.trains, ...this.branchTrains]) for (const c of cars) dyn.push(emitter('train', c.g.position.x, c.g.position.z, { y: c.g.position.y + 0.3 }));
+    const d = this.driving?.state;
+    if (d) dyn.push(emitter('headlight', d.x + Math.sin(d.heading) * 2.2, d.z + Math.cos(d.heading) * 2.2, { prio: 2 }));
+    // 俯瞰照鏡頭對準的地方挑、不映濕地：鏡頭拉遠或剛從走路切回來，光暈不會忽有忽無（2026-12-03 使用者：俯視圖有時候有光暈有時候沒有）
+    const walk = this.mode === 'walk';
+    const picked = this.lightPicker.pick(walk ? this.camera.position : this.controls.target, dyn, localLightMax(), this.futureRegion, walk);
+    setLocalLights(picked, L, walk && !this.pixelOn ? this.weatherFx.ground().wet * this.timeMix : 0);
+  }
+
+  /** AI 城的繪製（S227 泛光、S228 色調與分級）；`?look=off` 用 S227 的參數 */
+  private renderNeon() {
+    const nb = (this.neonBloom ??= new NeonBloom(this.renderer));
+    const look = this.lookNow();
+    if (look) nb.setLook(look);
+    else nb.setLegacy();
+    nb.render(this.scene, this.camera);
+  }
+
   private fogCull(): THREE.Object3D[] {
     const fog = this.scene.fog;
     if (!(fog instanceof THREE.Fog) || this.mode !== 'walk') return [];
-    const far = fog.far;
+    // AI 城的霧（S228）是距離＋高度霧、到 fog.far 約九成：低的東西多放 35% 才藏，高樓（頂端 12 以上）只照鏡頭最遠距離，遠方塔頂不會突然跳出來
+    const far = FUTURE ? fog.far * 1.35 : fog.far;
+    const tallFar = FUTURE ? this.camera.far : Infinity;
     const cam = this.camera.position;
     // 名單不用每格重算（走一遍場景每格約 2.5 ms）：鏡頭動超過 FOG_CULL_MOVE、過了 FOG_CULL_EVERY 毫秒、或霧變了才重算；
     // 其他格沿用，只藏當下還看得見的（畫完照樣放回）。剛進霧裡的最多晚一點才出現，那裡是霧的盡頭、幾乎全是天空色
@@ -25315,7 +25428,7 @@ export class CityScene {
           const dist = sphere.center.distanceTo(cam);
           // 太小、在畫面上只剩一兩個像素的也不畫（2026-11-30 使用者：又開始卡）：住家的碗、燈、浴室用品，市政大樓、神社、好市多的小零件，
           // 在城裡遠遠看照畫，一個一個都是一次繪製（量到城裡走路時住家一棟就 438 次）；半徑 / 距離 小於 TINY_CULL 就這格先藏
-          if (dist - sphere.radius > (sea ? far * 2 : far) || (dist > TINY_CULL_NEAR && sphere.radius < dist * TINY_CULL)) {
+          if (dist - sphere.radius > (sea ? far * 2 : sphere.center.y + sphere.radius > 12 ? Math.max(far, tallFar) : far) || (dist > TINY_CULL_NEAR && sphere.radius < dist * TINY_CULL)) {
             o.visible = false;
             hidden.push(o);
             return;
@@ -25641,6 +25754,7 @@ export class CityScene {
     if (store) weatherShelter.push({ box: store.inner, roof: COSTCO_WALL_H });
     this.weatherFx.update(dt, this.camera, this.weather, this.camera.position.y < ROOM_Y + 50 ? 0 : this.timeMix, weatherShelter); // 地圖底下的房間（展廳、OFFICE、砲塔室）不下雨雪（2026-12-01 使用者）
     this.updateWeatherSurface(dt, weatherShelter);
+    this.updateFutureLights();
     this.skyBodies.update(this.camera, this.atm.bodies, this.atm.night, Math.max(this.weather.rain, this.weather.snow * 0.6), this.timeMix);
     this.updateFireworks();
     this.updateCelebrations();
@@ -25697,6 +25811,11 @@ export class CityScene {
       this.renderLabels(this.pixel.camera); // 招牌、名字、泡泡、標記照樣用 CSS2D，換鏡頭投影
     } else {
       this.blobs.mesh.visible = true;
+      if (this.photoCam) {
+        this.camera.position.copy(this.photoCam.pos);
+        this.camera.lookAt(this.photoCam.look);
+        this.camera.updateMatrixWorld();
+      }
       const refresh = this.placeSun();
       this.updateBlobs();
       // Retro 鏡頭看的範圍跟走路鏡頭不同（S210），霧外剔除照走路鏡頭算會讓畫面裡的東西忽隱忽現
@@ -25753,7 +25872,7 @@ export class CityScene {
         else if (this.retroCloseup) this.renderRetroCloseup();
         else if (sway) (this.drunkFx ??= new DrunkFx()).render(this.renderer, this.scene, this.camera, sway, now / 1000);
         // 客廳電視要在畫布挖透明洞，泛光的中間圖沒有透明，電視亮著時照舊直接畫
-        else if (THEME.neon && BLOOM && !this.tvHole.visible) (this.neonBloom ??= new NeonBloom(this.renderer)).render(this.scene, this.camera);
+        else if (THEME.neon && (FUTURE || BLOOM) && !this.tvHole.visible) this.renderNeon();
         else this.renderer.render(this.scene, this.camera);
         // 合體駕駛艙（S207）：城市畫完清掉深度再畫，外面的機體不會穿進來
         if (this.cbPilot && this.mode === 'walk') {
