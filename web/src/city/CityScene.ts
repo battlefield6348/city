@@ -26065,7 +26065,7 @@ export class CityScene {
     const now = performance.now();
     if (L.localLights && now > this.futureLightPatchAt) {
       this.futureLightPatchAt = now + 1000;
-      if (patchLocalLightTree(this.scene)) this.renderer.compileAsync(this.scene, this.camera).catch(() => {});
+      for (const o of patchLocalLightTree(this.scene)) this.renderer.compileAsync(o, this.camera, this.scene).catch(() => {});
     }
     const dyn = this.lightDyn;
     dyn.length = 0;

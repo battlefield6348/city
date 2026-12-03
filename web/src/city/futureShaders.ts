@@ -198,14 +198,17 @@ export function patchLocalLight(mat: THREE.Material): boolean {
   return true;
 }
 
+/** 回傳這次材質有被改的物件（場景只預先編譯這些；整個場景 compileAsync 一次要幾十 ms，會一頓一頓） */
 export function patchLocalLightTree(root: THREE.Object3D) {
-  let n = 0;
+  const changed: THREE.Object3D[] = [];
   root.traverse((o) => {
     if (!(o as THREE.Mesh).isMesh || o.userData.noLocalLight) return;
     const m = (o as THREE.Mesh).material;
-    for (const mat of Array.isArray(m) ? m : m ? [m] : []) if (patchLocalLight(mat)) n++;
+    let hit = false;
+    for (const mat of Array.isArray(m) ? m : m ? [m] : []) if (patchLocalLight(mat)) hit = true;
+    if (hit) changed.push(o);
   });
-  return n;
+  return changed;
 }
 
 // 走進城市才有的霓虹燈條（2026-12-03 使用者：市區房子的燈條不一定要用黃光、可以是霓虹；俯瞰維持原色）：
