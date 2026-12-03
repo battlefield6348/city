@@ -46,8 +46,10 @@ const GATE_OUT: Point = { x: 0, z: -PIG_PEN_HALF.z - 0.5 };
 const MIN_PIG_DIST = 0.85;
 
 export function pigPenCenter(home: Home): Point {
+  // 面向住家大門右側（車庫西側外緣留 0.85m 走道，絕不與車庫或相鄰建築重疊）
+  const x = home.garage ? home.garage.minX - 0.85 - PIG_PEN_HALF.x : home.center.x + PIG_PEN_OFFSET.x;
   return {
-    x: home.center.x + PIG_PEN_OFFSET.x,
+    x,
     z: home.center.z + PIG_PEN_OFFSET.z,
   };
 }

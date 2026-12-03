@@ -123,6 +123,8 @@ import { HOME_TV_COUNT, homeTvLabel, makeCostcoView, makeHomeView, makeLootBox, 
 import { createHomePig, feedHomePig, letPigOut, nearHomePig, nearHomePigBowl, nearHomePigMat, petHomePig, PIG_MUD, PIG_SPRAYER, shooHomePigFromMat, slapHomePig, sprayPig, stepHomePig, washProgress, washStage, type HomePig } from './homePig';
 import { createHomePigPen, feedHomePigPen, herdHomePigPen, homePigPenBoxes, homePigPenExcludeBox, nearHomePigPen, nearHomePigPenGate, petHomePigPen, pigsOutsideCount, replenishPigInShelter, stepHomePigPen, toggleHomePigPenGate, type HomePigPen } from './homePigPen';
 import { makeHomePigPenView, type HomePigPenView } from './homePigPenModel';
+import { createLaborFactory, insideLaborFactory, LABOR_QUOTA, laborFactoryBoxes, laborSpawnPoint, mineOreOnce, nearestOreNode, nearLaborDoor, startInmateSentence, toggleLaborDoor, type LaborFactoryState } from './laborFactory';
+import { makeLaborFactoryView, type LaborFactoryView } from './laborFactoryModel';
 import { HOME_UPPER_SOFA_LOCAL, makeHomeSofaBuddyView, nearHomeSofaBuddy, nearHomeUpperSofa, type HomeSofaBuddyView } from './homeSofaBuddy';
 import { makePlayerPigView, type PlayerPigView } from './homePigModel';
 import { inCone, swarmStep, type Follower } from './pigHorde';
@@ -1920,7 +1922,7 @@ export interface RushHud {
 export interface RebuildHud { floor: number; total: number; flash: 'perfect' | 'miss' | null }
 /** 駕駛中的 HUD（S207 第 3 段）：機器人血、必殺技能量、三人狀態燈（有人駕駛、按了 F）、自己管哪些部位、剩幾秒。 */
 export interface PilotHud { hp: number; maxHp: number; foe: { hp: number; max: number; name: string } | null; energy: number; lights: { role: Role; name: string | null; f: boolean; online: boolean }[]; mine: Role[]; left: number }
-export type CarHint = 'hop' | 'warship-aa' | 'aa-gun' | 'warship-helm' | 'warship-steer' | 'warship-load' | 'room' | 'room-exit' | 'room-helm' | 'room-sight' | 'room-rack' | 'room-breech' | 'room-carry' | 'cannon' | 'gunnery' | 'sea-monster' | 'civic' | 'lab' | 'terminal' | 'combiner-pad' | 'combiner-wait' | 'combiner-run' | 'combiner-pilot' | 'home-door' | 'home-console' | 'home-bed' | 'home-desk' | 'home-calc' | 'home-life-book' | 'home-arcade' | 'home-notebook' | 'home-chair' | 'home-study-chair' | 'home-study-desk' | 'home-pig' | 'home-pig-bowl' | 'home-pig-pen' | 'home-pig-pen-gate' | 'home-sofa-buddy' | 'home-upper-sofa' | 'wildlife' | 'home-cat' | 'home-use' | 'costco-door' | 'costco-lift' | 'rush-bell' | 'costco-ps5' | 'costco-gta6' | 'costco-snatch' | 'costco-checkout' | 'costco-hotdog' | 'army-drive' | 'army-fly' | 'gondola-board' | 'gondola-wait' | 'gondola-ride' | 'gondola-exit' | 'spring-board' | 'gossip' | 'enter' | 'drive' | 'heli' | 'pilot' | 'ride' | 'carride' | 'plane' | 'flying' | 'boat' | 'boating' | 'station' | 'platform' | 'transfer' | 'board' | 'train-stop' | 'temple' | `rite-${SpotId}` | 'tool' | 'sweep' | 'lounge' | 'cafe-seat' | 'lying' | 'office-door' | 'office-exit' | 'office-seat' | 'office-screen' | 'office-bar' | 'chair' | null;
+export type CarHint = 'hop' | 'warship-aa' | 'aa-gun' | 'warship-helm' | 'warship-steer' | 'warship-load' | 'room' | 'room-exit' | 'room-helm' | 'room-sight' | 'room-rack' | 'room-breech' | 'room-carry' | 'cannon' | 'gunnery' | 'sea-monster' | 'civic' | 'lab' | 'terminal' | 'combiner-pad' | 'combiner-wait' | 'combiner-run' | 'combiner-pilot' | 'home-door' | 'home-console' | 'home-bed' | 'home-desk' | 'home-calc' | 'home-life-book' | 'home-arcade' | 'home-notebook' | 'home-chair' | 'home-study-chair' | 'home-study-desk' | 'home-pig' | 'home-pig-bowl' | 'home-pig-pen' | 'home-pig-pen-gate' | 'labor-door' | 'labor-ore' | 'home-sofa-buddy' | 'home-upper-sofa' | 'wildlife' | 'home-cat' | 'home-use' | 'costco-door' | 'costco-lift' | 'rush-bell' | 'costco-ps5' | 'costco-gta6' | 'costco-snatch' | 'costco-checkout' | 'costco-hotdog' | 'army-drive' | 'army-fly' | 'gondola-board' | 'gondola-wait' | 'gondola-ride' | 'gondola-exit' | 'spring-board' | 'gossip' | 'enter' | 'drive' | 'heli' | 'pilot' | 'ride' | 'carride' | 'plane' | 'flying' | 'boat' | 'boating' | 'station' | 'platform' | 'transfer' | 'board' | 'train-stop' | 'temple' | `rite-${SpotId}` | 'tool' | 'sweep' | 'lounge' | 'cafe-seat' | 'lying' | 'office-door' | 'office-exit' | 'office-seat' | 'office-screen' | 'office-bar' | 'chair' | null;
 // hit：被車撞、被打倒（S35 的朗讀都是「你倒下了」）；fall：跳傘摔死（S36）
 export type DeathCause = 'hit' | 'fall' | 'drown';
 // door 站在能上頂樓的門口、up／down 搭電梯中、roof 在頂樓、fall 自由落體、chute 開傘了；floors 是那棟蓋好的層數（空中是 0）
@@ -2761,6 +2763,8 @@ export class CityScene {
   private homePig: HomePig | null = null;
   private homePigPen: HomePigPen | null = null;
   private homePigPenView: HomePigPenView | null = null;
+  private laborFactory: LaborFactoryState | null = null;
+  private laborFactoryView: LaborFactoryView | null = null;
   private homeSofaBuddyView: HomeSofaBuddyView | null = null; // 一樓寵物豬（S199）
   private homeCat: HomeCat | null = null; // 一樓窗邊 OIIA 貓咪（S199）
   private pigForm = false; // /pig 玩家變身大豬（從住家走出來自動變回人類並冒煙，/people 手動變回人類）
@@ -2782,6 +2786,7 @@ export class CityScene {
   private pilotUfoWarpSent = false;
   private pilotUfoBaseFov = 55;
   private pilotAbductedNpcUntil = new Map<number, number>();
+  private pilotAbductedPeerUntil = new Map<number, number>();
   private pilotAbductedCarUntil = new WeakMap<Car, number>();
   private ufoAbductWarned = false;
   private ufoAbductTriggered = false;
@@ -4438,6 +4443,21 @@ export class CityScene {
       const gap = target.jump - p.lift;
       p.lift = Math.abs(gap) > PEER_LIFT_SNAP ? target.jump : p.lift + gap * Math.min(1, dt * 10);
       if (p.rig) {
+        const nowPeerSec = performance.now() / 1000;
+        if ((this.pilotAbductedPeerUntil.get(id) ?? 0) > nowPeerSec) {
+          p.rig.root.visible = false;
+          continue;
+        }
+        const pilotPeerAbduct = this.pilotUfo?.abductPose();
+        if (pilotPeerAbduct?.kind === 'peer' && pilotPeerAbduct.id === id) {
+          p.rig.root.visible = true;
+          p.rig.root.position.set(pilotPeerAbduct.x, pilotPeerAbduct.y, pilotPeerAbduct.z);
+          p.rig.root.rotation.set(0, pilotPeerAbduct.spin, Math.sin(pilotPeerAbduct.spin * 2.2) * 0.28);
+          p.rig.root.scale.setScalar(pilotPeerAbduct.scale);
+          p.rig.mixer.update(dt * 2.2);
+          continue;
+        }
+        p.rig.root.scale.setScalar(1);
         p.rig.root.position.set(x, ground + p.lift, z);
         setSwimRing(p.rig.root, p.state.mode === 'walk' && p.state.pose !== 'die' && this.swimmingAt(p.shown, ground + p.lift), p.state.swim?.ring, p.state.swim?.breakAge);
         p.rig.root.rotation.set(0, heading, 0);
@@ -4841,6 +4861,27 @@ export class CityScene {
       setGroundHole(null);
       setGroundHole(null, 1);
       this.sprayHeld = false;
+    }
+    if (THEME.neon) {
+      // AI 城市專屬小型「算力勞改礦場工廠」（集中營，內建 5 名挖礦苦工 NPC，UFO 吸送來的玩家直接出生於此打工勞改）
+      const facBounds = this.cityArea ?? this.suburbs?.bounds ?? { minX: -20, maxX: 20, minZ: -20, maxZ: 20 };
+      this.laborFactory = createLaborFactory(facBounds);
+      this.laborFactoryView?.dispose();
+      this.laborFactoryView = makeLaborFactoryView(this.laborFactory);
+      this.laborFactoryView.root.position.set(this.laborFactory.center.x, this.groundAt(this.laborFactory.center, 0), this.laborFactory.center.z);
+      this.scene.add(this.laborFactoryView.root);
+      const facSign = document.createElement('div');
+      facSign.className = 'city-sign';
+      facSign.textContent = '⚡ 勞改礦場';
+      const facLabel = new CSS2DObject(facSign);
+      facLabel.position.set(this.laborFactory.center.x, SIGN_Y, this.laborFactory.center.z);
+      this.city.add(facLabel);
+      this.signs.push(facLabel);
+      this.updateWalkBoxes();
+    } else {
+      this.laborFactoryView?.dispose();
+      this.laborFactoryView = null;
+      this.laborFactory = null;
     }
     this.futureReady = false;
     this.futureStreet?.dispose(); // 貼圖 clearCity 不會釋放
@@ -6337,7 +6378,8 @@ export class CityScene {
     const r = { x: PLAYER_RADIUS, z: PLAYER_RADIUS };
     const poolDoor = this.home && !this.homePoolDoorOpen ? grow([this.home.poolDoor], r) : [];
     const pigPenFence = homePigPenBoxes(this.homePigPen, PLAYER_RADIUS);
-    this.walkBoxes = [...this.buildingBoxes, ...this.propBoxes, ...poolDoor, ...pigPenFence, ...parked, ...grow(this.underWalls.surface, r), ...this.baseParkedBoxes(PLAYER_RADIUS), ...this.bouncerBoxes(PLAYER_RADIUS)];
+    const laborBoxes = laborFactoryBoxes(this.laborFactory, PLAYER_RADIUS);
+    this.walkBoxes = [...this.buildingBoxes, ...this.propBoxes, ...poolDoor, ...pigPenFence, ...laborBoxes, ...parked, ...grow(this.underWalls.surface, r), ...this.baseParkedBoxes(PLAYER_RADIUS), ...this.bouncerBoxes(PLAYER_RADIUS)];
     this.walkBoxesUnder = [...this.buildingBoxes, ...this.propBoxes, ...poolDoor, ...parked, ...grow(this.underWalls.under, r)];
     // 第三人稱鏡頭只被建築和停著的車拉近：路燈桿、樹幹這種細的東西也拉的話，走過去鏡頭會一直撞到背上（審查抓到）
     this.camBoxes = [...this.buildingBoxes, ...parked, ...(this.suburbs ? siteBoxes(this.suburbs, PLAYER_RADIUS, 'camera') : []), ...homeBoxes(this.home, PLAYER_RADIUS, 'camera', true), ...poolDoor, ...this.railways.flatMap(r => r.towers), ...(this.leisure?.cafe.walls ?? [])];
@@ -6597,6 +6639,27 @@ export class CityScene {
     this.summonSpecial(kind);
   }
 
+  /** 被 UFO 抓進 AI 城勞改礦場工廠打工（直接出生在室內、鎖門並收起武器，需挖滿配額才解鎖）。 */
+  enterLaborFactory(asInmate = true) {
+    if (!this.laborFactory) return;
+    if (asInmate) {
+      startInmateSentence(this.laborFactory);
+      this.updateWalkBoxes();
+    }
+    const sp = laborSpawnPoint(this.laborFactory);
+    if (this.mode !== 'walk') this.enterWalk(sp);
+    else {
+      this.eye.set(sp.x, this.groundAt(sp, 0) + EYE_HEIGHT, sp.z);
+      this.jumpY = 0;
+      this.jumpVy = 0;
+    }
+    this.holster();
+    this.events.pigReact?.(
+      'flee',
+      `🛸 你被 UFO 抓來 AI 城市「算力勞改礦場」打工了！走到發光礦石旁按 E 挖滿 ${LABOR_QUOTA} 塊解鎖大門 ⛏️`
+    );
+  }
+
   /** 召喚並上機駕駛 UFO（entrySwoop=true 用於躍遷抵達 AI 城市後自動無縫銜接在空中開 UFO）。 */
   enterPilotUfo(entrySwoop = false) {
     if (this.mode !== 'walk') this.enterWalk({ x: 0, z: 0 });
@@ -6682,7 +6745,7 @@ export class CityScene {
         }
       }
       for (const [id, peer] of this.peers) {
-        if (peer.state.mode === 'walk' && peer.state.pose !== 'die') {
+        if ((peer.state.mode === 'walk' || peer.state.mode === 'drive') && peer.state.pose !== 'die' && (this.pilotAbductedPeerUntil.get(id) ?? 0) <= nowSec) {
           targets.push({ kind: 'peer', id, x: peer.shown.x, y: this.groundAt(peer.shown, 0), z: peer.shown.z });
         }
       }
@@ -6738,6 +6801,7 @@ export class CityScene {
         if (view) { view.dispose(); this.wildlifeViews.delete(done.id); }
         this.events.pigReact?.('happy', '🛸 成功把小動物吸進飛碟送走了！');
       } else if (done.kind === 'peer') {
+        this.pilotAbductedPeerUntil.set(done.id, nowSec + 8);
         this.events.ufoAbductPeer?.(done.id);
         this.events.pigReact?.('happy', '🛸 成功用強力光束把玩家吸進飛碟強制送往另一座城市了！');
       }
@@ -6749,9 +6813,9 @@ export class CityScene {
     }
   }
 
-  // 叫得到車的地方：走在地面那層（不在載具、頂樓、高架、地下道、聖地、變身中）
+  // 叫得到車的地方：走在地面那層（不在載具、頂樓、高架、地下道、聖地、變身中、強制勞改中）
   private summonBlocked() {
-    return !this.traffic?.state || !this.walkArea || !this.canFight() || this.inHall || !!this.lift || !!this.tower || this.aboard || this.walkUnder || this.onDeck(this.feet(), this.eye);
+    return !!this.laborFactory?.inmateMode || !this.traffic?.state || !this.walkArea || !this.canFight() || this.inHall || !!this.lift || !!this.tower || this.aboard || this.walkUnder || this.onDeck(this.feet(), this.eye);
   }
 
   // 身旁的空位：右邊、左邊、前面、後面依序找（離人照車身大小拉開），被推開太遠、碰到車流的車就換下一個；車頭朝人面對的方向
@@ -13591,6 +13655,9 @@ export class CityScene {
       const pigAbduct = this.skyUfo?.pigAbductionPose() ?? (pilotPigAbduct?.kind === 'pig' ? { pigId: pilotPigAbduct.id, x: pilotPigAbduct.x, y: pilotPigAbduct.y, z: pilotPigAbduct.z, spin: pilotPigAbduct.spin, scale: pilotPigAbduct.scale } : null);
       this.homePigPenView.update(this.homePigPen, dt, pigAbduct);
     }
+    if (this.laborFactory && this.laborFactoryView) {
+      this.laborFactoryView.update(this.laborFactory, dt);
+    }
     this.homeSofaBuddyView?.update(dt);
     this.homeView?.setTv(this.homeTvChannel, now / 1000, this.homePs5);
     this.homeView?.setComputer(this.homePcOn);
@@ -14235,6 +14302,8 @@ export class CityScene {
     if (this.pigForm && nearHomePigMat(this.home, this.eye, feet)) return 'home-pig-bowl';
     if (nearHomePig(this.home, this.homePig, this.eye, feet)) return 'home-pig';
     if (nearHomePigPenGate(this.homePigPen, this.eye, feet)) return 'home-pig-pen-gate';
+    if (nearLaborDoor(this.laborFactory, this.eye, feet)) return 'labor-door';
+    if (nearestOreNode(this.laborFactory, this.eye, feet)) return 'labor-ore';
     if (nearHomePigPen(this.homePigPen, this.eye, feet)) return 'home-pig-pen';
     if (nearHomeSofaBuddy(this.home, this.eye, feet)) return 'home-sofa-buddy';
     if (nearHomeUpperSofa(this.home, this.eye, feet)) return 'home-upper-sofa';
@@ -14296,6 +14365,17 @@ export class CityScene {
       const out = pigsOutsideCount(this.homePigPen);
       if (this.homePigPen?.gateOpen) return out > 0 ? `🚪 豬圈柵欄門（外面還有 ${out} 隻豬）· 按 G 趕豬回圈 / 按 E 關門` : '🚪 豬圈柵欄門（開啟中）· 按 E 關門';
       return '🚪 豬圈柵欄門（已關上）· 按 E 開門進入';
+    }
+    if (nearLaborDoor(this.laborFactory, this.eye, feet) && this.laborFactory) {
+      if (!this.laborFactory.doorOpen && this.laborFactory.inmateMode) {
+        return `🔒 勞改工廠大門（已上鎖）· 需挖滿礦石（${this.laborFactory.mined}/${LABOR_QUOTA}）才准離開`;
+      }
+      return this.laborFactory.doorOpen ? '🚪 勞改工廠大門（開啟中）· 按 E 關門' : '🚪 勞改工廠大門 · 按 E 開門進入';
+    }
+    if (nearestOreNode(this.laborFactory, this.eye, feet) && this.laborFactory) {
+      return this.laborFactory.inmateMode
+        ? `⛏️ 算力礦石 · 按 E 挖礦勞改（進度 ${this.laborFactory.mined}/${LABOR_QUOTA}）`
+        : '⛏️ 算力礦石 · 按 E 幫忙苦工一起挖礦';
     }
     const wlNear = this.nearbyWildlife();
     if (wlNear) {
@@ -14846,6 +14926,19 @@ export class CityScene {
       const res = toggleHomePigPenGate(this.homePigPen);
       if (res.ok) this.updateWalkBoxes();
       this.events.pigReact?.(res.ok ? 'happy' : 'angry', res.message);
+      return true;
+    }
+    if (nearLaborDoor(this.laborFactory, this.eye, feet) && this.laborFactory) {
+      const res = toggleLaborDoor(this.laborFactory);
+      if (res.ok) this.updateWalkBoxes();
+      this.events.pigReact?.(res.ok ? 'happy' : 'flee', res.message);
+      return true;
+    }
+    const oreNode = nearestOreNode(this.laborFactory, this.eye, feet);
+    if (oreNode && this.laborFactory) {
+      const res = mineOreOnce(this.laborFactory, oreNode.id);
+      if (res.unlocked) this.updateWalkBoxes();
+      this.events.pigReact?.('happy', res.message);
       return true;
     }
     if (this.petNearbyWildlife()) return true;
@@ -20817,6 +20910,21 @@ export class CityScene {
     if (this.mode === 'choose' && e.code === 'Escape') this.cancelChoose();
     if(this.mode==='walk'&&e.code==='KeyE'&&!e.repeat&&this.hopInteract()){e.preventDefault();return;}
     if (this.mode !== 'walk' || this.paused) return;
+    // 被 UFO 抓進勞改礦場強制做工中：只允許移動（WASD）、按 E 挖礦／開門，或按 Q 跳回俯瞰；禁止叫載具／換武器逃脫
+    if (this.laborFactory?.inmateMode) {
+      if (e.code === 'KeyQ') { this.exitWalk(); return; }
+      if (MOVE_KEYS[e.code]) { e.preventDefault(); this.keys.add(e.code); return; }
+      if (e.code === 'KeyE' && !e.repeat) {
+        e.preventDefault();
+        this.interactCostcoOrHome();
+        return;
+      }
+      if (e.code === 'KeyC' && !e.repeat) {
+        this.events.pigReact?.('flee', `🔒 勞改中禁止叫載具！請先按 E 挖滿 ${LABOR_QUOTA} 塊礦石（或按 Q 跳回俯瞰）`);
+        return;
+      }
+      return;
+    }
     // 駕駛 UFO 中優先攔截飛行／上升下降／光柱／躍遷／離開鍵，避免 Space 或 E 被其他狀態吃掉
     if (this.pilotUfo) {
       if (e.code === 'Space') { e.preventDefault(); this.keys.add('Space'); return; }
@@ -22377,6 +22485,9 @@ export class CityScene {
     this.homePigPenView?.dispose();
     this.homePigPenView = null;
     this.homePigPen = null;
+    this.laborFactoryView?.dispose();
+    this.laborFactoryView = null;
+    this.laborFactory = null;
     this.skyUfo?.dispose();
     this.skyUfo = null;
     this.pilotUfo?.dispose();
@@ -26777,6 +26888,11 @@ export class CityScene {
           this.hemi.groundColor.lerp(new THREE.Color('#e2e8f0'), 0.55);
           this.sun.color.lerp(new THREE.Color('#fffaf0'), 0.65);
         }
+      }
+      if (insideLaborFactory(this.laborFactory, this.eye)) {
+        // 勞改礦場室內補光：讓苦工 NPC 與發光礦石清楚明亮
+        this.hemi.intensity = Math.max(this.hemi.intensity, 1.85);
+        this.sun.intensity = Math.max(this.sun.intensity, 0.9);
       }
       this.applyCookingLighting();
       // 喝醉畫面晃（S185）：這格暫時把鏡頭繞視線轉一點、點點頭，畫完放回（不然滑鼠轉頭的角度會被越轉越歪）

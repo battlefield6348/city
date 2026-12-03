@@ -284,6 +284,9 @@ watch([issuesReady, kits], () => {
       if (sessionStorage.getItem('iini-city-ufo-warp') === '1') {
         sessionStorage.removeItem('iini-city-ufo-warp');
         window.setTimeout(() => scene.value?.enterPilotUfo(true), 250);
+      } else if (sessionStorage.getItem('iini-city-ufo-labor') === '1') {
+        sessionStorage.removeItem('iini-city-ufo-labor');
+        window.setTimeout(() => scene.value?.enterLaborFactory(true), 300);
       }
     } catch { /* ignore */ }
   };
@@ -516,6 +519,8 @@ const CAR_HINT_TEXT: Record<NonNullable<CarHint>, string> = {
   'home-pig-bowl': '飼料盆 · 按 E 倒飼料叫小豬來吃',
   'home-pig-pen': '住家小豬圈 · 按 E 摸摸 / F 倒飼料 / G 趕豬回圈',
   'home-pig-pen-gate': '豬圈柵欄門 · 按 E 開關門 / G 趕豬回圈',
+  'labor-door': '勞改工廠大門 · 按 E 開關門',
+  'labor-ore': '算力礦石 · 按 E 挖礦勞改',
   'home-sofa-buddy': '哆啦O夢 · 按 E 跟他聊聊',
   'home-upper-sofa': '二樓沙發 · 按 E 坐下休息',
   wildlife: '街頭動物 · 按 E 摸摸 / 按 F 餵點心跟隨',
@@ -600,8 +605,7 @@ const summonWheel = ref<SummonKind | null | undefined>(undefined); // 叫車輪�
 // 調查兵團角色（S197）多一格馬，格數變了角度跟著重排（場景用同一份 summonSlots）
 const SUMMON_ITEMS = computed(() => {
   const slots = summonSlots(isScout(auth.user));
-  // AI 城的直升機是飛天車（2026-12-03 使用者）
-  return slots.map((s, i) => ({ ...s, ...(s.kind === 'heli' && cityTheme.value.neon ? { label: '🛸 飛天車' } : {}), style: { left: `${50 + 36 * Math.sin(summonAngle(i, slots.length))}%`, top: `${50 - 36 * Math.cos(summonAngle(i, slots.length))}%` } }));
+  return slots.map((s, i) => ({ ...s, style: { left: `${50 + 36 * Math.sin(summonAngle(i, slots.length))}%`, top: `${50 - 36 * Math.cos(summonAngle(i, slots.length))}%` } }));
 });
 const scoped = ref(false);
 // 命中標記（S35 射擊回饋）：每次打中加一（換 key 重播），kill 是打倒
@@ -665,7 +669,10 @@ watch(
 onMounted(async () => {
   // 團隊城市主題（S225）：著色器在建場景後編譯，所以先讀到這座城市的主題；讀不到照一般主題
   const teams = await api<Team[]>('GET', '/teams').catch(() => [] as Team[]);
-  const aiCityTeamId = teams.find((t) => t.theme === 'cyberpunk' || /ai|future|賽博/i.test(t.name))?.id ?? null;
+  const aiCityTeamId =
+    teams.find((t) => t.theme === 'cyberpunk')?.id ??
+    teams.find((t) => /\bAI\b|AI\s*城|未來城|賽博/i.test(t.name))?.id ??
+    null;
   aiCityTeamIdRef.value = aiCityTeamId;
   cityTheme.value = themeOf(teams.find((t) => t.id === cityTeam)?.theme);
   setCityTheme(cityTheme.value);
@@ -824,7 +831,8 @@ onMounted(async () => {
     clubTv: (s) => (clubTv.value = s), // 夜店歌單自己換下一首（S185），同上
     ufoAbductToAiCity: () => {
       if (aiCityTeamId === null || cityTeam === aiCityTeamId) return;
-      message.warning('🛸 你被 UFO 吸進飛碟，強制傳送到 AI 城市了！', { duration: 4000 });
+      message.warning('🛸 你被 UFO 吸進飛碟，強制送去 AI 城市勞改礦場打工了！', { duration: 4000 });
+      try { sessionStorage.setItem('iini-city-ufo-labor', '1'); } catch { /* ignore */ }
       const targetHref = router.resolve({ name: 'city', query: { team: String(aiCityTeamId) } }).href;
       window.setTimeout(() => { window.location.assign(targetHref); }, 450);
     },
@@ -1657,6 +1665,26 @@ const offCity = !PLAY ? () => {} : onCity((e) => {
     scene.value?.setPilotWire(e.from, (e.data as { cp: unknown }).cp);
     return;
   }
+  // 其他玩家開 UFO 用光束吸走我：獨立一則 { ua: targetConnId }，必須在 parsePeer 之前攔截，否則會被當成壞資料丟棄
+  if (e.data && typeof e.data === 'object' && 'ua' in e.data) {
+    const myConnId = connectionId();
+    if (myConnId !== null && (e.data as { ua?: unknown }).ua === myConnId) {
+      const goingToAi = aiCityTeamIdRef.value !== null && cityTeam !== aiCityTeamIdRef.value;
+      const targetTeam = goingToAi ? String(aiCityTeamIdRef.value) : '0';
+      if (goingToAi) {
+        try { sessionStorage.setItem('iini-city-ufo-labor', '1'); } catch { /* ignore */ }
+      }
+      message.warning(
+        goingToAi
+          ? '🛸 你被其他玩家的 UFO 吸進飛碟，強制送去 AI 城市勞改礦場打工了！'
+          : '🛸 你被其他玩家的 UFO 光束吸進飛碟，強制送回原城市了！',
+        { duration: 4000 }
+      );
+      const targetHref = router.resolve({ name: 'city', query: { team: targetTeam } }).href;
+      window.setTimeout(() => { window.location.assign(targetHref); }, 550);
+    }
+    return;
+  }
   // 別人按了開賣鈴（S180）：不可信，只收接下來兩分鐘內的時間
   if (e.data && typeof e.data === 'object' && 'rushStart' in e.data) {
     const at = (e.data as { rushStart: unknown }).rushStart;
@@ -1713,14 +1741,6 @@ const offCity = !PLAY ? () => {} : onCity((e) => {
   scene.value?.setTrafficHost(me, !online.size, connectionId(),host);
   if (!me && e.from === host && d.t) scene.value?.applyTraffic(d.t);
   if (me && typeof (e.data as { wf?: unknown }).wf === 'number') scene.value?.feedWildlifeByPeer(e.from, (e.data as { wf: number }).wf);
-  const myConnId = connectionId();
-  if (myConnId !== null && (e.data as { ua?: unknown }).ua === myConnId) {
-    const goingToAi = aiCityTeamIdRef.value !== null && cityTeam !== aiCityTeamIdRef.value;
-    const targetTeam = goingToAi ? String(aiCityTeamIdRef.value) : '0';
-    message.warning('🛸 你被其他玩家的 UFO 光束吸進飛碟，強制送往另一座城市了！', { duration: 4000 });
-    const targetHref = router.resolve({ name: 'city', query: { team: targetTeam } }).href;
-    window.setTimeout(() => { window.location.assign(targetHref); }, 550);
-  }
   // 藏槍點被誰撿走（S35-2）：主機帶 gp
   if (!me && e.from === host && scene.value) {
     // 地上的補血零食（S36-6）：主機帶 sn
@@ -2268,7 +2288,7 @@ onBeforeUnmount(offChange);
           </div>
           <transition name="fade">
             <div v-if="(carHint || (promptAlone && promptLabel)) && !dead && !templeOpen && (!piloting || driveHintShown)" class="car-hint" data-testid="car-hint">
-              {{ promptLabel ?? (carHint === 'heli' && cityTheme.neon ? '按 F 上飛天車' : carHint ? CAR_HINT_TEXT[carHint] : '') }}
+              {{ promptLabel ?? (carHint ? CAR_HINT_TEXT[carHint] : '') }}
             </div>
           </transition>
           <div v-if="cityMode === 'walk' && !rebuildHud && carHint !== 'gunnery' && !locked && !cookView && !view2d && !viewRetro && !retroLabOn && !phoneOpen && !mapOpen && !templeOpen && !gossipOpen && !ps6Open && !workOpen && !arcadeSession && !studyDockOpen && !carModOpen && !quitCalcOpen && !springBoardOpen && !springScanning && !dead" class="walk-resume" data-testid="walk-resume">點一下繼續走 · Q 回到俯瞰</div>
