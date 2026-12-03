@@ -3151,6 +3151,7 @@ export class CityScene {
   private readonly cullSphere = new THREE.Sphere();
   private followInside: 'home' | 'club' | null = null; // 跟隨鏡頭上一格在哪個室內（進出時直接跳，不穿牆）
   private readonly carFrustum = new THREE.Frustum();
+  private readonly flyerFrustum = new THREE.Frustum();
   private readonly carProj = new THREE.Matrix4();
   private fogCache: { at: number; far: number; cam: THREE.Vector3; list: THREE.Object3D[] } | null = null; // fogCull 上次算的名單
   private readonly animLod = new WeakMap<object, { acc: number; n: number }>();
@@ -24229,6 +24230,18 @@ export class CityScene {
     return { ...p, x: p.x + d.dx, z: p.z + d.dz, heading: p.heading + d.dh };
   }
 
+  /** 飛天車看不看得到（同 placeCars：上一格的鏡頭、多留 CAR_CULL_PAD，走路時霧外的不畫）；2D、Retro 不剔除 */
+  private flyerSeen(): ((x: number, y: number, z: number) => boolean) | undefined {
+    if (this.pixelOn || this.liveRetro) return undefined; // Retro 畫的是另一個鏡頭（同 fogCull）
+    const frustum = this.flyerFrustum.setFromProjectionMatrix(this.carProj.multiplyMatrices(this.camera.projectionMatrix, this.camera.matrixWorldInverse));
+    const fog = this.scene.fog;
+    const far = this.mode === 'walk' && fog instanceof THREE.Fog ? fog.far + CAR_CULL_PAD : Infinity;
+    const cam = this.camera.position;
+    const sphere = this.cullSphere;
+    sphere.radius = CAR_CULL_PAD;
+    return (x, y, z) => Math.hypot(x - cam.x, z - cam.z) <= far && frustum.intersectsSphere(sphere.set(sphere.center.set(x, y, z), CAR_CULL_PAD));
+  }
+
   private placeCars() {
     if (!this.traffic) return;
     const tr = this.traffic.state;
@@ -26628,7 +26641,7 @@ export class CityScene {
     this.cyberT = wall % 100000; // 照電腦時間，大家看到的飛行車在同一個位置
     // 被通緝（走路、還活著）時附近無人機圍過來閃紅藍燈；只有自己這台電腦看得到
     const chased = this.cyber && this.mode === 'walk' && this.dead === null && this.wanted.stars > 0 ? this.seaMe() : null;
-    for (const at of this.cyber?.update(this.cyberT, chased) ?? []) this.boom(new THREE.Vector3(at.x, at.y, at.z)); // 打下來的落地爆炸
+    for (const at of this.cyber?.update(this.cyberT, chased, this.flyerSeen()) ?? []) this.boom(new THREE.Vector3(at.x, at.y, at.z)); // 打下來的落地爆炸
     // 車照跑：俯瞰、行走、詳細面板開著都一樣（環境，不是單）
     if (this.traffic && this.carGroups.length) {
       stepTraffic(this.traffic.state, world, wall, this.obstacles());

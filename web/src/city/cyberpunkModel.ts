@@ -77,7 +77,7 @@ export function disposeCyberKit(kit: CyberKit) {
 export interface CyberCity {
   root: THREE.Group;
   /** t 是電腦時間（秒）；chase 是被通緝的玩家（附近的無人機圍過去、閃紅藍燈），沒通緝給 null；回傳這格落地的被打下來的飛行車（場景照它爆炸） */
-  update(t: number, chase?: { x: number; y: number; z: number } | null): { x: number; y: number; z: number }[];
+  update(t: number, chase?: { x: number; y: number; z: number } | null, seen?: (x: number, y: number, z: number) => boolean): { x: number; y: number; z: number }[];
   /** 正在閃紅藍燈的無人機（給地面映光） */
   sirens(): { x: number; y: number; z: number; red: boolean }[];
   /** 還在飛的飛行車（射擊、爆炸用）；i 是 downFlyer 的編號 */
@@ -523,7 +523,10 @@ export function makeCyberCity(layout: CityLayout, kit: CyberKit | null, plate: n
   const tilt = new THREE.Euler();
   // 被打下來的：編號 → 打中的時間與那一刻的姿態
   const downed = new Map<number, { t0: number; from: ReturnType<typeof flyerPose>; landed: boolean }>();
-  const update = (t: number, chase: { x: number; y: number; z: number } | null = null) => {
+  // seen：看得到的才寫進實例（2026-12-03 效能：80 多台每台約 4.7k 三角形，原本全部每格都畫，佔全場四成）；模擬、射擊照全部
+  const shown = kinds.map(() => 0);
+  const update = (t: number, chase: { x: number; y: number; z: number } | null = null, seen?: (x: number, y: number, z: number) => boolean) => {
+    shown.fill(0);
     holoMat.uniforms.time!.value = t % 1000; // 著色器裡乘 160 倍，時間太大 float 精度不夠、掃描線會跳
     HOLO_TIME.value = t % 1000;
     const dt = Math.min(0.5, Math.max(0, t - lastT)); // 切回分頁那種大跳躍才擋
@@ -552,10 +555,12 @@ export function makeCyberCity(layout: CityLayout, kit: CyberKit | null, plate: n
       // 落地炸掉就藏起來，等 FLYER_RESPAWN 回航道；掉的時候車身歪著打轉
       q.setFromEuler(tilt.set(d ? 0.5 : w * 0.12, p.heading, d ? 0.35 : 0, 'YXZ'));
       m4.compose(pos.set(p.x, p.y, p.z), q, scl.setScalar(d?.landed ? 0 : 1));
-      const slot = Math.floor(i / kinds.length);
-      for (const { k: part, im } of kinds[i % kinds.length]!) {
-        im.setMatrixAt(slot, m4);
-        if (part === 'glow') im.setColorAt(slot, tmpC.setScalar(1 - w * 0.8));
+      if (!seen || seen(p.x, p.y, p.z)) {
+        const slot = shown[i % kinds.length]!++;
+        for (const { k: part, im } of kinds[i % kinds.length]!) {
+          im.setMatrixAt(slot, m4);
+          if (part === 'glow') im.setColorAt(slot, tmpC.setScalar(1 - w * 0.8));
+        }
       }
       // 警示燈：紅藍交替閃，亮的那顆放大加亮、暗的那顆留一點
       const red = flash(i, t);
@@ -567,7 +572,9 @@ export function makeCyberCity(layout: CityLayout, kit: CyberKit | null, plate: n
         bar.im.setColorAt(i, tmpC.copy(bar.c).multiplyScalar(on ? 3 : 0.25));
       }
     });
-    for (const list of kinds) for (const { im } of list) {
+    for (const [mi, list] of kinds.entries()) for (const { im } of list) {
+      im.count = shown[mi]!;
+      im.visible = shown[mi]! > 0;
       im.instanceMatrix.needsUpdate = true;
       if (im.instanceColor) im.instanceColor.needsUpdate = true;
     }
