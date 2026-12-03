@@ -15896,7 +15896,8 @@ export class CityScene {
   // 繩子、釘點、落點提示、後頸標記、雙刀：第一次用到才建（不受霧、畫在最上層，遠處也看得清楚）
   private odmView() {
     if (this.odmFx) return this.odmFx;
-    const glow = (color: string, opacity = 1) => new THREE.MeshBasicMaterial({ color, transparent: true, opacity, depthWrite: false, fog: false });
+    // AI 城（2026-12-03 使用者：光害）：落點、後頸標記不吃發光增益、淡一點，不再被泛光糊開
+    const glow = (color: string, opacity = 1) => noGlowGain(new THREE.MeshBasicMaterial({ color, transparent: true, opacity: THEME.neon ? opacity * 0.6 : opacity, depthWrite: false, fog: false }));
     const ropeGeo = new THREE.CylinderGeometry(1, 1, 1, 6, 1, true);
     ropeGeo.translate(0, 0.5, 0);
     ropeGeo.rotateX(Math.PI / 2); // 沿 +z 長，lookAt 對準釘點
@@ -24886,7 +24887,7 @@ export class CityScene {
         const off = this.dimmed.has(b.key);
         if (dim) dim.setX(i, off ? 1 : 0);
         else if (off) c.lerp(sky, DIM_MIX);
-        if (!off && this.hovered === b.key) c.multiplyScalar(HOVER_GAIN);
+        if (!off && this.hovered === b.key && !THEME.neon) c.multiplyScalar(HOVER_GAIN); // AI 城準心對到的不再加亮（2026-12-03 使用者：光害，取消準心的發光）
         mesh.setColorAt(i, c);
       });
       mesh.instanceColor!.needsUpdate = true;

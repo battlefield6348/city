@@ -87,10 +87,10 @@ export const FUTURE_LOOK: FutureLook = {
   saturation: 1.05,
   lift: 0.018,
   bloom: true,
-  bloomStrength: 0.55,
+  bloomStrength: 0.4, // 2026-12-03 使用者：光害太嚴重，所有發光降亮（原本 0.55，以下同日改的都註明原值）
   bloomRadius: 0.5,
   bloomThreshold: 0.95,
-  glowGain: 1.9,
+  glowGain: 1.4, // 原本 1.9：招牌、燈條、全息、霓虹等不受光的發光材質一起降
   skyColor: '#0c1b25',
   hemiSky: '#3d6b70',
   hemiGround: '#5a4430',
@@ -119,11 +119,11 @@ export const FUTURE_LOOK: FutureLook = {
   stripGain: 1,
   puddleCover: 0.45,
   wetEven: 0,
-  holoTreeGlow: 1,
+  holoTreeGlow: 0.75, // 原本 1
   holoTreeLines: 1,
-  buildingGlow: 0.78, // 2026-12-03 使用者：0.55（增益 1.6）太暗、1（增益 2.2）太亮，取折衷
-  blueprintGlow: 0.5,
-  skylineGlow: 0.5
+  buildingGlow: 0.62, // 2026-12-03 光害再降（原本 0.78）； 2026-12-03 使用者：0.55（增益 1.6）太暗、1（增益 2.2）太亮，取折衷
+  blueprintGlow: 0.35, // 原本 0.5
+  skylineGlow: 0.38 // 原本 0.5
 };
 
 // 建場景時的設定（CityScene 的 setCityTheme 設）：建築、天際線模組建材質時讀倍率；一般城市與 `?look=off` 是 null，倍率 1（不變）
@@ -148,19 +148,19 @@ export const WALK_LOOK: Partial<FutureLook> = {
   // 2026-12-03 使用者：走進城市地面濕度全部統一，不用一塊一塊
   wetEven: 1,
   // 2026-12-03 使用者：全息樹光線削弱，要能感受到全息樹原本的線條感
-  holoTreeGlow: 0.4,
+  holoTreeGlow: 0.3, // 2026-12-03 光害再降（原本 0.4）
   holoTreeLines: 1.8,
   // 2026-12-03 使用者：地面反光要包含建築物的藍紫光、全息樹的白光，減弱路燈的地面反光
   lampReflect: 0.3,
   // 2026-12-03 使用者：走路模式 建築物本身個光條可以增強一點
   // 2026-12-03 使用者：1.35「增強太多了」
-  stripGain: 1.15,
+  stripGain: 0.95, // 2026-12-03 光害再降（原本 1.15）
   // 2026-12-03 使用者：藍紫色比例再多一點（地面倒影與燈條都要；不是改強度、不動俯瞰）
   // 2026-12-03 使用者：「70% 藍紫」
   reflectionCool: 0.7,
   // 2026-12-03 使用者截圖：太亮、光害，眼睛不舒服——近看窗與招牌整片過曝、泛光糊成一團（原本 1.15／0.55／0.95）
   exposure: 0.95,
-  bloomStrength: 0.3,
+  bloomStrength: 0.2, // 2026-12-03 光害再降（原本 0.3）
   bloomThreshold: 1.15
 };
 
