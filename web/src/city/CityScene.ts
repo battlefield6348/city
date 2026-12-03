@@ -212,7 +212,7 @@ import { mediaKind, SCREEN_DEFAULT, tvAdvance, tvKey, tvOn, tvPosition, TV_OFF, 
 
 import type { IssueStatus, IssueType } from '@/api/issues';
 import { DECOR_MODELS, decorSpots, type DecorKind } from './decor';
-import { downtownSample, skylineTowers } from './cyberpunk';
+import { downtownSample, skylineTowers, spanBoxes, spanHit, wallPipeBoxes } from './cyberpunk';
 import { futureBuildings, keySeed, type FutureScope, type Series } from './futureCity';
 import { FINISHES, glassHook, holoMaterial, ownerDimHook, seriesGeometry, type Finish } from './futureBuildings';
 import { FUTURE_VEHICLES, futureVehicle } from './futureVehicles';
@@ -338,6 +338,7 @@ const TIME_FADE_SECONDS = 1.5;
 const SUN_REST = new THREE.Vector3(-60, 110, 40);
 const SEA_SUN_REST = new THREE.Vector3(0.35, 0.8, 0.3).normalize(); // 俯瞰時海面反光照的方向（S132 原本寫死在著色器裡的）
 /** 路燈、機場燈在夜色多少時開始亮、多少時全亮（黃昏天還有光時不用亮得太早）。 */
+const inBox = (p: Point, b: Box, pad: number) => p.x > b.minX - pad && p.x < b.maxX + pad && p.z > b.minZ - pad && p.z < b.maxZ + pad;
 const lampOn = (n: number) => Math.min(1, Math.max(0, (n - 0.3) / 0.4));
 
 const DAY: Palette = {
@@ -2665,6 +2666,8 @@ export class CityScene {
   private leisure: LeisureLayout | null = null;
   private covered = false;
   private hallObj: THREE.Object3D | null = null; // 市政大樓（S130：俯瞰點它開市政功能選單）
+  private hallSolids: { box: Box; top: number }[] = []; // 市政大樓與夜店的柱狀碰撞（空中用；地面照 cityHallBlockers）
+  private hallMeshes: THREE.Object3D[] = []; // 市政大樓與夜店的網格（子彈、飛彈打得到）
   private home: Home | null = null; // 市區住家（S160）
   private homeView: HomeView | null = null;
   private arcadeCamera: {
@@ -4805,9 +4808,10 @@ export class CityScene {
     this.buildingBoxes = blockers(layout);
     // 路燈桿、紅綠燈桿、樹、花台也擋（S33）；buildingBoxes 只給鏡頭拉近用，細的東西不拉
     this.vends = vendSpots(layout);
-    this.propBoxes = [...propBlockers(layout), ...vendBoxes(this.vends, PLAYER_RADIUS)];
+    const pipes = this.cyber?.wires.pipes ?? []; // 賽博龐克外牆直管（2026-12-03 使用者：要有碰撞）
+    this.propBoxes = [...propBlockers(layout), ...vendBoxes(this.vends, PLAYER_RADIUS), ...wallPipeBoxes(pipes, PLAYER_RADIUS)];
     this.cushions = cushions(layout, PLATE_TOP);
-    this.driveBoxes = [...blockers(layout, 0), ...propBlockers(layout, 0), ...vendBoxes(this.vends, 0)];
+    this.driveBoxes = [...blockers(layout, 0), ...propBlockers(layout, 0), ...vendBoxes(this.vends, 0), ...wallPipeBoxes(pipes, 0)];
     this.walkArea = walkBounds(layout);
     // 車行地下道（S35）：開車時上層擋洞口、下層擋路口下面兩側，坑道兩側都擋（driveCar 依層加）；
     // 走路一樣（2026-11-04 起走得進去，從坑道口沿路走下去；原本整段坑道不能走）：上層的牆在 walkBoxes，下層的在 walkBoxesUnder
@@ -5732,6 +5736,7 @@ export class CityScene {
       const h = b.size / 2 + PLAYER_RADIUS;
       boxes.push({ minX: b.x - h, maxX: b.x + h, minZ: b.z - h, maxZ: b.z + h });
     }
+    for (const s of this.hallSolids) if (s.top > y) boxes.push(grow([s.box], { x: PLAYER_RADIUS, z: PLAYER_RADIUS })[0]!);
     return boxes;
   }
 
@@ -6090,7 +6095,7 @@ export class CityScene {
     const steer = moveDir(look, throttle, turn);
     const next = stepFall(f, { heading: Math.atan2(look.x, look.z), throttle, steer }, dt);
     // 樹冠照這格開始的高度算：這格穿過樹冠頂的不擋，交給 landing 判斷是不是從上面掉進去
-    const boxes = [...this.airBoxes(next.y), ...treeBoxes(this.cushions, f.y)];
+    const boxes = [...this.airBoxes(next.y), ...treeBoxes(this.cushions, f.y), ...(this.cyber ? spanBoxes(this.cyber.wires.spans, next.y, EYE_HEIGHT, PLAYER_RADIUS) : [])];
     const p = moveWithin({ x: f.x, z: f.z }, next.x - f.x, next.z - f.z, boxes, this.walkArea!);
     if (p.x !== next.x) next.vx = 0;
     if (p.z !== next.z) next.vz = 0;
@@ -7978,6 +7983,7 @@ export class CityScene {
       const h = b.size / 2 + HELI_RADIUS;
       if (Math.abs(p.x - b.x) < h && Math.abs(p.z - b.z) < h) top = Math.max(top, this.roofTop(b));
     }
+    for (const s of this.hallSolids) if (inBox(p, s.box, HELI_RADIUS)) top = Math.max(top, s.top);
     return top;
   };
 
@@ -7990,6 +7996,7 @@ export class CityScene {
       const q = { x: p.x + fx * d, z: p.z + fz * d };
       if (this.heliFloor(q) > y + LAND_GAP) return true;
       if (this.railHit(q, y, HELI_TOP, HELI_PROP_R)) return true;
+      if (this.cyber && spanHit(this.cyber.wires.spans, q, y, HELI_TOP, HELI_PROP_R)) return true;
       return this.shotProps.some((s) => y < s.top && q.x > s.box.minX - HELI_PROP_R && q.x < s.box.maxX + HELI_PROP_R && q.z > s.box.minZ - HELI_PROP_R && q.z < s.box.maxZ + HELI_PROP_R);
     });
   };
@@ -8129,6 +8136,8 @@ export class CityScene {
       }
     }
     if (this.railHit(p, y, PLANE_TOP, 0.6)) return true;
+    if (this.cyber && spanHit(this.cyber.wires.spans, p, y, PLANE_TOP, 0.6)) return true;
+    if (this.hallSolids.some((s) => s.top > y + 0.1 && inBox(p, s.box, 0.6))) return true;
     return !!this.highway?.airport?.blocks.some((q) => q.height > y && p.x > q.box.minX - 0.6 && p.x < q.box.maxX + 0.6 && p.z > q.box.minZ - 0.6 && p.z < q.box.maxZ + 0.6);
   };
 
@@ -12178,8 +12187,8 @@ export class CityScene {
 
   // 從 from 往 dir（單位向量）far 以內最先撞到的實體（建築、基地圍牆瞭望塔、路燈樹木花台）的距離；沒有是 null
   // 擋子彈、飛彈的建築：點得到的那些扣掉藍圖樓層
-  private solidMeshes() {
-    return this.layers.filter((l) => l.pickable && !l.ghost).map((l) => l.mesh);
+  private solidMeshes(): THREE.Object3D[] {
+    return [...this.layers.filter((l) => l.pickable && !l.ghost).map((l) => l.mesh), ...this.hallMeshes];
   }
 
   private missileWall(from: THREE.Vector3, dir: THREE.Vector3, far: number): number | null {
@@ -22123,6 +22132,13 @@ export class CityScene {
       // 整棟不會動的方塊照材質合併（2026-11-30 效能：原本 93 塊各畫一次）；AI 城市政中心本來就只有三塊，而且牆與窗格玻璃的材質鍵一樣，合了玻璃會變牆
       if (!THEME.neon) mergeStatic(hall);
       hall.position.set(d.x + d.width / 2, PLATE_TOP, d.z + d.depth / 2);
+      // 空中也是實體（2026-12-03 使用者：市政大樓應該要是實體）：合併前照每塊方塊的外框記柱狀碰撞，直升機、飛機、跳傘、手榴彈用
+      hall.updateMatrixWorld(true);
+      hall.traverse((o) => {
+        if (!(o instanceof THREE.Mesh)) return;
+        const bb = new THREE.Box3().setFromObject(o);
+        this.hallSolids.push({ box: { minX: bb.min.x, maxX: bb.max.x, minZ: bb.min.z, maxZ: bb.max.z }, top: bb.max.y });
+      });
       this.city.add(hall);
       this.hallObj = hall;
       // 大樓後方的夜店（S185）：用城裡同一包商業大樓模型（色票的點綴格是白的），擋人在 cityHall.ts 的 cityHallBodies
@@ -22131,6 +22147,11 @@ export class CityScene {
       club.position.copy(hall.position);
       this.city.add(club);
       this.clubObj = club;
+      const cb = new THREE.Box3().setFromObject(club);
+      this.hallSolids.push({ box: { minX: cb.min.x, maxX: cb.max.x, minZ: cb.min.z, maxZ: cb.max.z }, top: cb.max.y });
+      // 子彈、飛彈照實際的面打（solidMeshes）
+      this.hallMeshes = [];
+      for (const o of [hall, club]) o.traverse((m) => m instanceof THREE.Mesh && this.hallMeshes.push(m));
     }
     // 路牌：街區北緣中間，名稱加棟數
     const sign = document.createElement('div');
@@ -24621,6 +24642,8 @@ export class CityScene {
     this.stopHopCrashCamera();
     this.hallObj = null;
     this.clubObj = null;
+    this.hallSolids = [];
+    this.hallMeshes = [];
     this.pixelCovered = null;
     this.pixelFlat = null;
     this.nightFx = []; // 發光件的登記跟著城市重建（舊的材質已經釋放）

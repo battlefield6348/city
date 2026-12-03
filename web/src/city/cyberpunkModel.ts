@@ -6,7 +6,7 @@ import { lookScale } from './futureLook';
 import { FX, NEON_HEAD, neonSwap } from './futureShaders';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 
-import { BLADE_TEXTS, FACADE_COLORS, KIT_GROUND, KIT_ROOF, cyberDecor, FLYER_GAP, FLYER_RESPAWN, flyerFall, flyerPose, skyLanes, type KitName, type Tower } from './cyberpunk';
+import { BLADE_TEXTS, FACADE_COLORS, KIT_GROUND, KIT_ROOF, cyberDecor, cyberWires, type CyberWires, FLYER_GAP, FLYER_RESPAWN, flyerFall, flyerPose, skyLanes, type KitName, type Tower } from './cyberpunk';
 import type { ModelPart } from './kitModel';
 import { cityHallBodies } from './cityHall';
 import { FLOOR_HEIGHT } from './model';
@@ -86,6 +86,8 @@ export interface CyberCity {
   addSkyline(towers: Tower[]): void;
   /** 全息樹亮度（樹冠、投影頭與地面環）與外框線條強度的倍率，1 是原樣（S228 走路模式調暗、線條加強） */
   setTreeLook(glow: number, lines: number): void;
+  /** 大樓之間的纜線管線與外牆直管（碰撞用，cyberpunk.ts 的 spanHit／wallPipeBoxes） */
+  wires: CyberWires;
   dispose(): void;
 }
 
@@ -277,6 +279,28 @@ export function makeCyberCity(layout: CityLayout, kit: CyberKit | null, plate: n
     owned.push(geo);
     return geo;
   };
+
+  // 大樓之間的纜線、管線、霓虹管與外牆直管（2026-12-03 使用者）：每種材質合併成一塊
+  const wires = cyberWires(layout, plate);
+  const tubeMesh = (geos: THREE.BufferGeometry[], material: () => THREE.Material) => {
+    if (!geos.length) return;
+    const mat = material();
+    const geo = mergeGeometries(geos)!;
+    geos.forEach((g) => g.dispose());
+    owned.push(geo, mat);
+    add(new THREE.Mesh(geo, mat));
+  };
+  const tube = (s: (typeof wires.spans)[number], radial: number) =>
+    new THREE.TubeGeometry(new THREE.CatmullRomCurve3(s.pts.map((p) => new THREE.Vector3(p.x, p.y, p.z))), s.pts.length, s.r, radial, false);
+  tubeMesh(wires.spans.filter((s) => s.kind === 'cable').map((s) => tube(s, 3)), () => new THREE.MeshLambertMaterial({ color: '#0b0c10' }));
+  tubeMesh(
+    [
+      ...wires.spans.filter((s) => s.kind === 'pipe').map((s) => tube(s, 6)),
+      ...wires.pipes.map((p) => new THREE.CylinderGeometry(p.r, p.r, p.top, 6).translate(p.x, p.top / 2, p.z))
+    ],
+    () => new THREE.MeshLambertMaterial({ color: '#3a3f4a' })
+  );
+  NEON.forEach((col, ci) => tubeMesh(wires.spans.filter((s) => s.kind === 'neon' && s.color === ci).map((s) => tube(s, 4)), () => new THREE.MeshBasicMaterial({ color: col, toneMapped: false })));
 
   const unit = new THREE.BoxGeometry(1, 1, 1);
   owned.push(unit);
@@ -546,6 +570,7 @@ export function makeCyberCity(layout: CityLayout, kit: CyberKit | null, plate: n
     downFlyer,
     addSkyline,
     setTreeLook,
+    wires,
     dispose() {
       root.traverse((o) => o instanceof THREE.InstancedMesh && o.dispose());
       root.removeFromParent();

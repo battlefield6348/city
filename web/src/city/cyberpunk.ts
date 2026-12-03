@@ -1,7 +1,7 @@
 // 賽博龐克城市的外觀（S225 第 6、7 項，純函式，不碰 Three.js）：
 // 每棟蓋好的大樓外牆掛霓虹燈條、直立招牌、全息看板與 Quaternius Cyberpunk Game Kit 的招牌／冷氣／電視／天線，天上沿街道飛的飛行車。
 // 只算位置，畫法在 cyberpunkModel.ts；主題的 neon 開著才用（cityThemes.ts）。
-import type { Building, CityLayout, RoadSegment } from './layout';
+import { CELL, type Building, type CityLayout, type RoadSegment } from './layout';
 import type { Box } from './walk';
 import { DOOR_DIR, FLOOR_HEIGHT, MODELS, doorSide, pickModel, stackedSize, type Side } from './model';
 
@@ -312,4 +312,108 @@ export function downtownSample(layout: Pick<CityLayout, 'buildings' | 'districts
     }
   }
   return sample;
+}
+
+/** 大樓之間的纜線、管線（2026-12-03 使用者：大樓之間加管線，要有碰撞）：pts 沿線每 SPAN_STEP 一點（世界座標，y 含街區面），r 是粗細 */
+export interface Span { kind: 'cable' | 'pipe' | 'neon'; pts: { x: number; y: number; z: number }[]; r: number; color: number; minX: number; maxX: number; minZ: number; maxZ: number }
+/** 外牆上直的粗管線：從地面到 top，擋人擋車 */
+export interface WallPipe { x: number; z: number; r: number; top: number }
+export interface CyberWires { spans: Span[]; pipes: WallPipe[] }
+
+export const SPAN_STEP = 0.25;
+const CABLE_R = 0.02;
+const PIPE_R = 0.065;
+const NEON_R = 0.022;
+export const WALL_PIPE_R = 0.05;
+
+/** 同街區相鄰（隔一格 CELL）的兩棟蓋好的樓之間拉 2～6 條，高度在兩棟較矮的屋頂底下；不跨馬路（飛行車航道在街上） */
+export function cyberWires(layout: CityLayout, plate: number): CyberWires {
+  const out: CyberWires = { spans: [], pipes: [] };
+  const byKey = new Map(layout.districts.map((d) => [d.key, d]));
+  const info = new Map<Building, NonNullable<ReturnType<typeof footprint>>>();
+  const at = new Map<string, Building>();
+  const cell = (x: number, z: number) => `${Math.round(x * 10)},${Math.round(z * 10)}`;
+  for (const b of layout.buildings) {
+    const d = byKey.get(b.districtKey);
+    const f = b.builtFloors >= 2 ? footprint(b, d ? doorSide(b, d) : 's') : null;
+    if (!f) continue;
+    info.set(b, f);
+    at.set(cell(b.x, b.z), b);
+  }
+  for (const [a, fa] of info) {
+    for (const dir of [{ x: 1, z: 0 }, { x: 0, z: 1 }]) {
+      const b = at.get(cell(a.x + dir.x * CELL, a.z + dir.z * CELL));
+      if (!b || b.districtKey !== a.districtKey) continue;
+      const fb = info.get(b)!;
+      const r = rng(`${a.key}~${b.key}`);
+      const lo = FLOOR_HEIGHT * 1.5;
+      const hi = Math.min(fa.roof, fb.roof) - 0.3;
+      if (hi <= lo) continue;
+      const half = Math.min(dir.x ? fa.hz : fa.hx, dir.x ? fb.hz : fb.hx) * 0.8;
+      const ax = dir.x ? a.x + fa.hx : a.x;
+      const az = dir.z ? a.z + fa.hz : a.z;
+      const bx = dir.x ? b.x - fb.hx : b.x;
+      const bz = dir.z ? b.z - fb.hz : b.z;
+      const n = 2 + Math.floor(r() * 5);
+      for (let i = 0; i < n; i++) {
+        const roll = r();
+        const kind: Span['kind'] = roll < 0.55 ? 'cable' : roll < 0.85 ? 'pipe' : 'neon';
+        const u = (r() * 2 - 1) * half; // 沿牆的位置
+        const y = plate + lo + r() * (hi - lo);
+        const sag = kind === 'pipe' ? 0 : 0.1 + r() * 0.4;
+        const len = Math.hypot(bx - ax, bz - az);
+        const k = Math.max(2, Math.ceil(len / SPAN_STEP));
+        const pts = Array.from({ length: k + 1 }, (_, j) => {
+          const t = j / k;
+          return { x: ax + (bx - ax) * t + dir.z * u, y: y - sag * 4 * t * (1 - t), z: az + (bz - az) * t + dir.x * u };
+        });
+        const xs = pts.map((p) => p.x);
+        const zs = pts.map((p) => p.z);
+        out.spans.push({ kind, pts, r: kind === 'cable' ? CABLE_R : kind === 'pipe' ? PIPE_R : NEON_R, color: Math.floor(r() * NEON_COLORS), minX: Math.min(...xs), maxX: Math.max(...xs), minZ: Math.min(...zs), maxZ: Math.max(...zs) });
+      }
+    }
+  }
+  // 外牆直管：門那面以外，每棟 0～2 根，貼牆從地面往上
+  for (const [b, f] of info) {
+    const d = byKey.get(b.districtKey);
+    const door = d ? doorSide(b, d) : 's';
+    const r = rng(`${b.key}|pipe`);
+    const n = 1 + Math.floor(r() * 3);
+    for (let i = 0; i < n; i++) {
+      const s = SIDES.filter((x) => x !== door)[Math.floor(r() * 3)]!;
+      const nd = DOOR_DIR[s];
+      const off = nd.x ? f.hx : f.hz;
+      const half = nd.x ? f.hz : f.hx;
+      const u = (r() * 2 - 1) * half * 0.85;
+      out.pipes.push({ x: b.x + nd.x * (off + WALL_PIPE_R) - nd.z * u, z: b.z + nd.z * (off + WALL_PIPE_R) + nd.x * u, r: WALL_PIPE_R, top: plate + f.roof * (0.5 + r() * 0.5) });
+    }
+  }
+  return out;
+}
+
+/** 身體（底 y、高 top、水平半徑 pad）碰到哪條纜線管線：直升機、飛機、跳傘用 */
+export function spanHit(spans: Span[], p: { x: number; z: number }, y: number, top: number, pad: number): boolean {
+  for (const s of spans) {
+    const m = pad + s.r + SPAN_STEP / 2; // 取樣點之間最多差半格
+    if (p.x < s.minX - m || p.x > s.maxX + m || p.z < s.minZ - m || p.z > s.maxZ + m) continue;
+    for (const q of s.pts) if (y < q.y + s.r && y + top > q.y - s.r && Math.hypot(p.x - q.x, p.z - q.z) < m) return true;
+  }
+  return false;
+}
+
+/** 高度範圍 [y, y + top] 碰得到的纜線取樣點，各一個方框（加 pad）：跳傘的 moveWithin 用 */
+export function spanBoxes(spans: Span[], y: number, top: number, pad: number): Box[] {
+  const out: Box[] = [];
+  for (const s of spans)
+    for (const q of s.pts) {
+      if (y >= q.y + s.r || y + top <= q.y - s.r) continue;
+      const m = pad + s.r + SPAN_STEP / 2;
+      out.push({ minX: q.x - m, maxX: q.x + m, minZ: q.z - m, maxZ: q.z + m });
+    }
+  return out;
+}
+
+/** 外牆直管擋人擋車的方框 */
+export function wallPipeBoxes(pipes: WallPipe[], pad: number): Box[] {
+  return pipes.map((p) => ({ minX: p.x - p.r - pad, maxX: p.x + p.r + pad, minZ: p.z - p.r - pad, maxZ: p.z + p.r + pad }));
 }

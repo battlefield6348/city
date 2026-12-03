@@ -1,7 +1,8 @@
 import { describe, expect, it } from 'vitest';
 
 import type { IssueSummary } from '@/api/issues';
-import { cyberDecor, flyerFall, flyerPose, footprint, skyLanes, skylineTowers, SKY_MARGIN, SKYLINE_GAP } from './cyberpunk';
+import { cyberDecor, cyberWires, flyerFall, flyerPose, footprint, skyLanes, skylineTowers, SKY_MARGIN, SKYLINE_GAP, spanBoxes, spanHit, wallPipeBoxes } from './cyberpunk';
+import { walkBounds } from './walk';
 import { layoutCity } from './layout';
 import { doorSide, setUrbanOnly } from './model';
 
@@ -120,5 +121,61 @@ describe('flyerFall', () => {
     expect(b.landed).toBe(true);
     expect(b.y).toBe(0);
     expect(c).toEqual(b);
+  });
+});
+
+describe('cyberWires 大樓之間的纜線管線', () => {
+  const layout = city();
+  const plate = 0.05;
+  const w = cyberWires(layout, plate);
+  const roofOf = (x: number, z: number) => {
+    const b = layout.buildings.find((q) => Math.abs(q.x - x) < 1.5 && Math.abs(q.z - z) < 1.5)!;
+    const d = layout.districts.find((q) => q.key === b.districtKey)!;
+    return { b, f: footprint(b, doorSide(b, d))! };
+  };
+
+  it('有拉線、同一座城算出來一樣', () => {
+    expect(w.spans.length).toBeGreaterThan(3);
+    expect(w.pipes.length).toBeGreaterThan(3);
+    expect(cyberWires(layout, plate)).toEqual(w);
+  });
+
+  it('兩頭貼在同一街區兩棟的外牆上、低於兩棟屋頂，不跨馬路', () => {
+    for (const s of w.spans) {
+      const a = s.pts[0]!;
+      const z = s.pts[s.pts.length - 1]!;
+      const A = roofOf(a.x, a.z);
+      const B = roofOf(z.x, z.z);
+      expect(A.b).not.toBe(B.b);
+      expect(A.b.districtKey).toBe(B.b.districtKey);
+      for (const [p, o] of [[a, A], [z, B]] as const) {
+        const onWall = Math.abs(Math.abs(p.x - o.b.x) - o.f.hx) < 1e-6 || Math.abs(Math.abs(p.z - o.b.z) - o.f.hz) < 1e-6;
+        expect(onWall).toBe(true);
+        expect(p.y).toBeLessThan(plate + o.f.roof);
+      }
+      for (const p of s.pts) expect(p.y).toBeGreaterThan(plate);
+    }
+  });
+
+  it('碰撞：取樣點上碰得到，上下、旁邊離遠了碰不到', () => {
+    const s = w.spans[0]!;
+    const q = s.pts[Math.floor(s.pts.length / 2)]!;
+    expect(spanHit(w.spans, q, q.y - 0.1, 0.3, 0.2)).toBe(true);
+    expect(spanHit(w.spans, q, q.y + 0.5, 0.3, 0.2)).toBe(false);
+    expect(spanHit(w.spans, q, q.y - 1, 0.3, 0.2)).toBe(false);
+    expect(spanHit(w.spans, { x: q.x + 50, z: q.z }, q.y, 0.3, 0.2)).toBe(false);
+    expect(spanBoxes(w.spans, q.y - 0.1, 0.3, 0.2).length).toBeGreaterThan(0);
+    expect(spanBoxes(w.spans, -10, 0.3, 0.2)).toEqual([]);
+  });
+
+  it('外牆直管貼牆、在城市範圍裡，方框照粗細加 pad', () => {
+    const bounds = walkBounds(layout);
+    for (const p of w.pipes) {
+      expect(p.x).toBeGreaterThan(bounds.minX);
+      expect(p.x).toBeLessThan(bounds.maxX);
+      expect(p.top).toBeGreaterThan(plate);
+    }
+    const [box] = wallPipeBoxes(w.pipes.slice(0, 1), 0.1);
+    expect(box!.maxX - box!.minX).toBeCloseTo(2 * (w.pipes[0]!.r + 0.1));
   });
 });
