@@ -2477,6 +2477,9 @@ function seasonalGeometryCached(km: KitMesh, key: string, tone: (hex: string) =>
 
 // AI 城系列模組的幾何（S227）：只跟系列、占地、層數、變體有關，每次整城重建都重做一遍約佔重建的兩成（2026-12-03 量），
 // 記住原件、用的人拿 clone（clearCity 會釋放 city 群組的幾何）
+const LABEL_SCAN = 250;
+const WILDLIFE_SPOTS_EVERY = 1000;
+const PIG_LEGS_NEAR = 40; // 豬圈的豬離鏡頭多近才逐頂點彎腿
 const seriesCache = new Map<string, SeriesGeometry>();
 function seriesGeometryCached(series: Series, o: SeriesOpts): SeriesGeometry {
   const key = `${series}|${o.w}|${o.d}|${o.h}|${o.seed}|${o.floor}`;
@@ -13669,7 +13672,8 @@ export class CityScene {
       stepHomePigPen(this.homePigPen, dt, badWeather);
       const pilotPigAbduct = this.pilotUfo?.abductPose();
       const pigAbduct = this.skyUfo?.pigAbductionPose() ?? (pilotPigAbduct?.kind === 'pig' ? { pigId: pilotPigAbduct.id, x: pilotPigAbduct.x, y: pilotPigAbduct.y, z: pilotPigAbduct.z, spin: pilotPigAbduct.spin, scale: pilotPigAbduct.scale } : null);
-      this.homePigPenView.update(this.homePigPen, dt, pigAbduct);
+      const cam = this.camera.position;
+      this.homePigPenView.update(this.homePigPen, dt, pigAbduct, Math.hypot(cam.x - this.homePigPen.center.x, cam.z - this.homePigPen.center.z) < PIG_LEGS_NEAR);
     }
     if (this.laborFactory && this.laborFactoryView) {
       this.laborFactoryView.update(this.laborFactory, dt);
@@ -18932,6 +18936,130 @@ export class CityScene {
     if (parsed) this.remoteWildlife = parsed;
   }
 
+  // 鳥的落點、小巷、飛行障礙：只跟佈局、倒塌、住家神社豬圈有關，原本每格重算（小巷是全城建築兩兩配對），
+  // 改成每 WILDLIFE_SPOTS_EVERY 毫秒或換佈局才算（2026-12-03 量 AI 城走路每格好幾毫秒）
+  private wildlifeSpotCache: { layout: CityLayout | null; at: number; spots: ReturnType<CityScene['buildWildlifeSpots']> } | null = null;
+  private wildlifeSpots() {
+    const now = performance.now();
+    const c = this.wildlifeSpotCache;
+    if (c && c.layout === this.layout && now - c.at < WILDLIFE_SPOTS_EVERY) return c.spots;
+    const spots = this.buildWildlifeSpots();
+    this.wildlifeSpotCache = { layout: this.layout, at: now, spots };
+    return spots;
+  }
+
+  private buildWildlifeSpots() {
+    const birdRoofs: { x: number; z: number; y: number; maxBirds?: number }[] = [];
+    const birdOpenSpots: { x: number; z: number }[] = [];
+    const alleySpots: { x: number; z: number }[] = [];
+    const flightObstacles: { minX: number; maxX: number; minZ: number; maxZ: number; topY: number }[] = [];
+    if (this.layout) {
+      const built = this.layout.buildings.filter((b) => b.builtFloors > 0 && !this.collapses.has(b.key));
+      for (const b of built) {
+        const topY = this.roofTop(b);
+        birdRoofs.push({ x: b.x, z: b.z, y: topY });
+        const half = b.size * 0.5;
+        flightObstacles.push({ minX: b.x - half, maxX: b.x + half, minZ: b.z - half, maxZ: b.z + half, topY: Math.max(0.5, topY - 0.18) });
+      }
+      for (const b of this.layout.buildings) {
+        if (b.builtFloors === 0) birdOpenSpots.push({ x: b.x, z: b.z });
+      }
+      // 建築物之間的小巷子與縫隙（給老鼠穿梭出沒）
+      for (let bi = 0; bi < built.length; bi++) {
+        const b1 = built[bi]!;
+        for (let bj = bi + 1; bj < built.length; bj++) {
+          const b2 = built[bj]!;
+          const dist = Math.hypot(b1.x - b2.x, b1.z - b2.z);
+          if (dist > (b1.size + b2.size) * 0.55 && dist < (b1.size + b2.size) * 1.45) {
+            alleySpots.push({ x: (b1.x + b2.x) * 0.5, z: (b1.z + b2.z) * 0.5 });
+          }
+        }
+      }
+    }
+    if (this.layout) {
+      // 整座城市各街區廣場與空地邊角也加入地上鳥群落點，走到任何街區都看得到鳥
+      for (const d of this.layout.districts) {
+        const cx = d.x + d.width * 0.5;
+        const cz = d.z + d.depth * 0.5;
+        for (const pt of [
+          { x: cx, z: cz },
+          { x: d.x + 1.2, z: d.z + 1.2 },
+          { x: d.x + d.width - 1.2, z: d.z + d.depth - 1.2 },
+        ]) {
+          const hit = this.walkBoxes.some((bx) => pt.x >= bx.minX && pt.x <= bx.maxX && pt.z >= bx.minZ && pt.z <= bx.maxZ);
+          if (!hit) birdOpenSpots.push(pt);
+        }
+      }
+    }
+    if (this.home) {
+      // 住家本體與車庫立體避障（鳥起飛與飛行中自動避開牆面與繞飛，絕不撞牆或穿屋）
+      flightObstacles.push(
+        { minX: this.home.box.minX, maxX: this.home.box.maxX, minZ: this.home.box.minZ, maxZ: this.home.box.maxZ, topY: HOME_H - 0.18 },
+        { minX: this.home.garage.minX, maxX: this.home.garage.maxX, minZ: this.home.garage.minZ, maxZ: this.home.garage.maxZ, topY: HOME_STORY - 0.12 }
+      );
+      // 住家外緣黑屋頂正上方（精準貼齊屋頂高度 HOME_H，絕不懸空）與周圍草坪空地
+      birdRoofs.push(
+        { x: this.home.center.x - 2.6, z: this.home.center.z - 2.25, y: HOME_H, maxBirds: 2 },
+        { x: this.home.center.x + 2.9, z: this.home.center.z - 2.25, y: HOME_H, maxBirds: 2 }
+      );
+      birdOpenSpots.push(
+        { x: this.home.center.x + 2.3, z: this.home.center.z + 3.5 },
+        { x: this.home.center.x - 2.2, z: this.home.center.z + 3.4 },
+        { x: this.home.center.x + 0.1, z: this.home.center.z + 4.3 },
+        { x: this.home.center.x - 1.1, z: this.home.center.z - 3.6 },
+        { x: this.home.center.x + 0.9, z: this.home.center.z - 3.7 },
+        { x: this.home.center.x + 2.4, z: this.home.center.z - 3.3 },
+        { x: this.home.center.x - 2.3, z: this.home.center.z - 3.3 },
+        { x: this.home.center.x - 5.2, z: this.home.center.z + 2.6 }
+      );
+    }
+    if (this.shrine) {
+      // 日本神社：紅色鳥居拱門與灰色石燈籠各限停 1 隻（精準貼頂不懸空）；地上鳥群只在開闊前院參道，絕不進神社拜殿室內
+      const sw = (lx: number, ly: number, lz: number, maxBirds?: number) => {
+        const v = this.shrine!.root.localToWorld(new THREE.Vector3(lx, ly, lz));
+        return { x: v.x, z: v.z, y: Math.max(0, v.y - this.groundAt({ x: v.x, z: v.z }, 0)), maxBirds };
+      };
+      birdRoofs.push(
+        sw(-0.7, 1.70, 9, 1), // 紅色鳥居拱門左側（限 1 隻）
+        sw(0.7, 1.70, 9, 1), // 紅色鳥居拱門右側（限 1 隻）
+        sw(-1.6, 0.74, 5, 1), // 灰色石燈籠左側（精準貼頂、限 1 隻不懸空）
+        sw(1.6, 0.74, 5, 1), // 灰色石燈籠右側（精準貼頂、限 1 隻不懸空）
+        sw(-1.3, 2.32, -0.5, 2), // 神社拜殿屋頂左
+        sw(1.3, 2.32, -0.5, 2) // 神社拜殿屋頂右
+      );
+      for (const [lx, lz] of [
+        [-2.4, 7.6],
+        [2.4, 7.6],
+        [0, 7.0],
+        [-2.5, 5.8],
+        [2.5, 5.8],
+        [0, 10.6],
+      ] as const) {
+        const p = sw(lx, 0, lz);
+        birdOpenSpots.push({ x: p.x, z: p.z });
+      }
+      const s1 = sw(-2.3, 0, -2.5);
+      const s2 = sw(2.3, 0, 1.8);
+      flightObstacles.push({
+        minX: Math.min(s1.x, s2.x),
+        maxX: Math.max(s1.x, s2.x),
+        minZ: Math.min(s1.z, s2.z),
+        maxZ: Math.max(s1.z, s2.z),
+        topY: 2.1,
+      });
+    }
+    if (this.homePigPen) {
+      // 豬圈屋頂（斜屋頂中心 z = +1.28、精準頂面高度 y = 0.975）左右各限 1 隻（相距 2.7m 不群聚不懸空），另於北側木柱頂（y = 0.515）留 1 處單鳥落點
+      birdOpenSpots.push({ x: this.homePigPen.center.x, z: this.homePigPen.center.z - 0.25 });
+      birdRoofs.push(
+        { x: this.homePigPen.center.x - 1.35, z: this.homePigPen.center.z + 1.28, y: 0.975, maxBirds: 1 },
+        { x: this.homePigPen.center.x + 1.35, z: this.homePigPen.center.z + 1.28, y: 0.975, maxBirds: 1 },
+        { x: this.homePigPen.center.x - 2.15, z: this.homePigPen.center.z - 2.1, y: 0.515, maxBirds: 1 }
+      );
+    }
+    return { birdRoofs, birdOpenSpots, alleySpots, flightObstacles };
+  }
+
   private updateWildlife(dt: number) {
     if (!this.wildlifeRoot.parent) this.scene.add(this.wildlifeRoot);
     if (!this.skyUfo) {
@@ -18948,14 +19076,15 @@ export class CityScene {
           return { x: p.x, z: p.z, y: this.groundAt(p, 0) };
         })()
       : null;
+    const ground = (p: Point) => this.groundAt(p, 0);
     const ufoNpcs = (this.residents?.list ?? [])
       .filter((p) => p.state !== 'down' && !this.pigInfected.has(p.id))
-      .map((p) => ({ id: p.id, x: p.x, z: p.z, y: this.groundAt(p, 0) }));
+      .map((p) => ({ id: p.id, x: p.x, z: p.z, get y() { return ground(p); } })); // 高度用到才算（飛碟挑目標、跟著目標時），每格每人查地面很貴
     const ufoPigs = this.homePigPen
       ? this.homePigPen.pigs.map((p) => {
           const wx = this.homePigPen!.center.x + p.x;
           const wz = this.homePigPen!.center.z + p.z;
-          return { id: p.id, x: wx, z: wz, y: this.groundAt({ x: wx, z: wz }, 0) + 0.03 };
+          return { id: p.id, x: wx, z: wz, get y() { return ground({ x: wx, z: wz }) + 0.03; } };
         })
       : [];
     const canAbductPlayer =
@@ -19039,114 +19168,7 @@ export class CityScene {
         ...(this.strollers?.positions() ?? []),
         ...anchors
       ];
-      const birdRoofs: { x: number; z: number; y: number; maxBirds?: number }[] = [];
-      const birdOpenSpots: { x: number; z: number }[] = [];
-      const alleySpots: { x: number; z: number }[] = [];
-      const flightObstacles: { minX: number; maxX: number; minZ: number; maxZ: number; topY: number }[] = [];
-      if (this.layout) {
-        const built = this.layout.buildings.filter((b) => b.builtFloors > 0 && !this.collapses.has(b.key));
-        for (const b of built) {
-          const topY = this.roofTop(b);
-          birdRoofs.push({ x: b.x, z: b.z, y: topY });
-          const half = b.size * 0.5;
-          flightObstacles.push({ minX: b.x - half, maxX: b.x + half, minZ: b.z - half, maxZ: b.z + half, topY: Math.max(0.5, topY - 0.18) });
-        }
-        for (const b of this.layout.buildings) {
-          if (b.builtFloors === 0) birdOpenSpots.push({ x: b.x, z: b.z });
-        }
-        // 建築物之間的小巷子與縫隙（給老鼠穿梭出沒）
-        for (let bi = 0; bi < built.length; bi++) {
-          const b1 = built[bi]!;
-          for (let bj = bi + 1; bj < built.length; bj++) {
-            const b2 = built[bj]!;
-            const dist = Math.hypot(b1.x - b2.x, b1.z - b2.z);
-            if (dist > (b1.size + b2.size) * 0.55 && dist < (b1.size + b2.size) * 1.45) {
-              alleySpots.push({ x: (b1.x + b2.x) * 0.5, z: (b1.z + b2.z) * 0.5 });
-            }
-          }
-        }
-      }
-      if (this.layout) {
-        // 整座城市各街區廣場與空地邊角也加入地上鳥群落點，走到任何街區都看得到鳥
-        for (const d of this.layout.districts) {
-          const cx = d.x + d.width * 0.5;
-          const cz = d.z + d.depth * 0.5;
-          for (const pt of [
-            { x: cx, z: cz },
-            { x: d.x + 1.2, z: d.z + 1.2 },
-            { x: d.x + d.width - 1.2, z: d.z + d.depth - 1.2 },
-          ]) {
-            const hit = this.walkBoxes.some((bx) => pt.x >= bx.minX && pt.x <= bx.maxX && pt.z >= bx.minZ && pt.z <= bx.maxZ);
-            if (!hit) birdOpenSpots.push(pt);
-          }
-        }
-      }
-      if (this.home) {
-        // 住家本體與車庫立體避障（鳥起飛與飛行中自動避開牆面與繞飛，絕不撞牆或穿屋）
-        flightObstacles.push(
-          { minX: this.home.box.minX, maxX: this.home.box.maxX, minZ: this.home.box.minZ, maxZ: this.home.box.maxZ, topY: HOME_H - 0.18 },
-          { minX: this.home.garage.minX, maxX: this.home.garage.maxX, minZ: this.home.garage.minZ, maxZ: this.home.garage.maxZ, topY: HOME_STORY - 0.12 }
-        );
-        // 住家外緣黑屋頂正上方（精準貼齊屋頂高度 HOME_H，絕不懸空）與周圍草坪空地
-        birdRoofs.push(
-          { x: this.home.center.x - 2.6, z: this.home.center.z - 2.25, y: HOME_H, maxBirds: 2 },
-          { x: this.home.center.x + 2.9, z: this.home.center.z - 2.25, y: HOME_H, maxBirds: 2 }
-        );
-        birdOpenSpots.push(
-          { x: this.home.center.x + 2.3, z: this.home.center.z + 3.5 },
-          { x: this.home.center.x - 2.2, z: this.home.center.z + 3.4 },
-          { x: this.home.center.x + 0.1, z: this.home.center.z + 4.3 },
-          { x: this.home.center.x - 1.1, z: this.home.center.z - 3.6 },
-          { x: this.home.center.x + 0.9, z: this.home.center.z - 3.7 },
-          { x: this.home.center.x + 2.4, z: this.home.center.z - 3.3 },
-          { x: this.home.center.x - 2.3, z: this.home.center.z - 3.3 },
-          { x: this.home.center.x - 5.2, z: this.home.center.z + 2.6 }
-        );
-      }
-      if (this.shrine) {
-        // 日本神社：紅色鳥居拱門與灰色石燈籠各限停 1 隻（精準貼頂不懸空）；地上鳥群只在開闊前院參道，絕不進神社拜殿室內
-        const sw = (lx: number, ly: number, lz: number, maxBirds?: number) => {
-          const v = this.shrine!.root.localToWorld(new THREE.Vector3(lx, ly, lz));
-          return { x: v.x, z: v.z, y: Math.max(0, v.y - this.groundAt({ x: v.x, z: v.z }, 0)), maxBirds };
-        };
-        birdRoofs.push(
-          sw(-0.7, 1.70, 9, 1), // 紅色鳥居拱門左側（限 1 隻）
-          sw(0.7, 1.70, 9, 1), // 紅色鳥居拱門右側（限 1 隻）
-          sw(-1.6, 0.74, 5, 1), // 灰色石燈籠左側（精準貼頂、限 1 隻不懸空）
-          sw(1.6, 0.74, 5, 1), // 灰色石燈籠右側（精準貼頂、限 1 隻不懸空）
-          sw(-1.3, 2.32, -0.5, 2), // 神社拜殿屋頂左
-          sw(1.3, 2.32, -0.5, 2) // 神社拜殿屋頂右
-        );
-        for (const [lx, lz] of [
-          [-2.4, 7.6],
-          [2.4, 7.6],
-          [0, 7.0],
-          [-2.5, 5.8],
-          [2.5, 5.8],
-          [0, 10.6],
-        ] as const) {
-          const p = sw(lx, 0, lz);
-          birdOpenSpots.push({ x: p.x, z: p.z });
-        }
-        const s1 = sw(-2.3, 0, -2.5);
-        const s2 = sw(2.3, 0, 1.8);
-        flightObstacles.push({
-          minX: Math.min(s1.x, s2.x),
-          maxX: Math.max(s1.x, s2.x),
-          minZ: Math.min(s1.z, s2.z),
-          maxZ: Math.max(s1.z, s2.z),
-          topY: 2.1,
-        });
-      }
-      if (this.homePigPen) {
-        // 豬圈屋頂（斜屋頂中心 z = +1.28、精準頂面高度 y = 0.975）左右各限 1 隻（相距 2.7m 不群聚不懸空），另於北側木柱頂（y = 0.515）留 1 處單鳥落點
-        birdOpenSpots.push({ x: this.homePigPen.center.x, z: this.homePigPen.center.z - 0.25 });
-        birdRoofs.push(
-          { x: this.homePigPen.center.x - 1.35, z: this.homePigPen.center.z + 1.28, y: 0.975, maxBirds: 1 },
-          { x: this.homePigPen.center.x + 1.35, z: this.homePigPen.center.z + 1.28, y: 0.975, maxBirds: 1 },
-          { x: this.homePigPen.center.x - 2.15, z: this.homePigPen.center.z - 2.1, y: 0.515, maxBirds: 1 }
-        );
-      }
+      const { birdRoofs, birdOpenSpots, alleySpots, flightObstacles } = this.wildlifeSpots();
       const wildlifeBoxes = this.homePigPen
         ? [...this.walkBoxes, ...homePigPenBoxes(this.homePigPen, 0.16), ...homePigPenExcludeBox(this.homePigPen, 0.2)]
         : this.walkBoxes;
@@ -19723,23 +19745,40 @@ export class CityScene {
     this.tvLayer.render(this.tvScene, camera);
   }
 
+  // CSS2DRenderer.render(scene) 每格對整個場景走三遍（更新矩陣、找標籤、排前後），AI 城走路時約佔 JS 的四分之一（2026-12-03 量）；
+  // 改成每 LABEL_SCAN 毫秒走一遍場景收集標籤，每格只把看得到的標籤掛在 labelRoot 底下交給它（矩陣算圖時已經更新過）。
+  // shortcut: 新加的標籤（聊天泡泡、標記）最多晚 LABEL_SCAN 出現，要更即時再改成加標籤時登記
+  private labelList: CSS2DObject[] = [];
+  private labelScanAt = 0;
+  private readonly labelRoot = Object.assign(new THREE.Object3D(), { matrixWorldAutoUpdate: false });
   private renderLabels(camera: THREE.Camera) {
     this.renderTv(camera);
-    const hidden: THREE.Object3D[] = [];
-    const home = (this.mode === 'walk' && this.inHome()) || this.followSpot() === 'home' ? this.home : null; // 跟隨住家裡的人也一樣：屋外的招牌不穿牆
-    if (home) {
-      const p = new THREE.Vector3();
-      this.scene.traverse(o => {
-        if (!(o instanceof CSS2DObject) || !o.visible) return;
-        o.getWorldPosition(p);
-        if (p.x <= home.box.minX || p.x >= home.box.maxX || p.z <= home.box.minZ || p.z >= home.box.maxZ || p.y < 0 || p.y > HOME_STORY * 2 + 0.1) {
-          o.visible = false;
-          hidden.push(o);
-        }
-      });
+    const now = performance.now();
+    if (now >= this.labelScanAt) {
+      this.labelScanAt = now + LABEL_SCAN;
+      this.labelList = [];
+      this.scene.traverse((o) => { if (o instanceof CSS2DObject) this.labelList.push(o); });
     }
-    try { this.labels.render(this.scene, camera); }
-    finally { for (const o of hidden) o.visible = true; }
+    const home = (this.mode === 'walk' && this.inHome()) || this.followSpot() === 'home' ? this.home : null; // 跟隨住家裡的人也一樣：屋外的招牌不穿牆
+    const shown: CSS2DObject[] = [];
+    const p = new THREE.Vector3();
+    for (const o of this.labelList) {
+      // 自己和上層都看得到、還掛在場景上（拿掉的標籤 three 會把元素移出 DOM，不能再交給它掛回去）
+      let on = true;
+      let n: THREE.Object3D | null = o;
+      for (; n && n !== this.scene; n = n.parent) if (!n.visible) on = false;
+      if (n !== this.scene) continue;
+      if (on && home) {
+        p.setFromMatrixPosition(o.matrixWorld);
+        if (p.x <= home.box.minX || p.x >= home.box.maxX || p.z <= home.box.minZ || p.z >= home.box.maxZ || p.y < 0 || p.y > HOME_STORY * 2 + 0.1) on = false;
+      }
+      if (on) shown.push(o);
+      else if (o.element.style.display !== 'none') o.element.style.display = 'none';
+    }
+    // 只借 children 給 CSS2DRenderer 走，不改標籤的 parent
+    if (this.pixelOn) this.scene.updateMatrixWorld(); // 2D 畫的是像素場景，3D 場景這格不一定算過矩陣
+    (this.labelRoot as { children: THREE.Object3D[] }).children = shown;
+    this.labels.render(this.labelRoot as unknown as THREE.Scene, camera);
   }
 
   private stationTags: CSS2DObject[] = [];
@@ -26882,7 +26921,7 @@ export class CityScene {
       // 重算大陰影圖的這格：會動的（沒標靜態那層的）暫時不投影子，不然它的影子留在重算那一刻的位置（使用者回報坦克、直升機的影子沒跟上）
       // 照 needsUpdate 判斷、不照 refresh：上一格中途拋例外（placeSun 之後、render 之前）時 needsUpdate 會留到這格，
       // refresh 是 false 照樣重算，會動的就被畫進去（2026-11-17 使用者回報飛機、軍艦地上留著形體影子）
-      if (refresh || this.renderer.shadowMap.needsUpdate) {
+      if (!refresh && this.renderer.shadowMap.needsUpdate) { // refresh 時 placeSun 已經標過
         this.tagStatic(this.city);
         this.tagStatic(this.suburbGroup);
       }

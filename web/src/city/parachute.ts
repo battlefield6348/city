@@ -45,7 +45,14 @@ export function door(b: Building, layout: CityLayout): { at: Point; out: Point }
  * （斜屋頂的住宅停直升機很怪、藍圖樓層會把直升機包在半透明框裡，都是截圖看到）→ 平屋頂的 → 任何一棟。
  * 一樣高照清單順序；沒有蓋好任何一層的建築時 null。
  */
+// 每格都會問（找頂樓門口 towerAt、直升機重生），全城每棟要挑一次模型；同一份佈局答案不變
+const padCache = new WeakMap<CityLayout, Building | null>();
 export function helipadBuilding(layout: CityLayout): Building | null {
+  if (!padCache.has(layout)) padCache.set(layout, findHelipad(layout));
+  return padCache.get(layout)!;
+}
+
+function findHelipad(layout: CityLayout): Building | null {
   const tallest = (list: Building[]) => {
     let best: Building | null = null;
     let top = 0;

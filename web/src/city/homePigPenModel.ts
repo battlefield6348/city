@@ -23,7 +23,8 @@ export interface PigAbductionPose {
 
 export interface HomePigPenView {
   root: THREE.Group;
-  update(pen: HomePigPen, dt: number, abduct?: PigAbductionPose | null): void;
+  /** legs：要不要逐頂點彎腿（CPU 改每個頂點再上傳，離得遠看不出來就省掉） */
+  update(pen: HomePigPen, dt: number, abduct?: PigAbductionPose | null, legs?: boolean): void;
   dispose(): void;
 }
 
@@ -335,7 +336,7 @@ export function makeHomePigPenView(pen: HomePigPen): HomePigPenView {
 
   return {
     root,
-    update(curPen: HomePigPen, dt: number, abduct?: PigAbductionPose | null) {
+    update(curPen: HomePigPen, dt: number, abduct?: PigAbductionPose | null, legs = true) {
       waterClock += dt;
       feedPile.scale.y = curPen.feedLeft > 0 ? 1.45 : 0.72;
       waterSurface.position.y = 0.145 + Math.sin(waterClock * 2.5) * 0.004;
@@ -369,7 +370,7 @@ export function makeHomePigPenView(pen: HomePigPen): HomePigPenView {
         const spd = p.state === 'happy' ? 14 : p.state === 'herd' ? 13 : p.moving ? 10 : 2.2;
         a.phase += dt * spd;
         const t = a.phase;
-        if (a.softDeform) a.softDeform(t, p.moving);
+        if (a.softDeform && legs) a.softDeform(t, p.moving);
 
         // 吃飼料碎屑特效
         const eating = p.state === 'eat';
