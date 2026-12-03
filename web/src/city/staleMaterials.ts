@@ -16,9 +16,16 @@ export function releaseCanvasMaps(material: THREE.Material | THREE.Material[]) {
   }
 }
 
-export function flushStaleMaterials(now = Infinity) {
+// live：場景根節點。全城共用、重建後照用的材質（AI 城系列模組 futureMats 這類）也會被重建丟進來，
+// 到期時還掛在場景上的不放——放了 three 會刪掉它的著色器程式，下一格整批重編（2026-12-03 量到每次重建 20 幾個）
+export function flushStaleMaterials(now = Infinity, live?: THREE.Object3D) {
   if (!staleMaterials.length || now - staleMaterials[0]!.at < STALE_MS) return;
   const keep = staleMaterials.filter((s) => now - s.at < STALE_MS);
-  for (const s of staleMaterials) if (now - s.at >= STALE_MS) s.mt.dispose();
+  const used = new Set<THREE.Material>();
+  live?.traverse((o) => {
+    const m = (o as THREE.Mesh).material;
+    if (m) for (const mt of [m].flat()) used.add(mt);
+  });
+  for (const s of staleMaterials) if (now - s.at >= STALE_MS && !used.has(s.mt)) s.mt.dispose();
   staleMaterials = keep;
 }

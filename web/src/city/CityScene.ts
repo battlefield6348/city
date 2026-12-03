@@ -220,7 +220,7 @@ import type { IssueStatus, IssueType } from '@/api/issues';
 import { DECOR_MODELS, decorSpots, type DecorKind } from './decor';
 import { downtownSample, skylineTowers, spanBoxes, spanHit, wallPipeBoxes } from './cyberpunk';
 import { futureBuildings, keySeed, type FutureScope, type Series } from './futureCity';
-import { FINISHES, glassHook, holoMaterial, ownerDimHook, seriesGeometry, type Finish } from './futureBuildings';
+import { FINISHES, glassHook, holoMaterial, ownerDimHook, seriesGeometry, type Finish, type SeriesGeometry, type SeriesOpts } from './futureBuildings';
 import { FUTURE_VEHICLES, futureVehicle, PRIVATE_BIKE_ZONES } from './futureVehicles';
 import { CYBER_KIT_URL, cyberKit, disposeCyberKit, futureShopFacade, makeFutureCityHall, makeCyberCity, makeDropship, makeSkyCar, type CyberCity, type CyberKit } from './cyberpunkModel';
 import { DOOR_DIR, FLOOR_HEIGHT, MODELS, STACKS, doorSide, pickModel, setUrbanOnly, type Kit as ModelKit, type ModelPlacement, type Side } from './model';
@@ -2473,6 +2473,18 @@ function seasonalGeometryCached(km: KitMesh, key: string, tone: (hex: string) =>
   if (!byKey) seasonalCache.set(km, (byKey = new Map()));
   if (!byKey.has(key)) byKey.set(key, seasonalGeometry(km, tone));
   return byKey.get(key)?.clone() ?? null;
+}
+
+// AI 城系列模組的幾何（S227）：只跟系列、占地、層數、變體有關，每次整城重建都重做一遍約佔重建的兩成（2026-12-03 量），
+// 記住原件、用的人拿 clone（clearCity 會釋放 city 群組的幾何）
+const seriesCache = new Map<string, SeriesGeometry>();
+function seriesGeometryCached(series: Series, o: SeriesOpts): SeriesGeometry {
+  const key = `${series}|${o.w}|${o.d}|${o.h}|${o.seed}|${o.floor}`;
+  let geo = seriesCache.get(key);
+  if (!geo) seriesCache.set(key, (geo = seriesGeometry(series, o)));
+  const out = {} as SeriesGeometry;
+  for (const k of FINISHES) out[k] = geo[k]?.clone() ?? null;
+  return out;
 }
 
 function seasonalGeometry(km: KitMesh, tone: (hex: string) => string): THREE.BufferGeometry | null {
@@ -4788,6 +4800,10 @@ export class CityScene {
 
   private buildCity(layout: CityLayout, fitCamera: boolean) {
     this.shadowDirty = true;
+    // 新城市的材質下一格就補天氣與局部光、預先編譯，接手舊材質的著色器程式（舊的 3 秒後才放，見 staleMaterials.ts）；
+    // 等各自的每秒計時，畫面外的新材質 3 秒內沒畫到，程式跟著舊材質被刪，轉頭看到時整批重編（2026-12-03 量到每次重建 13～31 個）
+    this.weatherPatchAt = 0;
+    this.futureLightPatchAt = 0;
     this.layout = layout;
     this.rebakePixel();
     const nextHome = homeAt(layout.districts);
@@ -10002,7 +10018,7 @@ export class CityScene {
       const fresh = patchWeatherTree(this.city) + (this.suburbGroup ? patchWeatherTree(this.suburbGroup) : 0);
       // 改了材質要重編著色器：three 照「第一次出現在畫面上」才編，轉頭看到新東西時一格卡幾百毫秒、畫面跳一段（2026-11-26 使用者錄影，
       // Windows 編得特別慢）。改完就把整個場景先在背景編好（compileAsync 有平行編譯時不擋畫面），之後轉頭不再現編
-      if (fresh) this.renderer.compileAsync(this.scene, this.camera).catch(() => {});
+      if (fresh) this.compileScene = true; // 編譯留到 updateFutureLights 補完局部光再一起做（見 compilePatched）
     }
     const g = this.weatherFx.ground();
     const k = this.pixelOn ? 0 : this.timeMix;
@@ -24810,7 +24826,7 @@ export class CityScene {
   private addFutureGroup(series: Series, variant: number, items: { b: Building; x: number; y: number; z: number; ry: number; color: THREE.Color }[]) {
     const b0 = items[0]!.b;
     const w = b0.size * 0.9;
-    const geo = seriesGeometry(series, { w, d: w, h: b0.builtFloors * FLOOR_HEIGHT, seed: variant + 1, floor: FLOOR_HEIGHT, ownerSlot: true });
+    const geo = seriesGeometryCached(series, { w, d: w, h: b0.builtFloors * FLOOR_HEIGHT, seed: variant + 1, floor: FLOOR_HEIGHT, ownerSlot: true });
     const mats = (this.futureMats ??= this.makeFutureMats());
     const owners = new Float32Array(items.flatMap((it) => this.roofColor(it.b).toArray()));
     for (const k of FINISHES) {
@@ -26380,6 +26396,15 @@ export class CityScene {
    */
   /** AI 城局部光（S228）：街區固定光源＋列車車廂、我開的車的車燈，挑鏡頭附近的寫進著色器；材質每秒補一次（跟積雪濕地同一個節奏） */
   private futureLightPatchAt = 0;
+  // 天氣、局部光兩個補丁改過的材質，補完一起預先編譯：分開編的話新材質先照只有天氣的著色器編一次、再照加了局部光的又編一次
+  private compileScene = false;
+  private compileObjs: THREE.Object3D[] = [];
+  private compilePatched() {
+    if (this.compileScene) this.renderer.compileAsync(this.scene, this.camera).catch(() => {});
+    else for (const o of this.compileObjs) this.renderer.compileAsync(o, this.camera, this.scene).catch(() => {});
+    this.compileScene = false;
+    this.compileObjs.length = 0;
+  }
   private updateFutureLights() {
     const L = this.lookNow();
     if (!L || !this.layout) return;
@@ -26403,7 +26428,7 @@ export class CityScene {
     const now = performance.now();
     if (L.localLights && now > this.futureLightPatchAt) {
       this.futureLightPatchAt = now + 1000;
-      for (const o of patchLocalLightTree(this.scene)) this.renderer.compileAsync(o, this.camera, this.scene).catch(() => {});
+      this.compileObjs.push(...patchLocalLightTree(this.scene));
     }
     const dyn = this.lightDyn;
     dyn.length = 0;
@@ -26788,6 +26813,7 @@ export class CityScene {
     this.weatherFx.update(dt, this.camera, this.weather, this.camera.position.y < ROOM_Y + 50 ? 0 : this.timeMix, weatherShelter); // 地圖底下的房間（展廳、OFFICE、砲塔室）不下雨雪（2026-12-01 使用者）
     this.updateWeatherSurface(dt, weatherShelter);
     this.updateFutureLights();
+    this.compilePatched();
     this.skyBodies.update(this.camera, this.atm.bodies, this.atm.night, Math.max(this.weather.rain, this.weather.snow * 0.6), this.timeMix);
     this.updateFireworks();
     this.updateCelebrations();
@@ -26931,7 +26957,7 @@ export class CityScene {
       }
       this.renderLabels(retro ? retro.camera : this.camera);
     }
-    flushStaleMaterials(now);
+    flushStaleMaterials(now, this.scene);
     this.emitKaijuHud();
     this.bench?.frameEnd();
     this.frames++;
