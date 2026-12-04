@@ -112,3 +112,5 @@
 - `DueDateLabel.vue`：日期 `YYYY/MM/DD`、無 icon，只有未完成且早於本機今天的單標紅；滑鼠提示逾期天數／今天到期。`dueDate.ts` 統一判斷，日期每次清單載入時更新。
 
 - S115 用詞：畫面上的類型名稱是 `TYPE_LABELS`（Epic／Story／Task／Bug／Feature／Sub-task）、狀態是 `STATUS_META` 的 label（Idea／To Do／In Progress／In Review／Done）；畫面文字提到這兩個概念時寫英文名（「展開 Sub-task」「專案（Epic）」），不要再寫「大型工作」「子任務」。本文件裡的「大型工作」「子任務」是舊段落的說法，指的就是 Epic、Sub-task。
+
+- 描述與留言的表格（2026-12-04 使用者回報看起來沒畫出來）：`IssueDetail.vue`、`CommentThread.vue` 的 `.markdown` 補表格框線、表頭底色、太寬橫向捲動，樣式同 `views/ApiDocsView.vue`；瀏覽器預設表格沒框線。只改外觀，新手指南不用更新。

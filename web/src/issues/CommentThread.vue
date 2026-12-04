@@ -179,6 +179,11 @@ h4 {
 .markdown { overflow-wrap: anywhere; min-width: 0; }
 .markdown :deep(img) { max-width: 100%; }
 .markdown :deep(img[data-attachment]) { cursor: zoom-in; }
+/* 表格：瀏覽器預設沒框線，看起來像排版過的文字（2026-12-04 使用者回報）；太寬在表格內橫向捲動，樣式同 ApiDocsView */
+.markdown :deep(table) { display: block; max-width: 100%; overflow-x: auto; border-collapse: collapse; margin: 8px 0 16px; }
+.markdown :deep(th),
+.markdown :deep(td) { border: 1px solid var(--iini-border); padding: 6px 10px; text-align: left; vertical-align: top; }
+.markdown :deep(th) { background: var(--iini-sunken); }
 .markdown :deep(pre) {
   background: var(--iini-card);
   padding: 8px;
