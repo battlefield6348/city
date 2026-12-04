@@ -26439,10 +26439,24 @@ export class CityScene {
   private compileScene = false;
   private compileObjs: THREE.Object3D[] = [];
   private compilePatched() {
-    if (this.compileScene) this.renderer.compileAsync(this.scene, this.camera).catch(() => {});
-    else for (const o of this.compileObjs) this.renderer.compileAsync(o, this.camera, this.scene).catch(() => {});
+    // 泛光是畫進 HalfFloat 的中間圖（著色器是線性輸出、不做 tone mapping 的那一份），預先編譯要對同一種目標編；
+    // 對畫布編出來的是另一份，材質被切過去、下一格算圖又切回來重編，AI 城每次補丁都整批重編兩次（2026-12-04 使用者：進城又變卡）
+    const nb = this.bloomsNow() ? (this.neonBloom ??= new NeonBloom(this.renderer)) : null;
+    const prev = this.renderer.getRenderTarget();
+    if (nb) this.renderer.setRenderTarget(nb.target);
+    try {
+      if (this.compileScene) this.renderer.compileAsync(this.scene, this.camera).catch(() => {});
+      else for (const o of this.compileObjs) this.renderer.compileAsync(o, this.camera, this.scene).catch(() => {});
+    } finally {
+      if (nb) this.renderer.setRenderTarget(prev);
+    }
     this.compileScene = false;
     this.compileObjs.length = 0;
+  }
+
+  /** 這格會不會走泛光（`renderNeon`）；客廳電視要在畫布挖透明洞，泛光的中間圖沒有透明，電視亮著時照舊直接畫 */
+  private bloomsNow() {
+    return THEME.neon && (FUTURE || BLOOM) && !this.tvHole.visible;
   }
   private updateFutureLights() {
     const L = this.lookNow();
@@ -26974,8 +26988,7 @@ export class CityScene {
         if (retro) this.renderRetro(retro, dt, now);
         else if (this.retroCloseup) this.renderRetroCloseup();
         else if (sway) (this.drunkFx ??= new DrunkFx()).render(this.renderer, this.scene, this.camera, sway, now / 1000);
-        // 客廳電視要在畫布挖透明洞，泛光的中間圖沒有透明，電視亮著時照舊直接畫
-        else if (THEME.neon && (FUTURE || BLOOM) && !this.tvHole.visible) this.renderNeon();
+        else if (this.bloomsNow()) this.renderNeon();
         else this.renderer.render(this.scene, this.camera);
         // 合體駕駛艙（S207）：城市畫完清掉深度再畫，外面的機體不會穿進來
         if (this.cbPilot && this.mode === 'walk') {

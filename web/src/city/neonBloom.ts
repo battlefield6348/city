@@ -91,6 +91,11 @@ export class NeonBloom {
     this.composer.addPass(this.grade);
   }
 
+  /** 場景畫進去的中間圖（預先編譯要對它編，著色器才跟實際算圖同一份） */
+  get target() {
+    return this.composer.renderTarget1;
+  }
+
   /** 沒有 S228 光影時（`?look=off` 對照組）：S227 的泛光參數、不做 tone mapping 與分級，只轉 sRGB（等於原本的 OutputPass） */
   setLegacy() {
     this.bloom.enabled = true;
