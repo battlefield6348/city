@@ -8,7 +8,7 @@ import { NButton, NCheckbox, NDatePicker, NDrawer, NDrawerContent, NEmpty, NInpu
 import { api } from '@/api/client';
 import { confirmCompletion } from '@/issues/confirmCompletion';
 import { copyText } from '@/clipboard';
-import { STATUS_LABELS, TYPE_LABELS, hasStoryPoints, toOptions, type IssueDetail, type IssuePriority, type IssueStatus, type IssueSummary } from '@/api/issues';
+import { PRIORITY_LABELS, STATUS_LABELS, TYPE_LABELS, hasStoryPoints, toOptions, type IssueDetail, type IssuePriority, type IssueStatus, type IssueSummary } from '@/api/issues';
 import { BACKLOG, SPRINT_TYPES, toSprintId, type Sprint } from '@/api/sprints';
 import EditablePoints from '@/issues/EditablePoints.vue';
 import IssueAssigneeSelect from '@/issues/IssueAssigneeSelect.vue';
@@ -349,6 +349,49 @@ async function patchRow(issue: IssueSummary, fields: Partial<Pick<IssueSummary, 
   }
 }
 
+// 勾選批次修改（使用者要求）：只改簡單欄位（狀態、優先度、負責人、Sprint），說明不能批次改；
+// 範圍同拖曳搬移，只算看得到的勾選；值已一樣的跳過，改 Done 的照常逐張確認未完成的 Sub-task
+type BatchFields = Partial<Pick<IssueSummary, 'sprint_id' | 'priority' | 'assignee_id' | 'status'>>;
+const batchSaving = ref(false);
+const batchPriorityOptions = toOptions(PRIORITY_LABELS);
+const batchAssigneeOptions = computed(() => [{ label: '未指派', value: 'none' as number | 'none' }, ...people.assigneeOptions]);
+function differs(issue: IssueSummary, fields: BatchFields) {
+  if ('sprint_id' in fields) return fields.sprint_id === null ? !inBacklog(issue) : issue.sprint_id !== fields.sprint_id;
+  return (Object.keys(fields) as (keyof BatchFields)[]).some((k) => issue[k] !== fields[k]);
+}
+async function batchPatch(fields: BatchFields) {
+  if (!auth.canEdit || batchSaving.value) return;
+  const targets = issues.value.filter((i) => visibleSelected.value.has(i.key) && !savingRows.has(i.key) && differs(i, fields));
+  if (!targets.length) { message.info('勾選的工單已經是這個值'); return; }
+  batchSaving.value = true;
+  for (const t of targets) savingRows.add(t.key);
+  editingRow.value = null;
+  loadSeq++;
+  loading.value = false;
+  let ok = 0;
+  const failed: string[] = [];
+  try {
+    for (const t of targets) {
+      try {
+        if (fields.status === 'done' && !(await confirmCompletion(t.key))) continue;
+        const updated = await api<IssueDetail>('PATCH', `/issues/${t.key}`, fields);
+        if (disposed) return;
+        onUpdated(updated);
+        ok++;
+      } catch (e) {
+        failed.push(`${t.key}：${(e as Error).message}`);
+      }
+    }
+    if (ok) message.success(`已更新 ${ok} 張`);
+    if (failed.length) message.error(`${failed.length} 張沒改成功：${failed.join('；')}`);
+  } finally {
+    for (const t of targets) savingRows.delete(t.key);
+    batchSaving.value = false;
+    pendingLoad = true;
+    flushLoad();
+  }
+}
+
 async function createSprint() {
   try {
     const s = await api<Sprint>('POST', '/sprints', {});
@@ -439,7 +482,17 @@ onBeforeUnmount(offChange);
         </span>
       <template v-if="auth.canEdit" #actions>
         <template v-if="selected.size">
-          <span class="muted" data-testid="selected-count">已勾選 {{ visibleSelected.size }} 張，拖到其他區塊一起移<template v-if="hiddenSelectedCount">（另有 {{ hiddenSelectedCount }} 張被收合或篩選隱藏，不會一起移）</template></span>
+          <span class="muted" data-testid="selected-count">已勾選 {{ visibleSelected.size }} 張，可批次修改或拖到其他區塊一起移<template v-if="hiddenSelectedCount">（另有 {{ hiddenSelectedCount }} 張被收合或篩選隱藏，不會一起改）</template></span>
+          <span class="batch-edit" data-testid="batch-edit">
+            <n-select :value="null" :options="statusOptions" size="small" placeholder="改狀態" aria-label="批次改狀態" :disabled="!visibleSelected.size || batchSaving" data-testid="batch-status"
+              @update:value="(v: IssueStatus) => batchPatch({ status: v })" />
+            <n-select :value="null" :options="batchPriorityOptions" size="small" placeholder="改優先度" aria-label="批次改優先度" :disabled="!visibleSelected.size || batchSaving" data-testid="batch-priority"
+              @update:value="(v: IssuePriority) => batchPatch({ priority: v })" />
+            <n-select :value="null" :options="batchAssigneeOptions" :render-label="renderPersonLabel" size="small" filterable placeholder="改負責人" aria-label="批次改負責人" :disabled="!visibleSelected.size || batchSaving" data-testid="batch-assignee"
+              @update:value="(v: number | 'none') => batchPatch({ assignee_id: v === 'none' ? null : v })" />
+            <n-select :value="null" :options="moveOptions" size="small" placeholder="移到 Sprint" aria-label="批次移到 Sprint" :disabled="!visibleSelected.size || batchSaving" data-testid="batch-sprint"
+              @update:value="(v: number | 'backlog') => batchPatch({ sprint_id: toSprintId(v) })" />
+          </span>
           <n-button size="small" data-testid="copy-selected" :disabled="!visibleSelected.size" @click="copySelected">複製單號與標題</n-button>
           <n-button size="small" @click="selected.clear()">取消勾選</n-button>
         </template>
@@ -704,6 +757,8 @@ onBeforeUnmount(offChange);
 .priority-head { flex: 0 0 var(--iini-col-priority); }
 .assignee-head { flex: 0 0 140px; }
 .checkbox-slot { flex: 0 0 16px; }
+.batch-edit { display: inline-flex; gap: 6px; }
+.batch-edit .n-select { width: 120px; }
 .row.row--drop-target { border-top: 2px solid var(--iini-accent); }
 
 /* 展開鈕：每列最左邊固定留一欄（沒有子任務的列放空位），各列的欄位才會對齊 */
