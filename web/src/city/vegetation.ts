@@ -13,12 +13,13 @@ export function bambooGeometry(leaves: boolean): THREE.BufferGeometry {
     const angle = stem * 2.4, x = Math.cos(angle) * 0.19, z = Math.sin(angle) * 0.19;
     const height = 1.8 + stem * 0.15;
     if (!leaves) {
-      parts.push(new THREE.CylinderGeometry(0.018, 0.032, height, 7).translate(x, height / 2, z));
-      for (let y = 0.3; y < height; y += 0.3) parts.push(new THREE.CylinderGeometry(0.037, 0.037, 0.035, 7).translate(x, y, z));
+      // 細桿五邊、不封口（2026-12-04 效能：兩座竹林各 90 叢，原本七邊加封口佔一般城市主畫面約八成三角形）
+      parts.push(new THREE.CylinderGeometry(0.018, 0.032, height, 5, 1, true).translate(x, height / 2, z));
+      for (let y = 0.3; y < height; y += 0.3) parts.push(new THREE.CylinderGeometry(0.037, 0.037, 0.035, 5, 1, true).translate(x, y, z));
     } else {
       for (let tier = 0; tier < 3; tier++) for (let leaf = 0; leaf < 5; leaf++) {
         const a = angle + tier * 1.8 + leaf * 0.32;
-        const blade = new THREE.SphereGeometry(1, 5, 3).scale(0.035, 0.23, 0.012);
+        const blade = new THREE.SphereGeometry(1, 4, 2).scale(0.035, 0.23, 0.012);
         blade.rotateZ(0.7 + leaf * 0.2).rotateY(a);
         blade.translate(x + Math.cos(a) * (0.16 + leaf * 0.035), height - 0.12 - tier * 0.3, z + Math.sin(a) * (0.16 + leaf * 0.035));
         parts.push(blade);
