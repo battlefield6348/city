@@ -135,16 +135,32 @@ import {
   LABOR_QUOTA,
   laborFactoryBoxes,
   laborSpawnPoint,
+  MINE_COOLDOWN_SEC,
   mineOreOnce,
   nearestOreNode,
   nearLaborDoor,
+  nearLaborToolbox,
   provokeLaborGuards,
+  refillPickaxe,
   startInmateSentence,
   stepLaborFactory,
   toggleLaborDoor,
   type LaborFactoryState,
+  type RollCallPhase,
 } from './laborFactory';
 import { makeLaborFactoryView, type LaborFactoryView } from './laborFactoryModel';
+import { makeShockFxRig, type ShockFxRig } from './shockFx';
+import {
+  addJunkToVoid,
+  createVoidJunkyard,
+  enterVoidJunkyard,
+  leaveVoidJunkyard,
+  stepVoidJunkyard,
+  VOID_UFO_CHANCE,
+  type JunkKind,
+  type VoidJunkyardState,
+} from './voidJunkyard';
+import { makeVoidJunkyardView, type VoidJunkyardView } from './voidJunkyardModel';
 import { HOME_UPPER_SOFA_LOCAL, makeHomeSofaBuddyView, nearHomeSofaBuddy, nearHomeUpperSofa, type HomeSofaBuddyView } from './homeSofaBuddy';
 import { makePlayerPigView, type PlayerPigView } from './homePigModel';
 import { inCone, swarmStep, type Follower } from './pigHorde';
@@ -175,7 +191,7 @@ import { BlobShadows, type Blob } from './blobShadows';
 import { flowDir, flowField, navGrid, type NavGrid } from './navGrid';
 import { beachLat, beachWorld, nearLounger, sandAt, shoreAt } from './beach';
 import { createSkyUfo, type SkyUfoController } from './skyUfo';
-import { createPilotUfo, type PilotUfoController, type PilotUfoTarget } from './pilotUfo';
+import { createPilotUfo, createRemoteUfoView, type PilotUfoController, type PilotUfoTarget, type RemoteUfoView } from './pilotUfo';
 import { LIFE as FIREWORK_LIFE, PATTERNS, shellEvents, shellsAt, type Shell } from './fireworks';
 import { FireworksView, shellBurst, type FireworksAt } from './fireworksModel';
 import { cafePath, insideCafe, nearSeat } from './cafe';
@@ -1916,12 +1932,14 @@ export interface CitySceneEvents {
   rush?: (info: RushHud | null) => void;
   rushHit?: (cause: KnockCause) => void; // 被打回起點了：是被什麼打的（S180）
   rushBell?: (at: number) => void; // 自己按了開賣鈴：電腦時間 at 開搶，CityView 送給大家 // PS5 開賣搶購賽（S180）：只給在賣場裡的人，沒事是 null
-  ufoAbductToAiCity?: () => void; // UFO 5% 稀有機率把玩家吸走強制傳送到 AI 城市
+  ufoAbductToAiCity?: (mode: 'labor' | 'city') => void; // 電腦控制 UFO 把玩家吸走強制送往另一座城市或 AI 城勞改集中營
   ufoWarpCity?: () => void; // 駕駛 UFO 按 R 高速噴射躍遷至 AI 城市（或飛回原城市）
-  ufoAbductPeer?: (targetConnId: number) => void; // 駕駛 UFO 用光束吸走其他在線玩家，通知對方傳送離開
+  ufoAbductPeer?: (targetConnId: number, toVoid: boolean) => void; // 駕駛 UFO 用光束吸走其他在線玩家，通知對方送勞改或異世界蟲洞
   laborStatus?: (info: LaborHud | null) => void; // AI 城勞改集中營服刑進度 HUD
   laborAlert?: (text: string, tone?: 'warn' | 'danger') => void; // 星際警衛 RPG 對話警示
   laborMineFx?: (fx: { gotOre: boolean; chancePct: number; mined: number; quota: number; seq: number }) => void; // 挖礦專屬遊戲畫面揮鎬回饋
+  electricShock?: (durationMs: number) => void; // 集中營卡通高壓電擊 X 光骷髏畫面特效
+  voidMode?: (info: { active: boolean; items: number; portalDist: number; purpleFlash?: boolean } | null) => void; // 異世界無重力垃圾場 HUD 與強烈紫光過場
 }
 
 export interface LaborHud {
@@ -1930,6 +1948,12 @@ export interface LaborHud {
   quota: number;
   currentSwings: number;
   lastChancePct: number | null;
+  mineCooldown: number;
+  mineCooldownMax: number;
+  pickaxeDurability: number;
+  underSpotlight: boolean;
+  rollCallPhase: RollCallPhase;
+  rollCallLeft: number;
   forceDoorStrikes: number;
   maxStrikes: number;
   doorOpen: boolean;
@@ -2016,6 +2040,7 @@ interface Peer {
   lastPigKind?: PigFormKind | null;
   pigActSeq?: number;
   venomTimer?: number;
+  ufoView?: RemoteUfoView | null; // 遠端玩家駕駛的 3D UFO（含白藍／PPP 紫光柱同步）
 }
 
 /** 幾何的表面積（S201 挑車身零件用）：照車款原件快取，補車、叫車重畫時不用每次重掃三角形 */
@@ -2823,6 +2848,19 @@ export class CityScene {
   private laborRespawnPending = false;
   private laborLastPos = new THREE.Vector2();
   private laborMineSeq = 0;
+  private shockFx: ShockFxRig | null = null;
+  private voidJunkyard: VoidJunkyardState = createVoidJunkyard();
+  private voidJunkyardView: VoidJunkyardView | null = null;
+  private voidReturnEye = new THREE.Vector3();
+  private voidSavedBg: THREE.Color | THREE.Texture | null = null;
+  private voidSavedFog: THREE.Fog | THREE.FogExp2 | null = null;
+  private voidSavedThirdPerson = false;
+  private readonly voidBgBlack = new THREE.Color(0x010105);
+  private readonly voidFogBlack = new THREE.FogExp2(0x020209, 0.011);
+  private voidHiddenChildren = new Map<THREE.Object3D, boolean>();
+  private pppTimes: number[] = [];
+  private voidFlashTimer = 0;
+  private voidHudEmitAt = 0;
   private homeSofaBuddyView: HomeSofaBuddyView | null = null; // 一樓寵物豬（S199）
   private homeCat: HomeCat | null = null; // 一樓窗邊 OIIA 貓咪（S199）
   private pigForm = false; // /pig 玩家變身大豬（從住家走出來自動變回人類並冒煙，/people 手動變回人類）
@@ -4104,13 +4142,36 @@ export class CityScene {
     if (w.m === 'walk' && this.odm && this.leviT !== null) w.lv = 1; // 旋轉斬：別人照畫
     const oa = this.odm?.anchor;
     if (w.m === 'walk' && oa) w.oa = [Math.round(oa.x * 100) / 100, Math.round(oa.y * 100) / 100, Math.round(oa.z * 100) / 100]; // 鉤索釘點：別人也畫得到繩子
+    if (w.m === 'walk' && this.voidJunkyard.active) {
+      const vp = this.voidJunkyard.player;
+      w.vd = [
+        Math.round(vp.x * 100) / 100,
+        Math.round(vp.y * 100) / 100,
+        Math.round(vp.z * 100) / 100,
+      ];
+    }
     return w;
   }
 
   private stateWire(): PeerWire {
     const a = this.avatarName ?? undefined;
-    if (this.mode !== 'walk' || this.flight || this.seaPilot) return { m: 'orbit', a }; // 變成海怪時人不畫（別人看到的是那隻海怪）
     const r2 = (n: number) => Math.round(n * 100) / 100;
+    // 駕駛 UFO 最優先廣播（不受 orbit 進場 flight、開車、搭機等狀態遮蔽，確保所有玩家即時看見飛碟與光柱）
+    if (this.pilotUfo) {
+      const p = this.pilotUfo.position;
+      const head = Math.atan2(-Math.sin(this.camera.rotation.y), -Math.cos(this.camera.rotation.y));
+      return {
+        m: 'walk',
+        x: r2(p.x),
+        z: r2(p.z),
+        h: r2(head),
+        j: 0,
+        p: 'idle',
+        a,
+        uf: [r2(p.y), this.pilotUfo.beamActive ? (this.pilotUfo.purpleMode ? 2 : 1) : 0],
+      };
+    }
+    if (this.mode !== 'walk' || this.flight || this.seaPilot) return { m: 'orbit', a }; // 變成海怪時人不畫（別人看到的是那隻海怪）
     const ws = this.wanted.stars || undefined; // 載具上才送，同車的人當共犯（shareStars）
     const hs = this.piloting && this.heli?.state;
     if (hs) return { m: 'heli', x: r2(hs.x), z: r2(hs.z), h: r2(hs.heading), j: r2(hs.y - this.groundAt(hs)), a, ws };
@@ -4175,7 +4236,7 @@ export class CityScene {
       this.peers.set(id, p);
     }
     // 名字來自伺服器補的帳號 id，不是對方送的；用 textContent 不當 HTML
-    p.name.textContent = name;
+    p.name.textContent = state.ufo ? `🛸 ${name}` : name;
     // 自己剛打中的人倒地了：命中標記換成大的
     const at = this.recentHits.get(id);
     if (state.pose === 'die' && p.state.pose !== 'die' && at !== undefined && performance.now() / 1000 - at < KILL_WINDOW) {
@@ -4381,6 +4442,7 @@ export class CityScene {
     this.dropPeerCar(p);
     if (p.kaiju) dropKaiju(p.kaiju);
     if (p.pigView) { p.pigView.dispose(); p.pigView = null; }
+    if (p.ufoView) { p.ufoView.dispose(); p.ufoView = null; }
     if (p.beam) disposeBeam(p.beam);
     if (p.rope) this.scene.remove(p.rope);
     if (p.leviFlash) disposeLeviFlash(p.leviFlash);
@@ -4490,7 +4552,43 @@ export class CityScene {
   }
 
   private updatePeers(dt: number) {
+    const tNow = performance.now() / 1000;
     for (const [id, p] of this.peers) {
+      const peerVoid = p.state.mode === 'walk' && !!p.state.voidPos;
+      if (this.voidJunkyard.active) {
+        if (!peerVoid) {
+          if (p.rig) p.rig.root.visible = false;
+          if (p.ufoView) p.ufoView.root.visible = false;
+          if (p.pigView) p.pigView.root.visible = false;
+          p.tag.visible = false;
+          continue;
+        }
+        const vp = p.state.voidPos!;
+        if (p.rig) {
+          p.rig.root.visible = true;
+          p.rig.root.scale.setScalar(1);
+          p.rig.root.position.set(vp.x, vp.y - 0.35, vp.z);
+          p.rig.root.rotation.set(
+            (tNow * 1.15 + id) % (Math.PI * 2),
+            (tNow * 0.88 + id * 1.7) % (Math.PI * 2),
+            (tNow * 1.32 + id * 2.3) % (Math.PI * 2)
+          );
+          setPose(p.rig, 'idle');
+          applySwimPose(p.rig.root, true, false, tNow + id);
+        }
+        if (p.ufoView) p.ufoView.root.visible = false;
+        if (p.pigView) p.pigView.root.visible = false;
+        p.tag.visible = true;
+        p.tag.position.set(vp.x, vp.y + 0.55, vp.z);
+        continue;
+      } else if (peerVoid) {
+        if (p.rig) p.rig.root.visible = false;
+        if (p.ufoView) p.ufoView.root.visible = false;
+        if (p.pigView) p.pigView.root.visible = false;
+        p.tag.visible = false;
+        continue;
+      }
+      p.tag.visible = true;
       const helm = this.peerAtHelm(id) || this.peerInCombiner(p.state); // 合體出擊中（S207）跟掌舵一樣不畫人與名牌
       const target = predict(p.state, p.motion, performance.now() / 1000 - p.at);
       p.shown = approach(p.shown, target, dt);
@@ -4537,6 +4635,24 @@ export class CityScene {
         // 泡湯（S122）：畫在池底只露頭肩；位置本來就照池底高度，rest 確保對方送的層不對時也不會浮在水面上
         if (p.state.rest === 'soak') p.rig.root.position.y = Math.min(p.rig.root.position.y, SPRING.floor + Math.max(0, p.lift));
         p.rig.root.visible = !helm;
+      }
+      if (p.state.mode === 'walk' && p.state.ufo && !helm) {
+        // 遠端玩家駕駛 UFO：隱藏人形、顯示 3D 發光飛碟與即時白藍／PPP 紫光柱，並直接結束本輪避免名牌被蓋掉
+        if (p.rig) p.rig.root.visible = false;
+        if (p.pigView) p.pigView.root.visible = false;
+        if (p.held) p.held = swapHeld(this.scene, p.held, null);
+        if (!p.ufoView) {
+          p.ufoView = createRemoteUfoView();
+          this.scene.add(p.ufoView.root);
+        }
+        p.ufoView.root.visible = true;
+        p.ufoView.update(x, p.state.ufo.y, z, heading, ground, p.state.ufo.beam, dt);
+        p.tag.visible = true;
+        p.tag.position.set(x, p.state.ufo.y + 1.55, z);
+        continue;
+      } else if (p.ufoView) {
+        p.ufoView.dispose();
+        p.ufoView = null;
       }
       const peerPig = p.state.mode === 'walk' && !!p.state.pig && !helm && !p.kaiju;
       const nextKind: PigFormKind | null = peerPig ? (p.state.pig ?? 'pink') : null;
@@ -6364,10 +6480,14 @@ export class CityScene {
     this.dropOdmView();
     this.endNpc(); // 召喚的人回俯瞰，電腦怪獸收掉（shortcut）
     this.shove = null; // 被保鏢推到一半回俯瞰（S195）
-    if (this.laborFactory?.inmateMode || this.laborRespawnPending) {
-      if (this.laborFactory) abortInmateSentence(this.laborFactory);
+    if (this.voidJunkyard.active) {
+      this.leaveVoidMode(false);
+    }
+    if (this.laborFactory) {
+      abortInmateSentence(this.laborFactory);
       this.laborRespawnPending = false;
-      this.emitLaborStatus();
+      this.events.laborStatus?.(null);
+      this.events.promptLabel?.(null, false);
     }
     if (this.mode !== 'walk' || !this.orbitPose) return;
     const pose = this.orbitPose;
@@ -6744,9 +6864,15 @@ export class CityScene {
     this.events.laborStatus?.({
       inmate: f.inmateMode,
       mined: f.mined,
-      quota: LABOR_QUOTA,
+      quota: f.quota,
       currentSwings: f.currentSwings,
       lastChancePct: f.lastChancePct,
+      mineCooldown: f.mineCooldown,
+      mineCooldownMax: MINE_COOLDOWN_SEC,
+      pickaxeDurability: f.pickaxeDurability,
+      underSpotlight: f.underSpotlight,
+      rollCallPhase: f.rollCallPhase,
+      rollCallLeft: Math.max(0, f.rollCallTimer),
       forceDoorStrikes: f.forceDoorStrikes,
       maxStrikes: FORCE_DOOR_KILL_LIMIT,
       doorOpen: f.doorOpen,
@@ -6756,17 +6882,67 @@ export class CityScene {
     });
   }
 
+  private handleLaborMine(oreId: number) {
+    if (!this.laborFactory) return;
+    const res = mineOreOnce(this.laborFactory, oreId);
+    if (res.blocked === 'cooldown') return;
+    if (res.blocked === 'rollcall') {
+      this.emitLaborStatus();
+      this.applyLaborBatonDamage(res.rollCallDamage, 'rollcall');
+      this.events.laborAlert?.(res.message, 'danger');
+      return;
+    }
+    if (res.blocked === 'broken' || res.blocked === 'depleted') {
+      this.events.pigReact?.('flee', res.message);
+      return;
+    }
+    this.laborMineSeq += 1;
+    this.emitLaborStatus();
+    this.events.laborMineFx?.({
+      gotOre: res.gotOre,
+      chancePct: res.chancePct,
+      mined: this.laborFactory.mined,
+      quota: this.laborFactory.quota,
+      seq: this.laborMineSeq,
+    });
+    if (res.pickaxeBroke) {
+      this.events.laborAlert?.('🔨 啪！你的十字鎬敲斷柄了！快去牆角發光換鎬站按 E 領新鎬！', 'warn');
+    }
+    this.events.pigReact?.(res.gotOre ? 'happy' : 'flee', res.message);
+  }
+
+  private triggerLaborShock(durationMs = 720) {
+    if (!this.laborFactory) return;
+    if (!this.shockFx) {
+      this.shockFx = makeShockFxRig();
+      this.scene.add(this.shockFx.root);
+    }
+    const fc = this.laborFactory.center;
+    let bestG = this.laborFactory.guards[0]!;
+    let bestD = Infinity;
+    for (const g of this.laborFactory.guards) {
+      const d = Math.hypot(fc.x + g.x - this.eye.x, fc.z + g.z - this.eye.z);
+      if (d < bestD) { bestD = d; bestG = g; }
+    }
+    const from = new THREE.Vector3(fc.x + bestG.x, this.groundAt(fc, 0) + 0.55, fc.z + bestG.z);
+    const to = new THREE.Vector3(this.eye.x, this.feet() + 0.36, this.eye.z);
+    this.shockFx.trigger(from, to, durationMs / 1000);
+    this.events.electricShock?.(durationMs);
+  }
+
   private laborExecutePlayer(reason: string) {
     if (!this.laborFactory || this.dead !== null) return;
     this.laborRespawnPending = true;
+    this.triggerLaborShock(950);
     this.events.laborAlert?.(reason, 'danger');
     this.hp = 0;
     this.events.hp(0, true);
     this.die('hit', { by: null, how: 'punch' });
   }
 
-  private applyLaborBatonDamage(damage: number, reason: 'idle' | 'aggro') {
+  private applyLaborBatonDamage(damage: number, reason: 'idle' | 'aggro' | 'rollcall') {
     if (!this.laborFactory || this.dead !== null) return;
+    this.triggerLaborShock(720);
     this.hp = Math.max(0, this.hp - damage);
     this.hurtAt = performance.now() / 1000;
     this.events.hp(this.hp, true);
@@ -6775,17 +6951,19 @@ export class CityScene {
       this.laborRespawnPending = true;
       this.events.laborAlert?.(
         reason === 'aggro'
-          ? '🚨 你被星際警衛亂棍打死了！復活後繼續關在勞改集中營服刑！'
-          : '🚨 你發呆太久被星際警衛敲暈了！復活後繼續關在勞改集中營服刑！',
+          ? '⚡ 你被星際警衛高壓電擊處決了！復活後繼續關在勞改集中營服刑！'
+          : reason === 'rollcall'
+            ? '⚡ 突擊點名違規被高壓電暈了！復活後繼續關在勞改集中營服刑！'
+            : '⚡ 你發呆太久被星際警衛電暈了！復活後繼續關在勞改集中營服刑！',
         'danger'
       );
       this.die('hit', { by: null, how: 'punch' });
       return;
     }
     if (reason === 'idle') {
-      this.events.laborAlert?.('🚨 星際警衛：「發呆超過 20 秒還不動？門口警衛給我賞他一記電擊警棍！」（快移動去敲礦！）', 'danger');
-    } else {
-      this.events.laborAlert?.('🚨 星際警衛正在追殺你！交礦前絕不開門，想活命快跑或按 Q 強制中離！', 'danger');
+      this.events.laborAlert?.('⚡ 星際警衛：「發呆超過 20 秒還不動？高壓電擊伺候！」（快移動去敲礦！）', 'danger');
+    } else if (reason === 'aggro') {
+      this.events.laborAlert?.('⚡ 星際警衛高壓電擊追殺中！交礦前絕不開門，想活命快跑或按 Q 強制中離！', 'danger');
     }
   }
 
@@ -6830,9 +7008,182 @@ export class CityScene {
     );
   }
 
+  /** 進入異世界無重力垃圾場（預設第三人稱，可隨時按 V 切換第一／三人稱）。 */
+  enterVoidMode(withFlash = false) {
+    if (this.voidJunkyard.active) return;
+    if (withFlash) {
+      this.voidFlashTimer = 0.85;
+      this.events.voidMode?.({
+        active: false,
+        items: this.voidJunkyard.items.length,
+        portalDist: 24,
+        purpleFlash: true,
+      });
+      return;
+    }
+    this.voidFlashTimer = 0;
+    if (this.pilotUfo) this.exitPilotUfo();
+    if (this.driving) this.getOut(false);
+    if (this.laborFactory?.inmateMode) {
+      abortInmateSentence(this.laborFactory);
+      this.emitLaborStatus();
+    }
+    if (this.mode !== 'walk') {
+      this.orbitPose = { position: this.camera.position.clone(), target: this.controls.target.clone() };
+      this.controls.enabled = false;
+      this.flight = null;
+      this.setMode('walk');
+      this.applyView(WALK_VIEW);
+      this.giveStarter();
+    }
+    this.voidReturnEye.copy(this.eye);
+    this.voidSavedBg = this.scene.background;
+    this.voidSavedFog = this.scene.fog as THREE.Fog | THREE.FogExp2 | null;
+    this.voidSavedThirdPerson = this.thirdPerson;
+    this.thirdPerson = true; // 預設先用第三人稱看自己 360° 亂飄，隨時可按 V 切回第一人稱！
+
+    if (!this.voidJunkyardView) {
+      this.voidJunkyardView = makeVoidJunkyardView(this.voidJunkyard);
+      this.scene.add(this.voidJunkyardView.root);
+    }
+
+    const peerRoots = new Set<THREE.Object3D>();
+    for (const p of this.peers.values()) {
+      if (p.rig) peerRoots.add(p.rig.root);
+      peerRoots.add(p.tag);
+    }
+    this.voidHiddenChildren.clear();
+    for (const child of this.scene.children) {
+      if (
+        child === this.voidJunkyardView.root ||
+        child === this.avatar?.root ||
+        child instanceof THREE.Light ||
+        peerRoots.has(child)
+      ) {
+        continue;
+      }
+      this.voidHiddenChildren.set(child, child.visible);
+      child.visible = false;
+    }
+    for (const r of this.resRigs.values()) r.root.visible = false;
+    for (const s of this.signs) s.visible = false;
+    for (const t of this.stationTags) t.visible = false;
+
+    this.scene.background = this.voidBgBlack;
+    this.scene.fog = this.voidFogBlack;
+    enterVoidJunkyard(this.voidJunkyard);
+    this.voidJunkyardView.root.visible = true;
+    this.holster();
+    this.eye.set(0, 0, 0);
+    this.camera.position.set(0, 0.5, 3.6);
+    this.camera.lookAt(0, 1.8, -24);
+    this.events.voidMode?.({
+      active: true,
+      items: this.voidJunkyard.items.length,
+      portalDist: 24,
+    });
+    this.events.pigReact?.('flee', '🟣 你墜入了純黑無重力的「異世界蟲洞垃圾場」！按 V 切換第一／三人稱，WASD 游泳移動，游進前方螺旋黑洞蟲洞或按 Q 返回！');
+  }
+
+  leaveVoidMode(byPortal = false) {
+    if (!this.voidJunkyard.active) return;
+    leaveVoidJunkyard(this.voidJunkyard);
+    if (this.voidJunkyardView) this.voidJunkyardView.root.visible = false;
+    for (const [child, wasVisible] of this.voidHiddenChildren) {
+      child.visible = wasVisible;
+    }
+    this.voidHiddenChildren.clear();
+    this.scene.background = this.voidSavedBg;
+    this.scene.fog = this.voidSavedFog;
+    this.thirdPerson = this.voidSavedThirdPerson;
+    this.camera.rotation.z = 0;
+    this.eye.copy(this.voidReturnEye);
+    this.jumpY = 0;
+    this.jumpV = 0;
+    if (this.avatar) {
+      clearSwimPose(this.avatar.root);
+      this.avatar.root.rotation.set(0, this.avatar.root.rotation.y, 0);
+    }
+    this.events.voidMode?.(null);
+    if (byPortal) {
+      this.events.pigReact?.('happy', '🌀 穿過螺旋黑洞蟲洞，成功從異世界無重力垃圾場返回原城市！');
+    }
+  }
+
+  private stepVoidMode(dt: number) {
+    this.scene.background = this.voidBgBlack;
+    this.scene.fog = this.voidFogBlack;
+    for (const child of this.voidHiddenChildren.keys()) {
+      if (child.visible) child.visible = false;
+    }
+    for (const r of this.resRigs.values()) {
+      if (r.root.visible) r.root.visible = false;
+    }
+
+    const [fw, st] = moveInput(this.keys);
+    const up = (this.keys.has('Space') ? 1 : 0) - (this.keys.has('ShiftLeft') || this.keys.has('ShiftRight') ? 1 : 0);
+    const look = this.camera.getWorldDirection(new THREE.Vector3()).normalize();
+    const right = new THREE.Vector3(-look.z, 0, look.x);
+    if (right.lengthSq() > 1e-6) right.normalize();
+    else right.set(1, 0, 0);
+
+    const vr = stepVoidJunkyard(this.voidJunkyard, dt, {
+      forward: fw,
+      right: st,
+      up,
+      lookX: look.x,
+      lookY: look.y,
+      lookZ: look.z,
+      rightX: right.x,
+      rightZ: right.z,
+    });
+    const p = this.voidJunkyard.player;
+    this.eye.set(p.x, p.y, p.z);
+
+    // 支援按 V 自由切換第一／第三人稱，兩種視角皆享 360°／720° 無重力翻滾體驗
+    if (this.thirdPerson) {
+      const camDist = 2.85 + Math.sin(this.voidJunkyard.clock * 0.9) * 0.35;
+      this.camera.position.set(
+        p.x - look.x * camDist + Math.sin(this.voidJunkyard.clock * 1.1) * 0.22,
+        p.y - look.y * camDist + 0.25 + Math.cos(this.voidJunkyard.clock * 0.95) * 0.2,
+        p.z - look.z * camDist
+      );
+    } else {
+      this.camera.position.copy(this.eye);
+    }
+    this.camera.rotation.z = (this.voidJunkyard.clock * 0.72) % (Math.PI * 2);
+
+    if (this.avatar) {
+      this.avatar.root.visible = this.thirdPerson;
+      this.avatar.root.position.set(p.x, p.y - 0.15, p.z);
+      this.avatar.root.rotation.set(p.rx, p.ry, p.rz);
+      applySwimPose(this.avatar.root, true, false, this.voidJunkyard.clock);
+    }
+    this.voidJunkyardView?.update(this.voidJunkyard, dt);
+
+    const now = performance.now();
+    if (now - this.voidHudEmitAt > 180) {
+      this.voidHudEmitAt = now;
+      const dist = Math.hypot(p.x - this.voidJunkyard.portal.x, p.y - this.voidJunkyard.portal.y, p.z - this.voidJunkyard.portal.z);
+      this.events.voidMode?.({
+        active: true,
+        items: this.voidJunkyard.items.length,
+        portalDist: Math.round(dist),
+      });
+    }
+    if (vr.exitedByPortal) {
+      this.leaveVoidMode(true);
+    }
+  }
+
   /** 召喚並上機駕駛 UFO（entrySwoop=true 用於躍遷抵達 AI 城市後自動無縫銜接在空中開 UFO）。 */
   enterPilotUfo(entrySwoop = false) {
-    if (this.mode !== 'walk') this.enterWalk({ x: 0, z: 0 });
+    if (this.mode !== 'walk') {
+      this.enterWalk({ x: 0, z: 0 });
+      // enterWalk 會啟動俯衝 flight 動畫，直接取消並套用步行視角，避免 stateWire 被判定成 orbit 導致別人看不到 UFO
+      this.flight = null;
+      this.applyView(WALK_VIEW);
+    }
     if (this.pilotUfo) return;
     this.holster(); // 搭乘 UFO 自動把武器收起來，切換為空手模式
     this.pilotUfoBaseFov = this.camera.fov;
@@ -6846,8 +7197,8 @@ export class CityScene {
     this.scene.add(this.pilotUfo.root);
     if (this.avatar) this.avatar.root.visible = false;
     const hint = THEME.neon
-      ? '🛸 UFO 駕駛中（AI 城市）· WASD 飛行 · Space 上升 / Shift 下降 · 按 E 吸人光柱 · 按 R 噴射回原城 · 按 F 離開'
-      : '🛸 UFO 駕駛中 · WASD 飛行 · Space 上升 / Shift 下降 · 按 E 吸人光柱 · 按 R 噴射躍遷 AI 城 · 按 F 離開';
+      ? '🛸 UFO 駕駛中（AI 城）· WASD 飛行 · Space/Shift 升降 · E 吸人光柱 · 連按 PPP 紫光強制送蟲洞 · R 回原城 · F 離開'
+      : '🛸 UFO 駕駛中 · WASD 飛行 · Space/Shift 升降 · E 吸人光柱（25% 送蟲洞）· 連按 PPP 紫光強制送蟲洞 · R 躍遷 AI 城 · F 離開';
     this.events.promptLabel?.(hint, true);
     if (entrySwoop) {
       this.events.pigReact?.('happy', THEME.neon ? '🛸 已高速噴射抵達 AI 城市！可繼續在空中駕駛 UFO' : '🛸 已高速噴射返回原城市！');
@@ -6944,8 +7295,10 @@ export class CityScene {
     if (res.abductedDone) {
       const done = res.abductedDone;
       const nowSec = performance.now() / 1000;
+      const toVoid = ufo.purpleMode || Math.random() < VOID_UFO_CHANCE;
       if (done.kind === 'npc' && this.residents && this.layout) {
-        this.pilotAbductedNpcUntil.set(done.id, nowSec + 3.2); // 先徹底從原地消失，再補到遠處其他街區
+        this.pilotAbductedNpcUntil.set(done.id, nowSec + 3.2);
+        if (toVoid) addJunkToVoid(this.voidJunkyard, 'npc');
         const npc = this.residents.list.find((p) => p.id === done.id);
         const pts = this.layout.districts.map((d) => ({ x: d.x + d.width * 0.5, z: d.z + d.depth * 0.5 }));
         if (npc && pts.length) {
@@ -6958,24 +7311,32 @@ export class CityScene {
           const rig = this.resRigs.get(npc.id);
           if (rig) { rig.shown.x = sp.x; rig.shown.z = sp.z; rig.root.scale.setScalar(1); rig.root.rotation.z = 0; }
         }
-        this.events.pigReact?.('happy', '🛸 成功把 NPC 吸進飛碟帶走！地圖他處已自動補上新 NPC');
+        this.events.pigReact?.('happy', toVoid ? '🟣 強烈紫光把 NPC 丟進「異世界無重力蟲洞」漂浮了！' : '🛸 成功把 NPC 吸進飛碟帶走！地圖他處已自動補上新 NPC');
       } else if (done.kind === 'pig' && this.homePigPen) {
+        if (toVoid) addJunkToVoid(this.voidJunkyard, 'pig');
         replenishPigInShelter(this.homePigPen, done.id);
-        this.events.pigReact?.('happy', '🛸 成功把小豬吸進飛碟送走了！豬圈自動補滿 6 隻 🐷');
+        this.events.pigReact?.('happy', toVoid ? '🟣 小豬被吸入「異世界無重力蟲洞」失重漂浮了！🐷' : '🛸 成功把小豬吸進飛碟送走了！豬圈自動補滿 6 隻 🐷');
       } else if (done.kind === 'car' && this.traffic) {
+        if (toVoid) addJunkToVoid(this.voidJunkyard, 'car');
         const car = this.traffic.state.cars[done.id];
         if (car) this.pilotAbductedCarUntil.set(car, nowSec + 20);
-        this.events.pigReact?.('happy', '🛸 成功把整台汽車吸進飛碟帶走了！🚗');
+        this.events.pigReact?.('happy', toVoid ? '🟣 整台汽車被拋進「異世界無重力蟲洞」翻滾了！🚗' : '🛸 成功把整台汽車吸進飛碟帶走了！🚗');
       } else if (done.kind === 'animal') {
+        if (toVoid) addJunkToVoid(this.voidJunkyard, 'animal');
         const idx = this.wildlife.animals.findIndex((a) => a.id === done.id);
         if (idx >= 0) this.wildlife.animals.splice(idx, 1);
         const view = this.wildlifeViews.get(done.id);
         if (view) { view.dispose(); this.wildlifeViews.delete(done.id); }
-        this.events.pigReact?.('happy', '🛸 成功把小動物吸進飛碟送走了！');
+        this.events.pigReact?.('happy', toVoid ? '🟣 小動物被吸入「異世界無重力蟲洞」漂浮了！' : '🛸 成功把小動物吸進飛碟送走了！');
       } else if (done.kind === 'peer') {
         this.pilotAbductedPeerUntil.set(done.id, nowSec + 8);
-        this.events.ufoAbductPeer?.(done.id);
-        this.events.pigReact?.('happy', '🛸 成功用強力光束把玩家吸進飛碟強制送往另一座城市了！');
+        this.events.ufoAbductPeer?.(done.id, toVoid);
+        this.events.pigReact?.(
+          'happy',
+          toVoid
+            ? '🟣 強烈紫光直接把玩家吸進「異世界無重力蟲洞」亂飄了！'
+            : '🛸 成功用強力光束把玩家吸進飛碟強制送往 AI 城勞改集中營了！'
+        );
       }
     }
 
@@ -13260,17 +13621,7 @@ export class CityScene {
       }
       const ore = nearestOreNode(this.laborFactory, this.eye, this.feet());
       if (ore) {
-        const res = mineOreOnce(this.laborFactory, ore.id);
-        this.laborMineSeq += 1;
-        this.emitLaborStatus();
-        this.events.laborMineFx?.({
-          gotOre: res.gotOre,
-          chancePct: res.chancePct,
-          mined: this.laborFactory.mined,
-          quota: LABOR_QUOTA,
-          seq: this.laborMineSeq,
-        });
-        this.events.pigReact?.(res.gotOre ? 'happy' : 'flee', res.message);
+        this.handleLaborMine(ore.id);
         return;
       }
     }
@@ -13864,6 +14215,13 @@ export class CityScene {
       const cam = this.camera.position;
       this.homePigPenView.update(this.homePigPen, dt, pigAbduct, Math.hypot(cam.x - this.homePigPen.center.x, cam.z - this.homePigPen.center.z) < PIG_LEGS_NEAR);
     }
+    if (this.shockFx) {
+      this.shockFx.update(dt, new THREE.Vector3(this.eye.x, this.feet() + 0.36, this.eye.z));
+    }
+    if (this.voidFlashTimer > 0) {
+      this.voidFlashTimer -= dt;
+      if (this.voidFlashTimer <= 0) this.enterVoidMode(false);
+    }
     if (this.laborFactory && this.laborFactoryView) {
       const moved = Math.hypot(this.eye.x - this.laborLastPos.x, this.eye.z - this.laborLastPos.y) > 0.004;
       this.laborLastPos.set(this.eye.x, this.eye.z);
@@ -13891,8 +14249,14 @@ export class CityScene {
           'warn'
         );
       }
+      if (stepRes.broadcastText) {
+        this.events.laborAlert?.(stepRes.broadcastText, stepRes.broadcastTone);
+      }
       if (stepRes.batonDamage > 0 && stepRes.batonReason) {
         this.applyLaborBatonDamage(stepRes.batonDamage, stepRes.batonReason);
+      }
+      if (stepRes.hudDirty) {
+        this.emitLaborStatus();
       }
       if (this.mode === 'walk' && this.dead === null && this.laborFactory.inmateMode) {
         const clamped = clampInsideLaborFactory(this.laborFactory, this.eye);
@@ -14619,16 +14983,25 @@ export class CityScene {
       if (f.doorUnlocking) return '🔐 金庫多道重鎖旋轉解鎖中（1 秒）…';
       if (f.doorOpen) return '🚪 重型金庫大門（開啟中）· 按 E 關門';
       if (f.inmateMode) {
-        if (f.mined >= LABOR_QUOTA) return `🔓 星際警衛 · 按 E 交出 ${LABOR_QUOTA} 顆礦石並啟動金庫開鎖（1 秒）`;
-        return `🔒 星際警衛鎮守金庫門 · 需交 ${LABOR_QUOTA} 顆礦石（目前 ${f.mined}/${LABOR_QUOTA} · 強開違規 ${f.forceDoorStrikes}/${FORCE_DOOR_KILL_LIMIT}）`;
+        if (f.mined >= f.quota) return `🔓 星際警衛 · 按 E 交出 ${f.quota} 顆礦石並啟動金庫開鎖（1 秒）`;
+        return `🔒 星際警衛鎮守金庫門 · 需交 ${f.quota} 顆礦石（目前 ${f.mined}/${f.quota} · 強開加刑 ${f.forceDoorStrikes}/${FORCE_DOOR_KILL_LIMIT}）`;
       }
       return '🔐 重型金庫大門 · 按 E 解鎖開門（進門會自動反鎖）';
     }
+    if (nearLaborToolbox(this.laborFactory, this.eye, feet) && this.laborFactory) {
+      return this.laborFactory.pickaxeDurability <= 0
+        ? '🔧 換十字鎬補給站 · 按 E 補領全新十字鎬！'
+        : `🔧 換十字鎬補給站 · 按 E 更換全新十字鎬（目前耐久 ${this.laborFactory.pickaxeDurability}）`;
+    }
     if (nearestOreNode(this.laborFactory, this.eye, feet) && this.laborFactory) {
       const f = this.laborFactory;
+      const node = nearestOreNode(this.laborFactory, this.eye, feet)!;
+      const dep = f.oreCooldowns[node.id] ?? 0;
+      if (dep > 0) return `🪫 此礦脈已枯竭（${Math.ceil(dep)} 秒後再生）· 請換別座發光礦石`;
+      if (f.pickaxeDurability <= 0) return '🔨 十字鎬已斷柄！請跑去牆角發光換鎬站按 E 領新鎬';
       const pct = f.lastChancePct !== null ? ` · 上次機率 ${f.lastChancePct}%` : '';
       return f.inmateMode
-        ? `⛏️ 算力礦石 · 按 E（或左鍵）浮動機率敲礦（已採 ${f.mined}/${LABOR_QUOTA} 顆 · 本輪 ${f.currentSwings}/10 下${pct}）`
+        ? `⛏️ 算力礦石 · 按 E（或左鍵）敲礦（已採 ${f.mined}/${f.quota} 顆 · 耐久 ${f.pickaxeDurability}${pct}）`
         : `⛏️ 算力礦石 · 按 E（或左鍵）敲礦（累計 ${f.mined} 顆${pct}）`;
     }
     const wlNear = this.nearbyWildlife();
@@ -15128,7 +15501,7 @@ export class CityScene {
         if (res.action === 'execute') {
           this.emitLaborStatus();
           this.laborExecutePlayer(res.message);
-        } else if (res.action === 'warn') {
+        } else if (res.action === 'warn' || res.action === 'rejected') {
           this.emitLaborStatus();
           this.events.laborAlert?.(res.message, 'danger');
         } else {
@@ -15138,19 +15511,15 @@ export class CityScene {
         }
         return true;
       }
+      if (nearLaborToolbox(this.laborFactory, this.eye, feet)) {
+        const msg = refillPickaxe(this.laborFactory);
+        this.emitLaborStatus();
+        this.events.pigReact?.('happy', msg);
+        return true;
+      }
       const oreNode = nearestOreNode(this.laborFactory, this.eye, feet);
       if (oreNode) {
-        const res = mineOreOnce(this.laborFactory, oreNode.id);
-        this.laborMineSeq += 1;
-        this.emitLaborStatus();
-        this.events.laborMineFx?.({
-          gotOre: res.gotOre,
-          chancePct: res.chancePct,
-          mined: this.laborFactory.mined,
-          quota: LABOR_QUOTA,
-          seq: this.laborMineSeq,
-        });
-        this.events.pigReact?.(res.gotOre ? 'happy' : 'flee', res.message);
+        this.handleLaborMine(oreNode.id);
         return true;
       }
       if (insideLaborFactory(this.laborFactory, this.eye)) {
@@ -19366,14 +19735,15 @@ export class CityScene {
         })
       : [];
     const canAbductPlayer =
-      !THEME.neon &&
       this.mode === 'walk' &&
       this.dead === null &&
       !this.driving &&
       !this.inVehicle &&
       !this.flight &&
       !this.tower &&
-      !this.inHomeNow();
+      !this.pilotUfo &&
+      !this.voidJunkyard.active &&
+      !this.laborFactory?.inmateMode;
     this.skyUfo.update(dt, {
       anchor: { x: this.eye.x, z: this.eye.z },
       cityPoints: ufoCityPoints,
@@ -19386,6 +19756,7 @@ export class CityScene {
     });
     const abductedPigId = this.skyUfo.consumeAbductedPig();
     if (abductedPigId !== null && this.homePigPen) {
+      if (Math.random() < VOID_UFO_CHANCE) addJunkToVoid(this.voidJunkyard, 'pig');
       replenishPigInShelter(this.homePigPen, abductedPigId);
       if (this.home && Math.hypot(this.eye.x - this.home.center.x, this.eye.z - this.home.center.z) < 28) {
         this.events.pigReact?.('flee', '🛸 一隻家豬被 UFO 吸走了！豬圈屋裡立刻又補出一隻新小豬維持 6 隻 🐷');
@@ -19393,6 +19764,7 @@ export class CityScene {
     }
     const abductedNpcId = this.skyUfo.consumeAbductedNpc();
     if (abductedNpcId !== null && this.residents && ufoCityPoints.length > 0) {
+      if (Math.random() < VOID_UFO_CHANCE) addJunkToVoid(this.voidJunkyard, 'npc');
       const npc = this.residents.list.find((p) => p.id === abductedNpcId);
       if (npc) {
         // 立刻在地圖他處補回一位 NPC，確保全城 NPC 數量永遠補滿
@@ -19415,7 +19787,7 @@ export class CityScene {
     if (pAbduct) {
       if (!this.ufoAbductWarned) {
         this.ufoAbductWarned = true;
-        this.events.pigReact?.('flee', '🛸 你被 UFO 的強力光束鎖定了！正在被吸往 AI 城市…');
+        this.events.pigReact?.('flee', '🛸 你被野生 UFO 的強力光束鎖定了！正在被吸往未知空間…');
       }
       if (pAbduct.stage === 'lifting') {
         this.eye.set(pAbduct.x, pAbduct.y + EYE_HEIGHT, pAbduct.z);
@@ -19423,10 +19795,20 @@ export class CityScene {
         this.jumpV = 0;
       } else if (pAbduct.stage === 'done' && !this.ufoAbductTriggered) {
         this.ufoAbductTriggered = true;
-        this.events.ufoAbductToAiCity?.();
+        // 電腦控制 UFO 同樣支援三種隨機去處：25% 太空垃圾場蟲洞、45% AI 城勞改集中營、30% 送往另一座城市
+        const r = Math.random();
+        if (r < VOID_UFO_CHANCE) {
+          this.enterVoidMode(true);
+        } else if (r < 0.7) {
+          if (THEME.neon && this.laborFactory) this.enterLaborFactory(true);
+          else this.events.ufoAbductToAiCity?.('labor');
+        } else {
+          this.events.ufoAbductToAiCity?.('city');
+        }
       }
     } else {
       this.ufoAbductWarned = false;
+      this.ufoAbductTriggered = false;
     }
     const homeCenter = this.home ? this.home.center : null;
     let animals: { id: number; species: AnimalSpecies; x: number; y: number; z: number; heading: number; state: 'roam' | 'sit' | 'follow' | 'fly' | 'leave' }[];
@@ -21228,6 +21610,27 @@ export class CityScene {
     if (this.arcadeCamera || this.suspended) return; // 搭景點航線時城市整個停掉（S205），Alt 標記、Hop 的 E 也不收
     // 組合鍵（Ctrl+S、Ctrl+D…）是瀏覽器或面板的快捷鍵，不算走路
     if (isEditable(e.target)) return;
+    // 連續觸發 P-P-P（1.2 秒內 3 下）：開啟強烈紫光強制送進異世界無重力蟲洞（開 UFO 時切換紫光光束模式）
+    if (e.code === 'KeyP' && !e.repeat && !e.ctrlKey && !e.metaKey && !e.altKey) {
+      const nowMs = performance.now();
+      this.pppTimes = [...this.pppTimes.filter((t) => nowMs - t < 1200), nowMs];
+      if (this.pppTimes.length >= 3) {
+        this.pppTimes = [];
+        if (this.pilotUfo) {
+          const next = !this.pilotUfo.purpleMode;
+          this.pilotUfo.setPurpleMode(next);
+          this.events.pigReact?.(
+            'happy',
+            next
+              ? '🟣 PPP 強烈紫光模式啟動！接下來吸到的玩家與物品將 100% 強制丟進異世界蟲洞！'
+              : '🛸 已切回一般白藍光束（25% 機率送異世界蟲洞、75% 送 AI 城勞改）'
+          );
+        } else if (!this.voidJunkyard.active && this.voidFlashTimer <= 0) {
+          this.enterVoidMode(true);
+        }
+        return;
+      }
+    }
     // 合體出擊中（S207）：人不動，只收空白鍵（按住 1 秒跳過合體動畫）
     if (this.cbRun) {
       if (this.cbPilot) { this.pilotKey(e); return; }
@@ -22665,6 +23068,11 @@ export class CityScene {
 
   // 每格：收這格的嚇人事件、主機判斷車撞人、走一步、畫出來
   private updateResidents(dt: number) {
+    if (this.voidJunkyard.active) {
+      for (const rig of this.resRigs.values()) rig.root.visible = false;
+      this.resThreats = [];
+      return;
+    }
     const r = this.residents;
     if (!r || !this.cityArea) {
       this.resThreats = [];
@@ -27002,6 +27410,7 @@ export class CityScene {
     else if (this.mode === 'walk' && this.showroom) this.stepShowroom(dt); // 改裝展示鏡頭（S224）
     else if (this.mode === 'walk' && this.inHall && !this.driving) this.walkHall(dt);
     else if (this.mode === 'walk' && this.kaiju) this.walkKaiju(dt);
+    else if (this.mode === 'walk' && this.voidJunkyard.active) this.stepVoidMode(dt);
     else if (this.mode === 'walk' && this.pilotUfo) this.flyPilotUfo(dt);
     else if (this.mode === 'walk' && this.piloting) this.flyHeli(dt);
     else if (this.mode === 'walk' && this.seaPilot) this.driveSeaPilot(dt);

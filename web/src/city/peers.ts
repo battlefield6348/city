@@ -68,6 +68,8 @@ export interface PeerState {
   shove: { side: number; age: number } | null; // 正在被夜店保鏢推（S195，ob；哪個保鏢、推了幾秒），別人照它播保鏢動作
   titan: boolean; // 變身的是巨人不是怪獸（S188，kt: 1；kb 是蒸氣爆發的中心）
   npc: NpcKaiju | null; // 他召喚的電腦怪獸（S129，nk；不論他自己在做什麼）
+  ufo?: { y: number; beam: 0 | 1 | 2 }; // 正在駕駛 UFO（uf：[世界高度 y, 0=無光柱 / 1=白藍吸人光柱 / 2=PPP 強烈紫光]）
+  voidPos?: { x: number; y: number; z: number }; // 正在異世界無重力垃圾場漂浮（vd：[x, y, z]）
 }
 
 /** 電腦控制的怪獸（S129）：召喚的人的分頁算好送出來的樣子。 */
@@ -123,6 +125,8 @@ export interface PeerWire {
   rt?: RiteWire; // 參拜動作（S38）：[動作, 開始的電腦時間（毫秒）, 種子, 拜幾拜]，只在走路時送
   ws?: number; // 通緝幾顆星：開車、開飛的、當乘客時才送（同車的人當共犯跟著通緝）
   ob?: ShoveWire; // 被夜店保鏢推（S195）：[哪個保鏢, 推了幾毫秒]，只在走路時送
+  uf?: [number, 0 | 1 | 2]; // 駕駛 UFO 多人同步：[世界高度 y, 0=無光柱 / 1=白藍光柱 / 2=PPP 紫光]
+  vd?: [number, number, number]; // 異世界無重力垃圾場多人同步：[x, y, z]
 }
 
 export const SEND_EVERY = 0.1; // 走路、開車時多久送一次（秒）
@@ -227,7 +231,13 @@ export function parsePeer(data: unknown, variants: number): PeerState | null {
     rite: d.m === 'walk' ? parseRite(d.rt) : null,
     shove: d.m === 'walk' ? parseShove(d.ob) : null,
     stars: int(d.ws, 0, MAX_STARS) ? d.ws : 0,
-    ...(d.m === 'boat' && finite(d.tt) && d.tt >= 0 && d.tt <= TITANIC_END ? { titanic: d.tt } : {})
+    ...(d.m === 'boat' && finite(d.tt) && d.tt >= 0 && d.tt <= TITANIC_END ? { titanic: d.tt } : {}),
+    ...(d.m === 'walk' && Array.isArray(d.uf) && d.uf.length === 2 && finite(d.uf[0]) && (d.uf[1] === 0 || d.uf[1] === 1 || d.uf[1] === 2)
+      ? { ufo: { y: Math.min(Math.max(d.uf[0], -10), 220), beam: d.uf[1] as 0 | 1 | 2 } }
+      : {}),
+    ...(d.m === 'walk' && Array.isArray(d.vd) && d.vd.length === 3 && d.vd.every((n) => finite(n) && Math.abs(n) <= MAX_COORD)
+      ? { voidPos: { x: d.vd[0], y: d.vd[1], z: d.vd[2] } }
+      : {})
   };
 }
 

@@ -51,8 +51,10 @@ export interface PilotUfoController {
   position: THREE.Vector3;
   warping: boolean;
   beamActive: boolean;
+  purpleMode: boolean;
   startWarp(): void;
   toggleBeam(): boolean;
+  setPurpleMode(on: boolean): void;
   abductPose(): PilotUfoAbductPose | null;
   step(dt: number, input: PilotUfoInput): PilotUfoStepResult;
   dispose(): void;
@@ -322,6 +324,7 @@ export function createPilotUfo(startPos: { x: number; y: number; z: number }, st
   let entryTimer = entrySwoop ? 1.2 : 0;
 
   let beamActive = false;
+  let purpleMode = false;
   let lockedTarget: PilotUfoTarget | null = null;
   let abductT = 0;
   let currentAbductPose: PilotUfoAbductPose | null = null;
@@ -336,6 +339,28 @@ export function createPilotUfo(startPos: { x: number; y: number; z: number }, st
     },
     get beamActive() {
       return beamActive;
+    },
+    get purpleMode() {
+      return purpleMode;
+    },
+    setPurpleMode(on: boolean) {
+      purpleMode = on;
+      if (on) {
+        beamActive = true;
+        outerBeamMat.color.setHex(0xa855f7);
+        innerBeamMat.color.setHex(0xf5d0fe);
+        groundDiscMat.color.setHex(0xc084fc);
+        ringMat.color.setHex(0xe879f9);
+        whiteHaloMat.color.setHex(0xc084fc);
+        glowLight.color.setHex(0xa855f7);
+      } else {
+        outerBeamMat.color.setHex(0xbae6fd);
+        innerBeamMat.color.setHex(0xffffff);
+        groundDiscMat.color.setHex(0xe0f2fe);
+        ringMat.color.setHex(0xffffff);
+        whiteHaloMat.color.setHex(0xf8fafc);
+        glowLight.color.setHex(0xe0f2fe);
+      }
     },
     startWarp() {
       if (warping) return;
@@ -543,6 +568,243 @@ export function createPilotUfo(startPos: { x: number; y: number; z: number }, st
     dispose() {
       if (light) light.intensity = 0;
       root.parent?.remove(root);
+      root.traverse((c) => {
+        const mesh = c as THREE.Mesh;
+        if (!mesh.isMesh) return;
+        mesh.geometry?.dispose();
+        if (Array.isArray(mesh.material)) mesh.material.forEach((m) => m.dispose());
+        else mesh.material?.dispose();
+      });
+    },
+  };
+}
+
+export interface RemoteUfoView {
+  root: THREE.Group;
+  update(x: number, y: number, z: number, heading: number, groundY: number, beam: 0 | 1 | 2, dt: number): void;
+  dispose(): void;
+}
+
+/** 給其他在線玩家看到的遠端 UFO 3D 模型（同步機身、高亮度自體發光、雙噴射藍火、懸浮晃動與白藍／PPP 強烈紫光吸人光柱）。 */
+export function createRemoteUfoView(): RemoteUfoView {
+  const root = new THREE.Group();
+  const body = new THREE.Group();
+  root.add(body);
+
+  // 立即顯示的發光飛碟本體（在 ufo.glb 載入完成前也能清楚看到飛碟外型，載入後切換為高亮度 GLB）
+  const fallbackGroup = new THREE.Group();
+  const hullMat = new THREE.MeshStandardMaterial({
+    color: 0xdbeafe,
+    emissive: 0x38bdf8,
+    emissiveIntensity: 0.55,
+    metalness: 0.7,
+    roughness: 0.25,
+  });
+  const hull = new THREE.Mesh(new THREE.CylinderGeometry(0.95, 1.38, 0.36, 24), hullMat);
+  const domeMat = new THREE.MeshBasicMaterial({
+    color: 0x7dd3fc,
+    transparent: true,
+    opacity: 0.9,
+    toneMapped: false,
+  });
+  const dome = new THREE.Mesh(new THREE.SphereGeometry(0.62, 18, 12, 0, Math.PI * 2, 0, Math.PI * 0.55), domeMat);
+  dome.position.y = 0.14;
+  fallbackGroup.add(hull, dome);
+  body.add(fallbackGroup);
+
+  const haloMat = new THREE.MeshBasicMaterial({
+    color: 0xf8fafc,
+    transparent: true,
+    opacity: 0.9,
+    depthWrite: false,
+    toneMapped: false,
+  });
+  const halo = new THREE.Mesh(new THREE.TorusGeometry(1.42, 0.08, 10, 36), haloMat);
+  halo.rotation.x = Math.PI / 2;
+  halo.position.y = -0.04;
+  body.add(halo);
+
+  const coreMat = new THREE.MeshBasicMaterial({
+    color: 0xffffff,
+    transparent: true,
+    opacity: 0.96,
+    depthWrite: false,
+    toneMapped: false,
+  });
+  const core = new THREE.Mesh(new THREE.SphereGeometry(0.42, 14, 10), coreMat);
+  core.scale.set(1.35, 0.48, 1.35);
+  core.position.y = -0.28;
+  body.add(core);
+
+  // 雙噴射器藍火尾焰（讓遠方玩家一眼辨識有人在開飛碟）
+  const thrusterMat = new THREE.MeshBasicMaterial({
+    color: 0x38bdf8,
+    transparent: true,
+    opacity: 0.85,
+    depthWrite: false,
+    toneMapped: false,
+  });
+  const thrusterCoreMat = new THREE.MeshBasicMaterial({
+    color: 0xe0f2fe,
+    transparent: true,
+    opacity: 0.95,
+    depthWrite: false,
+    toneMapped: false,
+  });
+  const flames: THREE.Group[] = [];
+  for (const sx of [-0.46, 0.46]) {
+    const fg = new THREE.Group();
+    fg.position.set(sx, -0.02, -1.05);
+    const outer = new THREE.Mesh(new THREE.ConeGeometry(0.22, 1.05, 12), thrusterMat);
+    outer.rotation.x = -Math.PI / 2;
+    outer.position.z = -0.52;
+    const inner = new THREE.Mesh(new THREE.ConeGeometry(0.11, 0.72, 10), thrusterCoreMat);
+    inner.rotation.x = -Math.PI / 2;
+    inner.position.z = -0.36;
+    fg.add(outer, inner);
+    body.add(fg);
+    flames.push(fg);
+  }
+
+  const beamGroup = new THREE.Group();
+  beamGroup.visible = false;
+  root.add(beamGroup);
+
+  const outerBeamMat = new THREE.MeshBasicMaterial({
+    color: 0xbae6fd,
+    transparent: true,
+    opacity: 0.48,
+    side: THREE.DoubleSide,
+    depthWrite: false,
+    toneMapped: false,
+  });
+  const outerBeam = new THREE.Mesh(new THREE.CylinderGeometry(0.62, 2.05, 1, 20, 1, true), outerBeamMat);
+  outerBeam.position.y = -0.5;
+  beamGroup.add(outerBeam);
+
+  const innerBeamMat = new THREE.MeshBasicMaterial({
+    color: 0xffffff,
+    transparent: true,
+    opacity: 0.68,
+    side: THREE.DoubleSide,
+    depthWrite: false,
+    toneMapped: false,
+  });
+  const innerBeam = new THREE.Mesh(new THREE.CylinderGeometry(0.32, 1.02, 1, 16, 1, true), innerBeamMat);
+  innerBeam.position.y = -0.5;
+  beamGroup.add(innerBeam);
+
+  const discMat = new THREE.MeshBasicMaterial({
+    color: 0xe0f2fe,
+    transparent: true,
+    opacity: 0.72,
+    side: THREE.DoubleSide,
+    depthWrite: false,
+    toneMapped: false,
+  });
+  const disc = new THREE.Mesh(new THREE.CircleGeometry(2.1, 24), discMat);
+  disc.rotation.x = -Math.PI / 2;
+  beamGroup.add(disc);
+
+  const ringMat = new THREE.MeshBasicMaterial({
+    color: 0xffffff,
+    transparent: true,
+    opacity: 0.85,
+    depthWrite: false,
+    toneMapped: false,
+  });
+  const beamRings: THREE.Mesh[] = [];
+  for (let i = 0; i < 3; i++) {
+    const r = new THREE.Mesh(new THREE.TorusGeometry(0.9, 0.045, 8, 24), ringMat);
+    r.rotation.x = Math.PI / 2;
+    beamGroup.add(r);
+    beamRings.push(r);
+  }
+
+  const loader = new GLTFLoader();
+  loader.load(
+    `${import.meta.env.BASE_URL}${UFO_MODEL_URL}`,
+    (gltf) => {
+      const model = gltf.scene;
+      const box = new THREE.Box3().setFromObject(model);
+      const sz = box.getSize(new THREE.Vector3());
+      const maxDim = Math.max(sz.x, sz.y, sz.z, 1e-4);
+      model.scale.setScalar(2.85 / maxDim);
+      model.rotation.y = -Math.PI / 2;
+      const box2 = new THREE.Box3().setFromObject(model);
+      model.position.sub(box2.getCenter(new THREE.Vector3()));
+      // 保留模型原色並給予自體微光，白天與黑夜 AI 城市都清楚可見
+      model.traverse((c) => {
+        const mesh = c as THREE.Mesh;
+        if (!mesh.isMesh || !mesh.material) return;
+        const boost = (m: THREE.Material) => {
+          const cloned = m.clone();
+          if ('emissive' in cloned && cloned.emissive instanceof THREE.Color) {
+            const orig = 'color' in cloned && cloned.color instanceof THREE.Color ? cloned.color : new THREE.Color(0xffffff);
+            const isLightPart = /Свет|Турбо|Экран|Полосы/i.test(cloned.name || '');
+            cloned.emissive.copy(orig);
+            (cloned as THREE.MeshStandardMaterial).emissiveIntensity = isLightPart ? 0.65 : 0.22;
+          }
+          return cloned;
+        };
+        mesh.material = Array.isArray(mesh.material) ? mesh.material.map(boost) : boost(mesh.material);
+      });
+      fallbackGroup.visible = false;
+      body.add(model);
+    },
+    undefined,
+    () => {}
+  );
+
+  let clock = 0;
+  let lastBeam: 0 | 1 | 2 = 0;
+  let curY: number | null = null;
+
+  return {
+    root,
+    update(x: number, y: number, z: number, heading: number, groundY: number, beam: 0 | 1 | 2, dt: number) {
+      clock += dt;
+      curY = curY === null ? y : curY + (y - curY) * Math.min(1, dt * 12);
+      root.position.set(x, curY + Math.sin(clock * 2.6) * 0.09, z);
+      body.rotation.y = heading;
+      const pulse = 0.86 + 0.14 * Math.sin(clock * 4.8);
+      haloMat.opacity = 0.9 * pulse;
+      for (const fg of flames) {
+        fg.scale.set(1, 1, 0.8 + 0.35 * Math.sin(clock * 16));
+      }
+      beamGroup.visible = beam > 0;
+      if (beam !== lastBeam) {
+        lastBeam = beam;
+        if (beam === 2) {
+          outerBeamMat.color.setHex(0xa855f7);
+          innerBeamMat.color.setHex(0xf5d0fe);
+          discMat.color.setHex(0xc084fc);
+          ringMat.color.setHex(0xe879f9);
+          haloMat.color.setHex(0xc084fc);
+        } else {
+          outerBeamMat.color.setHex(0xbae6fd);
+          innerBeamMat.color.setHex(0xffffff);
+          discMat.color.setHex(0xe0f2fe);
+          ringMat.color.setHex(0xffffff);
+          haloMat.color.setHex(0xf8fafc);
+        }
+      }
+      if (beam > 0) {
+        const beamH = Math.max(1.4, curY - groundY);
+        outerBeam.scale.set(1, beamH, 1);
+        outerBeam.position.y = -beamH * 0.5;
+        innerBeam.scale.set(1, beamH, 1);
+        innerBeam.position.y = -beamH * 0.5;
+        disc.position.y = -beamH + 0.05;
+        for (let i = 0; i < beamRings.length; i++) {
+          const frac = (clock * 1.0 + i / beamRings.length) % 1;
+          beamRings[i]!.position.y = -beamH * (1 - frac);
+          beamRings[i]!.scale.setScalar(1.45 - frac * 0.85);
+        }
+      }
+    },
+    dispose() {
+      root.removeFromParent();
       root.traverse((c) => {
         const mesh = c as THREE.Mesh;
         if (!mesh.isMesh) return;

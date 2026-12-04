@@ -460,6 +460,15 @@ const tipStyle = computed(() => {
 
 // 第一人稱行走：orbit 俯瞰、choose 等著點地面、walk 行走；locked 是游標鎖住（滑鼠在轉頭）
 const cityMode = ref<CityMode>('orbit');
+watch(cityMode, (m) => {
+  if (m !== 'walk') {
+    // 強制按 Q 切離行走模式時，立刻清空所有勞改採礦畫面、十字鎬工具與廣播提示
+    laborHud.value = null;
+    laborMineFx.value = null;
+    laborPickSwing.value = false;
+    clearLaborDialog();
+  }
+});
 const locked = ref(false);
 const cookView = ref(false); // 料理鏡頭（S186）：不鎖游標，不顯示「點一下繼續走」
 // 靠近車可以按 F 上車、開車中的按鍵提示（場景有變才通知）
@@ -469,9 +478,17 @@ const laborHud = shallowRef<LaborHud | null>(null); // AI 城 UFO 勞改集中�
 const laborDialog = ref<{ text: string; tone: 'warn' | 'danger' } | null>(null);
 const laborMineFx = ref<{ gotOre: boolean; chancePct: number; mined: number; quota: number; seq: number } | null>(null);
 const laborPickSwing = ref(false);
+const shockOverlay = ref(false);
+const voidHud = ref<{ active: boolean; items: number; portalDist: number; purpleFlash?: boolean } | null>(null);
 let laborDialogTimer: ReturnType<typeof setTimeout> | undefined;
 let laborMineFxTimer: ReturnType<typeof setTimeout> | undefined;
 let laborPickTimer: ReturnType<typeof setTimeout> | undefined;
+let shockOverlayTimer: ReturnType<typeof setTimeout> | undefined;
+const triggerElectricShock = (ms = 720) => {
+  shockOverlay.value = true;
+  if (shockOverlayTimer) clearTimeout(shockOverlayTimer);
+  shockOverlayTimer = setTimeout(() => { shockOverlay.value = false; }, ms);
+};
 const showLaborDialog = (text: string, tone: 'warn' | 'danger' = 'warn') => {
   laborDialog.value = { text, tone };
   if (laborDialogTimer) clearTimeout(laborDialogTimer);
@@ -494,6 +511,7 @@ onBeforeUnmount(() => {
   if (laborDialogTimer) clearTimeout(laborDialogTimer);
   if (laborMineFxTimer) clearTimeout(laborMineFxTimer);
   if (laborPickTimer) clearTimeout(laborPickTimer);
+  if (shockOverlayTimer) clearTimeout(shockOverlayTimer);
 });
 const rushHit = shallowRef<{ cause: KnockCause; n: number } | null>(null); // 被打回起點的特效（換 n 重播）
 const promptLabel = ref<string | null>(null); // 好市多／住家的動態提示（場景每格算，有變才送）
@@ -727,9 +745,19 @@ onMounted(async () => {
       promptAlone.value = alone;
     },
     rush: (info) => (rushHud.value = info),
-    laborStatus: (info) => (laborHud.value = info),
+    laborStatus: (info) => {
+      laborHud.value = info;
+      if (!info) {
+        // 離開集中營或按 Q 中離：立刻清空所有採礦畫面、特效與警衛廣播
+        laborMineFx.value = null;
+        laborPickSwing.value = false;
+        clearLaborDialog();
+      }
+    },
     laborAlert: (text, tone) => showLaborDialog(text, tone ?? 'warn'),
     laborMineFx: (fx) => triggerLaborMineFx(fx),
+    electricShock: (ms) => triggerElectricShock(ms),
+    voidMode: (info) => (voidHud.value = info),
     rushHit: (cause) => (rushHit.value = { cause, n: (rushHit.value?.n ?? 0) + 1 }),
     rushBell: (at) => { if (!sendCity({ rushStart: at })) message.warning('連線中斷，只有你這邊會開賣'); }, // 開賣鈴（S180）：大家一起改時間
     springBoard: () => { springBoardOpen.value = true; },
@@ -748,7 +776,10 @@ onMounted(async () => {
       sofaBuddyOpen.value = true;
     },
     wildlifeFeed: (id) => { sendCity({ wf: id }); },
-    ufoAbductPeer: (targetId) => { sendCity({ ua: targetId }); },
+    ufoAbductPeer: (targetId, toVoid) => {
+      sendCity({ ua: targetId, dst: toVoid ? 'void' : 'labor' });
+      dropPeer(targetId); // 立刻從 UFO 駕駛員的城市畫面移除被吸走的玩家
+    },
     pigReact: (reaction, msg) => {
       if (reaction === 'angry') message.warning(msg, { duration: 3200 });
       else if (reaction === 'flee') message.info(msg, { duration: 2600 });
@@ -864,11 +895,22 @@ onMounted(async () => {
     },
     tv: (s) => (homeTv.value = s), // 歌單自己換到下一首（S184）：場景已經套用，這裡記下來放進城市狀態同步出去
     clubTv: (s) => (clubTv.value = s), // 夜店歌單自己換下一首（S185），同上
-    ufoAbductToAiCity: () => {
-      if (aiCityTeamId === null || cityTeam === aiCityTeamId) return;
-      message.warning('🛸 你被 UFO 吸進飛碟，強制送去 AI 城市勞改礦場打工了！', { duration: 4000 });
-      try { sessionStorage.setItem('iini-city-ufo-labor', '1'); } catch { /* ignore */ }
-      const targetHref = router.resolve({ name: 'city', query: { team: String(aiCityTeamId) } }).href;
+    ufoAbductToAiCity: (mode) => {
+      const goingToAi = aiCityTeamId !== null && cityTeam !== aiCityTeamId;
+      const targetTeam = mode === 'labor' ? (aiCityTeamId !== null ? String(aiCityTeamId) : '0') : goingToAi ? String(aiCityTeamId) : '0';
+      if (mode === 'labor' && aiCityTeamId === null) return;
+      ufoAbductingOut = true;
+      sendCity({ m: 'off' }); // 先廣播離線讓原城市所有玩家立刻看不到自己殘影
+      if (mode === 'labor') {
+        message.warning('🛸 你被電腦 UFO 吸進飛碟，強制送去 AI 城市勞改集中營了！', { duration: 4000 });
+        try { sessionStorage.setItem('iini-city-ufo-labor', '1'); } catch { /* ignore */ }
+      } else {
+        message.warning(
+          goingToAi ? '🛸 你被電腦 UFO 吸進飛碟，直接空投到 AI 城市了！' : '🛸 你被電腦 UFO 吸進飛碟，送回原城市了！',
+          { duration: 4000 }
+        );
+      }
+      const targetHref = router.resolve({ name: 'city', query: { team: targetTeam } }).href;
       window.setTimeout(() => { window.location.assign(targetHref); }, 450);
     },
     ufoWarpCity: () => {
@@ -1509,6 +1551,16 @@ function sendChat(text: string) {
     else message.info(res.msg);
     return;
   }
+  if (cmd === '/void' || cmd === '/junk' || cmd === '/垃圾場' || cmd === '/異世界') {
+    chatOpen.value = false;
+    scene.value?.enterVoidMode(true);
+    return;
+  }
+  if (cmd === '/back' || cmd === '/exitvoid') {
+    chatOpen.value = false;
+    scene.value?.leaveVoidMode(true);
+    return;
+  }
   if (!sendCity({ chat: text })) return message.warning('連線中斷，訊息沒送出去');
   addChat(auth.user?.display_name ?? '我', text);
   scene.value?.say(null, text);
@@ -1555,6 +1607,10 @@ function setMap(open: boolean) {
 }
 function onPhoneKey(e: KeyboardEvent) {
   if (isEditable(e.target) || e.ctrlKey || e.metaKey || e.altKey || e.repeat) return;
+  if (e.code === 'KeyX' && laborDialog.value) {
+    clearLaborDialog();
+    return;
+  }
   if (e.code === 'KeyX' && doraDialog.value && doraDialog.value.tone === 'sass') {
     clearDoraDialog();
     return;
@@ -1635,6 +1691,7 @@ watch(openKey, (key, prev) => {
 interface OnlinePeer {
   user: number;
   mode: PeerMode;
+  ufo?: boolean;
   hidden: boolean;
   seen: number;
   events: number; // 這一秒內收了幾個車流事件
@@ -1647,7 +1704,7 @@ const MODE_LABELS: Partial<Record<PeerMode, string>> = { orbit: '俯瞰', walk: 
 const roster = computed(() => {
   void onlineVersion.value;
   // canFollow：在城裡的才跟得到（俯瞰的人在城裡沒有位置）
-  return [...online].map(([id, p]) => ({ id, name: people.nameOf(p.user), mode: MODE_LABELS[p.mode], canFollow: p.mode !== 'orbit' })).sort((a, b) => a.name.localeCompare(b.name));
+  return [...online].map(([id, p]) => ({ id, name: people.nameOf(p.user), mode: p.ufo ? '🛸 開 UFO' : MODE_LABELS[p.mode], canFollow: p.mode !== 'orbit' })).sort((a, b) => a.name.localeCompare(b.name));
 });
 function dropPeer(id: number) {
   kitchen.drop(id);
@@ -1707,23 +1764,39 @@ const offCity = !PLAY ? () => {} : onCity((e) => {
     scene.value?.setPilotWire(e.from, (e.data as { cp: unknown }).cp);
     return;
   }
-  // 其他玩家開 UFO 用光束吸走我：獨立一則 { ua: targetConnId }，必須在 parsePeer 之前攔截，否則會被當成壞資料丟棄
+  // 其他玩家開 UFO 用光束吸走某位玩家：獨立一則 { ua: targetConnId }，必須在 parsePeer 之前攔截，否則會被當成壞資料丟棄
   if (e.data && typeof e.data === 'object' && 'ua' in e.data) {
+    const targetConnId = (e.data as { ua?: unknown }).ua;
     const myConnId = connectionId();
-    if (myConnId !== null && (e.data as { ua?: unknown }).ua === myConnId) {
+    if (typeof targetConnId === 'number' && targetConnId !== myConnId) {
+      // 原城市其他旁觀玩家也立刻把被吸走的人從場景與在線清單移除，絕不留下原地殘影
+      dropPeer(targetConnId);
+      return;
+    }
+    if (myConnId !== null && targetConnId === myConnId) {
+      const dst = (e.data as { dst?: unknown }).dst;
+      if (dst === 'void') {
+        sendCity({ m: 'off' });
+        message.warning('🟣 你被 UFO 強烈紫光吸進「異世界無重力垃圾場」了！', { duration: 4000 });
+        scene.value?.enterVoidMode(true);
+        return;
+      }
       const goingToAi = aiCityTeamIdRef.value !== null && cityTeam !== aiCityTeamIdRef.value;
       const targetTeam = goingToAi ? String(aiCityTeamIdRef.value) : '0';
+      // 立刻停止本城狀態廣播並送出離線封包，確保原城市所有人馬上看到自己消失
+      ufoAbductingOut = true;
+      sendCity({ m: 'off' });
       if (goingToAi) {
         try { sessionStorage.setItem('iini-city-ufo-labor', '1'); } catch { /* ignore */ }
       }
       message.warning(
         goingToAi
-          ? '🛸 你被其他玩家的 UFO 吸進飛碟，強制送去 AI 城市勞改礦場打工了！'
+          ? '🛸 你被其他玩家的 UFO 吸進飛碟，強制送去 AI 城市勞改集中營打工了！'
           : '🛸 你被其他玩家的 UFO 光束吸進飛碟，強制送回原城市了！',
         { duration: 4000 }
       );
       const targetHref = router.resolve({ name: 'city', query: { team: targetTeam } }).href;
-      window.setTimeout(() => { window.location.assign(targetHref); }, 550);
+      window.setTimeout(() => { window.location.assign(targetHref); }, 450);
     }
     return;
   }
@@ -1748,8 +1821,9 @@ const offCity = !PLAY ? () => {} : onCity((e) => {
   const s = parsePeer(e.data, CAR_VARIANTS);
   if (!s || s.mode === 'off') return dropPeer(e.from);
   const prev = online.get(e.from);
-  if (!prev || prev.mode !== s.mode || prev.hidden !== s.hidden) onlineVersion.value++;
-  const peer: OnlinePeer = { user: e.user, mode: s.mode, hidden: s.hidden, seen: performance.now(), events: prev?.events ?? 0 };
+  const isUfo = !!s.ufo;
+  if (!prev || prev.mode !== s.mode || !!prev.ufo !== isUfo || prev.hidden !== s.hidden) onlineVersion.value++;
+  const peer: OnlinePeer = { user: e.user, mode: s.mode, ufo: isUfo, hidden: s.hidden, seen: performance.now(), events: prev?.events ?? 0 };
   race.receive(e.from, e.data); // 比賽（S88-4）：主持人帶 rc、報名的人帶 rp
   online.set(e.from, peer);
   scene.value?.setPeer(e.from, people.nameOf(e.user), s.avatar ?? avatarOf({ id: e.user, avatar: null }), s);
@@ -1849,7 +1923,8 @@ const offCity = !PLAY ? () => {} : onCity((e) => {
 });
 let lastSent = '';
 let rushTick = false;
-let inGuild = false; // 已經告訴大家自己進公會了（送過 off）
+let inGuild = false;
+let ufoAbductingOut = false; // 已經告訴大家自己進公會了（送過 off）
 let sentAt = 0;
 let budgetAt = 0;
 // 還沒送出去的車流事件、打中的人（斷線、重連中送不出去時留著）
@@ -1882,7 +1957,7 @@ const presence = !PLAY ? undefined : setInterval(() => {
   if (!sc) return;
   // 進了冒險者公會（S130，使用者要求）：不在城市裡了——送一次 off 讓別人把自己的角色、在線名單拿掉，之後不送城市狀態；
   // 公會裡的位置是另外一則 {guild}（guild/presence.ts）。關掉公會就照常送，角色從市政大樓門口回來
-  if (guildOpen.value) {
+  if (guildOpen.value || ufoAbductingOut) {
     if (!inGuild && sendCity({ m: 'off' })) inGuild = true;
     lastSent = '';
     return;
@@ -2118,7 +2193,7 @@ onBeforeUnmount(offChange);
         >
           <template v-if="laborHud.inmate">
             <div class="labor-hud-title">
-              {{ laborHud.guardAggro ? '🚨 星際衛兵追殺中！' : laborHud.mined >= laborHud.quota ? '💎 已湊滿 6 顆礦石！快找門口星際衛兵按 E 交礦開鎖' : '🔒 AI 算力勞改集中營 · 交出 6 顆礦石才准開金庫門' }}
+              {{ laborHud.guardAggro ? '🚨 星際警衛追殺中！' : laborHud.mined >= laborHud.quota ? `💎 已湊滿 ${laborHud.quota} 顆礦石！快找門口星際警衛按 E 交礦開鎖` : `🔒 AI 算力勞改集中營 · 交出 ${laborHud.quota} 顆礦石才准開金庫門` }}
             </div>
             <div class="labor-hud-bar">
               <div
@@ -2128,9 +2203,12 @@ onBeforeUnmount(offChange);
             </div>
             <div class="labor-hud-meta">
               <span>已採礦石 {{ laborHud.mined }} / {{ laborHud.quota }} 顆</span>
-              <span>本輪敲擊 {{ laborHud.currentSwings }} / 10 下<template v-if="laborHud.lastChancePct !== null">（上次 {{ laborHud.lastChancePct }}%）</template></span>
-              <span v-if="laborHud.forceDoorStrikes > 0" class="labor-hud-strike">強開門違規 {{ laborHud.forceDoorStrikes }} / {{ laborHud.maxStrikes }}</span>
-              <span class="labor-hud-hint">走向礦石按 E 敲礦 · 唯一中離：按 Q</span>
+              <span :class="{ 'labor-hud-strike': laborHud.pickaxeDurability <= 0 }">
+                {{ laborHud.pickaxeDurability <= 0 ? '🔨 十字鎬已斷（去牆角工具箱領新鎬）' : `⛏️ 十字鎬耐久 ${laborHud.pickaxeDurability}` }}
+              </span>
+              <span v-if="laborHud.underSpotlight" class="labor-hud-strike">🔦 被探照燈照到（成功率減半！）</span>
+              <span v-if="laborHud.forceDoorStrikes > 0" class="labor-hud-strike">強開門加刑 {{ laborHud.forceDoorStrikes }} / {{ laborHud.maxStrikes }}</span>
+              <span class="labor-hud-hint">唯一中離：按 Q</span>
             </div>
           </template>
           <template v-else-if="laborHud.doorUnlocking">
@@ -2146,11 +2224,15 @@ onBeforeUnmount(offChange);
             </div>
           </template>
         </div>
-        <!-- 勞改挖礦專屬遊戲畫面：工業警戒框＋右下第一人稱賽博十字鎬＋敲礦機率爆擊浮字 -->
+        <!-- 勞改挖礦專屬遊戲畫面：工業警戒框＋突擊點名 123 木頭人橫幅＋右下手持賽博十字鎬與 0.5 秒冷卻條 -->
         <template v-if="PLAY && cityMode === 'walk' && laborHud?.inmate && !dead">
           <div class="labor-game-frame" aria-hidden="true">
             <div class="labor-caution-strip labor-caution-strip--top" />
             <div class="labor-caution-strip labor-caution-strip--bottom" />
+          </div>
+          <div v-if="laborHud.rollCallPhase !== 'none'" class="labor-rollcall-banner" :class="laborHud.rollCallPhase === 'freeze' ? 'is-freeze' : 'is-prep'" role="alert">
+            <template v-if="laborHud.rollCallPhase === 'prep'">🚨 突擊點名預告：1、2、3 木頭人！快停下（{{ laborHud.rollCallLeft.toFixed(1) }}s）</template>
+            <template v-else>🛑 全體立正不准動！（剩 {{ laborHud.rollCallLeft.toFixed(1) }}s · 偷動沒收礦石＋電擊！）</template>
           </div>
           <div v-if="laborMineFx" :key="laborMineFx.seq" class="labor-mine-pop" :class="laborMineFx.gotOre ? 'is-hit' : laborMineFx.chancePct === 0 ? 'is-zero' : 'is-miss'">
             <template v-if="laborMineFx.gotOre">💎 採下算力礦石 +1！（機率 {{ laborMineFx.chancePct }}% · {{ laborMineFx.mined }}/{{ laborMineFx.quota }}）</template>
@@ -2158,15 +2240,50 @@ onBeforeUnmount(offChange);
             <template v-else>⛏️ 噹！差一點（本次機率 {{ laborMineFx.chancePct }}%）· 繼續按 E</template>
           </div>
           <div class="labor-pick-stage" aria-hidden="true">
-            <div class="labor-pick-prompt" :class="{ 'is-ready': laborHud.mined >= laborHud.quota }">
-              {{ laborHud.mined >= laborHud.quota ? '🔓 已挖滿 6 顆！轉身找門口星際警衛按 E 交礦開金庫門' : '⛏️ 勞改挖礦模式 · 靠近發光礦石按 E（或左鍵）揮鎬！' }}
+            <div class="labor-pick-prompt" :class="{ 'is-ready': laborHud.mined >= laborHud.quota, 'is-broken': laborHud.pickaxeDurability <= 0 }">
+              {{ laborHud.pickaxeDurability <= 0 ? '🔨 十字鎬斷了！快去東北牆角黃色工具箱按 E 領新鎬' : laborHud.mined >= laborHud.quota ? `🔓 已挖滿 ${laborHud.quota} 顆！轉身找門口星際警衛按 E 交礦開金庫門` : '⛏️ 勞改挖礦模式 · 靠近發光礦石按 E（或左鍵）揮鎬！' }}
             </div>
-            <div class="labor-pickaxe" :class="{ 'is-swing': laborPickSwing }">
-              <span class="labor-pick-icon">⛏️</span>
+            <div class="labor-pickaxe" :class="{ 'is-swing': laborPickSwing, 'is-broken': laborHud.pickaxeDurability <= 0 }">
+              <span class="labor-pick-icon">{{ laborHud.pickaxeDurability <= 0 ? '🔨' : '⛏️' }}</span>
               <span v-if="laborPickSwing" class="labor-pick-spark">✦</span>
+            </div>
+            <div class="labor-pick-cd">
+              <div
+                class="labor-pick-cd-fill"
+                :style="{ width: `${Math.max(0, Math.min(100, (1 - laborHud.mineCooldown / laborHud.mineCooldownMax) * 100))}%` }"
+              />
             </div>
           </div>
         </template>
+        <!-- 集中營卡通高壓電擊 X 光骷髏畫面（如圖 1：黑鋸齒爆裂＋黃骷髏閃爍） -->
+        <div v-if="shockOverlay" class="shock-overlay" aria-hidden="true">
+          <svg viewBox="0 0 240 240" class="shock-skull-svg">
+            <polygon fill="#050505" points="120,8 136,44 170,18 164,58 208,46 184,84 230,92 192,120 230,148 184,156 208,194 164,182 170,222 136,196 120,232 104,196 70,222 76,182 32,194 56,156 10,148 48,120 10,92 56,84 32,46 76,58 70,18 104,44" />
+            <circle cx="120" cy="64" r="21" fill="#fde047" />
+            <rect x="107" y="75" width="26" height="14" rx="3" fill="#fde047" />
+            <circle cx="112" cy="63" r="5" fill="#050505" />
+            <circle cx="128" cy="63" r="5" fill="#050505" />
+            <rect x="117" y="70" width="6" height="5" fill="#050505" />
+            <line x1="120" y1="90" x2="120" y2="148" stroke="#fde047" stroke-width="8" stroke-linecap="round" />
+            <path d="M98,104 Q120,98 142,104 M98,116 Q120,110 142,116 M98,128 Q120,122 142,128" stroke="#fde047" stroke-width="5.5" fill="none" stroke-linecap="round" />
+            <ellipse cx="120" cy="152" rx="19" ry="9" fill="#fde047" />
+            <path d="M98,104 L62,126 M142,104 L178,126 M110,158 L86,204 M130,158 L154,204" stroke="#fde047" stroke-width="7.5" stroke-linecap="round" />
+          </svg>
+        </div>
+        <!-- 進入太空垃圾場：純視覺旋轉模糊蟲洞渦流轉場（無文字） -->
+        <div v-if="voidHud?.purpleFlash" class="void-wormhole-warp" aria-hidden="true">
+          <div class="void-vortex-swirl" />
+          <div class="void-vortex-ring" />
+          <div class="void-vortex-core" />
+        </div>
+        <div v-if="voidHud?.active" class="void-hud" role="status">
+          <div class="void-hud-title">🟣 異世界無重力垃圾場（無限漂浮空間）</div>
+          <div class="void-hud-meta">
+            <span>漂浮物品 {{ voidHud.items }} 件</span>
+            <span>距離回程蟲洞 {{ voidHud.portalDist }} m</span>
+            <span>按 V 切換第一／三人稱 · WASD 游泳 · Space 上浮 · Shift 下潛 · 游進蟲洞或按 Q 返回</span>
+          </div>
+        </div>
         <city-race v-if="PLAY && cityMode === 'walk'" :race="race" :kinds="trackKinds" :me="connectionId()" :name-of="nameOfConn" />
         <div v-if="lapTimer && cityMode === 'walk' && !dead" class="lap-timer" data-testid="city-lap-timer">
           <div class="lap-title">{{ lapTimer.kind === 'car' ? '汽車賽道' : '越野賽道' }} · 第 {{ lapTimer.lap }} 圈</div>
@@ -2337,10 +2454,10 @@ onBeforeUnmount(offChange);
             <button
               type="button"
               class="dora-rpg-close"
-              title="關閉警示"
+              title="按 X 或點擊關閉警示"
               @click="clearLaborDialog"
             >
-              ✕
+              按 X / ✕
             </button>
           </div>
         </Teleport>
@@ -3930,6 +4047,176 @@ onBeforeUnmount(offChange);
   font-size: 34px;
   color: #38bdf8;
   text-shadow: 0 0 14px #facc15;
+}
+.labor-pick-prompt.is-broken {
+  border-color: #ef4444;
+  color: #fca5a5;
+  background: rgba(69, 10, 10, 0.92);
+}
+.labor-pickaxe.is-broken {
+  opacity: 0.55;
+  filter: grayscale(0.7);
+}
+.labor-pick-cd {
+  width: 112px;
+  height: 7px;
+  border-radius: 999px;
+  background: rgba(15, 23, 42, 0.85);
+  border: 1px solid rgba(148, 163, 184, 0.45);
+  overflow: hidden;
+}
+.labor-pick-cd-fill {
+  height: 100%;
+  background: linear-gradient(90deg, #f59e0b, #4ade80);
+  transition: width 0.06s linear;
+}
+.labor-rollcall-banner {
+  position: fixed;
+  top: 158px;
+  left: 50%;
+  transform: translateX(-50%);
+  z-index: 29;
+  pointer-events: none;
+  padding: 10px 22px;
+  border-radius: 12px;
+  font-size: 17px;
+  font-weight: 900;
+  letter-spacing: 0.04em;
+  color: #ffffff;
+  background: rgba(180, 83, 9, 0.94);
+  border: 2px solid #facc15;
+  box-shadow: 0 10px 28px rgba(0, 0, 0, 0.5);
+}
+.labor-rollcall-banner.is-freeze {
+  background: rgba(153, 27, 27, 0.96);
+  border-color: #f87171;
+  animation: labor-pop-rise 0.2s ease-out;
+}
+.shock-overlay {
+  position: fixed;
+  inset: 0;
+  z-index: 42;
+  pointer-events: none;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  background: radial-gradient(circle, rgba(250, 204, 21, 0.14) 20%, rgba(5, 5, 5, 0.72) 100%);
+  box-shadow: inset 0 0 70px #facc15;
+  animation: shock-flicker 0.09s steps(2) infinite;
+}
+.shock-skull-svg {
+  width: min(290px, 56vw);
+  height: auto;
+  opacity: 0.9;
+  filter: drop-shadow(0 0 22px #fde047);
+  animation: shock-jitter 0.06s linear infinite;
+}
+@keyframes shock-flicker {
+  0% { opacity: 0.95; }
+  100% { opacity: 0.42; }
+}
+@keyframes shock-jitter {
+  0% { transform: translate(-5px, -3px) scale(1.03); }
+  50% { transform: translate(5px, 3px) scale(0.97); }
+  100% { transform: translate(-3px, 4px) scale(1.02); }
+}
+.void-wormhole-warp {
+  position: fixed;
+  inset: 0;
+  z-index: 45;
+  pointer-events: none;
+  overflow: hidden;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  background: radial-gradient(circle, rgba(2, 2, 12, 0.45) 0%, rgba(12, 6, 36, 0.92) 70%, #020208 100%);
+  backdrop-filter: blur(18px);
+  animation: wormhole-backdrop-in 0.85s ease-in forwards;
+}
+.void-vortex-swirl {
+  position: absolute;
+  width: 170vmax;
+  height: 170vmax;
+  border-radius: 50%;
+  background:
+    repeating-conic-gradient(
+      from 0deg,
+      rgba(168, 85, 247, 0.62) 0deg 18deg,
+      rgba(59, 130, 246, 0.58) 18deg 34deg,
+      rgba(2, 2, 10, 0.2) 34deg 52deg,
+      rgba(232, 121, 249, 0.55) 52deg 68deg,
+      rgba(15, 23, 42, 0.15) 68deg 90deg
+    );
+  filter: blur(14px);
+  animation: wormhole-spin-zoom 0.85s cubic-bezier(0.35, 0, 0.2, 1) forwards;
+}
+.void-vortex-ring {
+  position: absolute;
+  width: 92vmin;
+  height: 92vmin;
+  border-radius: 50%;
+  border: 14px solid rgba(96, 165, 250, 0.72);
+  box-shadow: 0 0 60px rgba(168, 85, 247, 0.95), inset 0 0 55px rgba(59, 130, 246, 0.85);
+  filter: blur(8px);
+  animation: wormhole-ring-pull 0.85s ease-in forwards;
+}
+.void-vortex-core {
+  position: absolute;
+  width: 24vmin;
+  height: 24vmin;
+  border-radius: 50%;
+  background: radial-gradient(circle, #000000 55%, rgba(59, 130, 246, 0.55) 85%, transparent 100%);
+  filter: blur(5px);
+  animation: wormhole-core-swallow 0.85s ease-in forwards;
+}
+@keyframes wormhole-backdrop-in {
+  0% { opacity: 0; backdrop-filter: blur(0px); }
+  25% { opacity: 1; backdrop-filter: blur(14px); }
+  100% { opacity: 1; backdrop-filter: blur(26px); }
+}
+@keyframes wormhole-spin-zoom {
+  0% { transform: rotate(0deg) scale(1.65); opacity: 0.25; }
+  55% { transform: rotate(270deg) scale(1.0); opacity: 0.95; }
+  100% { transform: rotate(540deg) scale(0.38); opacity: 1; }
+}
+@keyframes wormhole-ring-pull {
+  0% { transform: rotate(0deg) scale(1.8); opacity: 0.2; }
+  65% { transform: rotate(-180deg) scale(0.85); opacity: 0.95; }
+  100% { transform: rotate(-360deg) scale(0.15); opacity: 0.9; }
+}
+@keyframes wormhole-core-swallow {
+  0% { transform: scale(0.25); opacity: 0.4; }
+  65% { transform: scale(1.1); opacity: 0.95; }
+  100% { transform: scale(6.5); opacity: 1; }
+}
+.void-hud {
+  position: fixed;
+  top: 66px;
+  left: 50%;
+  transform: translateX(-50%);
+  z-index: 28;
+  pointer-events: none;
+  padding: 10px 18px;
+  border-radius: 12px;
+  background: rgba(24, 9, 52, 0.88);
+  border: 1.5px solid rgba(192, 132, 252, 0.85);
+  box-shadow: 0 10px 30px rgba(88, 28, 135, 0.55);
+  color: #f5d0fe;
+  backdrop-filter: blur(6px);
+}
+.void-hud-title {
+  font-size: 14px;
+  font-weight: 900;
+  color: #e879f9;
+}
+.void-hud-meta {
+  margin-top: 5px;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px 14px;
+  font-size: 12px;
+  font-weight: 600;
+  color: #e9d5ff;
 }
 .labor-hud-title {
   font-size: 14px;
