@@ -89,6 +89,7 @@ function open() {
 
 // start 在登入後呼叫（換 token 會重連）；stop 在登出時呼叫
 export function start(newToken: string) {
+  if (import.meta.env.VITE_STATIC === 'on') return; // 展示版沒有後端，單人玩
   if (token === newToken && socket) return;
   stop();
   token = newToken;

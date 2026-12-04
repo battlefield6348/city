@@ -9,7 +9,7 @@ import { ENEMY_KINDS, FOOD, type PlayerWire } from './wire';
 import { SHOT_KIND, myKills, s, teammates, type Fx } from './session';
 import { personName } from '../store';
 
-const A = '/guild/assets';
+const A = import.meta.env.BASE_URL + 'guild/assets';
 const GROUND = 104; // 地面帶最上緣（y = 0 的螢幕位置）
 const ENEMY_SPRITE = { grunt: 'NinjaGray', thrower: 'Villager3', brute: 'GladiatorBlue', boss: 'RedGladiator' } as const;
 const SCROLL: Record<Special, string> = { fire: 'ScrollFire', thunder: 'ScrollThunder', whirl: 'ScrollPlant', shield: 'ScrollIce' };

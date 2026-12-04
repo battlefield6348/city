@@ -4,7 +4,7 @@
 import { avatarOf } from '@/city/avatars';
 
 export const T = 16;
-const A = '/guild/assets'; // web/public/guild/assets（S130）
+const A = import.meta.env.BASE_URL + 'guild/assets'; // web/public/guild/assets（S130）
 
 export const SHEETS = {
   floor: `${A}/Backgrounds/Tilesets/TilesetFloor.png`,

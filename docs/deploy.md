@@ -189,6 +189,10 @@ tar -xzf /srv/iini-city/backups/attachments-<時間>.tar.gz -C /srv/iini-city
 
 還原後把 `DATABASE_URL` 指到新的資料庫，再 `docker compose up -d api backup && docker compose restart web`。`backup` 也要一起重建，不然它會繼續備份舊的資料庫而且不報錯（還沒啟用備份時只寫 `api`）。
 
+## GitHub Pages 靜態展示版
+
+`.github/workflows/pages.yml` 在 push 到 main 時把前端以 `VITE_STATIC=on VITE_PLAY_MODE=on VITE_BASE=/<repo>/` 建置並發布到 GitHub Pages（repo 的 Settings → Pages → Source 要選 GitHub Actions）。沒有後端與資料庫：API 改由 `web/src/api/demo.ts` 在瀏覽器回假資料，工單（城市建築）每次開頁面隨機生成，改動只在記憶體；多人、留言、上傳等要後端的功能不能用。`dist/404.html` 複製 `index.html`，直接開深層網址才不會 404。本機試：`cd web && VITE_STATIC=on VITE_PLAY_MODE=on npm run dev`。
+
 ## 之後要補的
 
 - https：有網域之後，在 nginx 加憑證（或放在既有的負載平衡器後面）

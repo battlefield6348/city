@@ -3,7 +3,7 @@ import { avatarOf, type Avatar } from '@/city/avatars';
 
 export const NINJA_TILE = 16;
 export const NINJA_GRASS = '#adbc3a';
-const ROOT = '/guild/assets';
+const ROOT = import.meta.env.BASE_URL + 'guild/assets';
 export const NINJA_SHEETS = {
   floor: `${ROOT}/Backgrounds/Tilesets/TilesetFloor.png`,
   floorDetail: `${ROOT}/Backgrounds/Tilesets/TilesetFloorDetail.png`,

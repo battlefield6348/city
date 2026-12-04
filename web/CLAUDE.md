@@ -83,3 +83,4 @@ Vue 3 前端（Vite + TypeScript + naive-ui + pinia + vue-router）。結構與�
 - S226：`public/models/poly-pizza/` 加台灣常見車款 scooter125、one-ton、city-car、taxi-tw、city-bus（CC-BY 3.0，作者在同層 `License.txt`）；`public/models/car-kit/` 加 `truck-flat`（發財車）、`garbage-truck`（Kenney，CC0）
 
 - S225：`public/models/cyberpunk-kit/cyberpunk-kit.glb`（Quaternius Cyberpunk Game Kit，CC0，只合併用到的 17 個招牌、冷氣、天線、電視，清單在同層 `License.txt`），賽博龐克城市的外牆裝飾，`src/city/cyberpunkModel.ts` 用
+- GitHub Pages 展示版：`vite.config.ts` 的 `base` 讀 `VITE_BASE`（預設 `/`），路由用 `createWebHistory(BASE_URL)`；**程式裡引用 `public/` 的檔案一律加 `import.meta.env.BASE_URL` 前綴**，寫死 `/models/...` 在 Pages（`/<repo>/`）底下會 404；`VITE_STATIC=on` 見 `src/api/CLAUDE.md`、`docs/deploy.md`。

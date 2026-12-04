@@ -1,7 +1,7 @@
 import { loadNinjaImage, NINJA_SHEETS, NINJA_NATURE, ninjaRegionCanvas } from '@/pixelArt/ninjaAdventure';
 import { ROOFS, SHEET, TILE } from './grid';
 
-const LEGACY = '/sprites/kenney-rpg-urban/tilemap_packed.png';
+const LEGACY = import.meta.env.BASE_URL + 'sprites/kenney-rpg-urban/tilemap_packed.png';
 let atlas: Promise<HTMLCanvasElement | HTMLImageElement> | null = null;
 
 /** 保留城市格號與狀態分區，用公會素材替換地表／屋頂；載入失敗仍有完整舊圖，不會把世界藏空。 */

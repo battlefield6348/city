@@ -3,7 +3,7 @@ import { onBeforeUnmount, onMounted, ref, watch } from 'vue';
 
 const props = defineProps<{ show: boolean }>();
 const emit = defineEmits<{ (e: 'close'): void }>();
-const src = `/tv-media/${encodeURIComponent('快逃.jpg')}`;
+const src = `${import.meta.env.BASE_URL}tv-media/${encodeURIComponent('快逃.jpg')}`;
 const windows = ref<{ id: number; x: number; y: number }[]>([]);
 let timer: ReturnType<typeof setInterval> | undefined;
 let sequence = 0;

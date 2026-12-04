@@ -238,7 +238,7 @@ const WATER_FRAG = /* glsl */ `
 let normals: THREE.Texture | null = null;
 function waterNormals() {
   if (!normals) {
-    normals = new THREE.TextureLoader().load('/textures/waternormals.jpg');
+    normals = new THREE.TextureLoader().load(import.meta.env.BASE_URL + 'textures/waternormals.jpg');
     normals.wrapS = normals.wrapT = THREE.RepeatWrapping;
   }
   return normals;

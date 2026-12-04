@@ -21,3 +21,4 @@
 
 - S195：`User.age_gate?`（adult／minor，沒帶＝尚未確認，只有 /me 會帶）。
 - S225：`User.team_id`、`TeamTheme`（`default`／`cyberpunk`）、`Team`（`GET /teams`）。
+- GitHub Pages 展示版：`demo.ts`（`STATIC`＝`VITE_STATIC=on`）時 `client.ts` 的 `api()` 不打後端，改由 `demoApi()` 回隨機工單／成員／Sprint，不支援的端點丟 `ApiError(501)`；`request()`（上傳、下載）直接丟 501。`stores/auth` 預設 token、`realtime.start` 不連線。部署見 `docs/deploy.md`。

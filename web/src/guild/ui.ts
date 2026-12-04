@@ -107,7 +107,7 @@ const shortSum = (s, n = 34) => (s.length > n ? s.slice(0, n) + '…' : s);
 
 function issueRow(i, actions = '') {
   return `<div class="quest-row" data-key="${i.key}" style="--prio:${PRIO_COLOR[i.priority]}">
-    <img class="quest-icon" src="/guild/assets/Items/Scroll/${i.type === 'bug' ? 'ScrollFire' : i.type === 'feature' ? 'ScrollThunder' : i.type === 'story' ? 'ScrollPlant' : 'ScrollEmpty'}.png" alt="">
+    <img class="quest-icon" src="${import.meta.env.BASE_URL}guild/assets/Items/Scroll/${i.type === 'bug' ? 'ScrollFire' : i.type === 'feature' ? 'ScrollThunder' : i.type === 'story' ? 'ScrollPlant' : 'ScrollEmpty'}.png" alt="">
     <div class="quest-main">
       <div class="quest-k"><span class="tag" style="background:${TYPE_COLOR[i.type]}">${TYPE_LABEL[i.type]}</span>${i.key} · ${PRIO_LABEL[i.priority]}${i.story_points != null ? ` · ${i.story_points} 點` : ''}${i.due_date ? ` · ⏰${i.due_date.slice(5)}` : ''}</div>
       <div class="quest-s">${esc(i.summary)}</div>

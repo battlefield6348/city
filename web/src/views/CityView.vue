@@ -1146,7 +1146,7 @@ const springCloseup = ref(false);
 function scanSpringBoard() {
   springBoardOpen.value = false;
   springCloseup.value = false;
-  if (view2d.value) { const portrait = new Image(); portrait.src = '/sprites/spring-pixel/host-closeup-pixel.png'; }
+  if (view2d.value) { const portrait = new Image(); portrait.src = import.meta.env.BASE_URL + 'sprites/spring-pixel/host-closeup-pixel.png'; }
   springScanning.value = true;
 }
 function springScanArrive() {

@@ -31,7 +31,7 @@ import type { Rail } from '../rail';
 import { HighwayPixel } from './highwayPixel';
 import { OBLIQUE, PX, SHEET, WALK_DEFAULT_ZOOM, WALK_MIN_ZOOM, ZOOMS, buildingBox, carSprite, charTile, facing, shown, snap, snapHeading, stepZoom, type Facing } from './grid';
 
-export const SHEET_URL = '/sprites/kenney-rpg-urban/tilemap_packed.png';
+export const SHEET_URL = import.meta.env.BASE_URL + 'sprites/kenney-rpg-urban/tilemap_packed.png';
 const FOLLOW_TAU = 0.03; // 鏡頭跟人的平滑（秒）：約 0.1 秒內追上，不會拖著跑
 const WALK_FPS = 6;
 const CAM_HEIGHT = 600;
@@ -179,7 +179,7 @@ export class PixelView {
           const asset = new Image();
           asset.onload = () => done(asset);
           asset.onerror = () => done(null);
-          asset.src = `/sprites/baked-actors/${name}.png?v=2`;
+          asset.src = `${import.meta.env.BASE_URL}sprites/baked-actors/${name}.png?v=2`;
         });
         this.bikeSheet = await load('motorcycle');
         resolve();
