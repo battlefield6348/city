@@ -236,3 +236,5 @@ CityView 載入時 `loadRebuilds`（`GET /api/city/rebuilds`，`parseRebuilds`�
 - `SprintHistoryView.vue`（`/sprint-history`，所有登入者，唯讀；導覽列在 Backlog 後面）：給每月工時表對照。`FilterBar` 放月份（`n-date-picker type="month"`，`v-model:formatted-value` 存 `YYYY-MM`，預設本月，`history-month`），`ViewOptions` 放「只看我的」（`history-mine`，預設 `auth.canEdit`，檢視者停用）；上方列出當月 Sprint 與實際區間、跨月 `n-tag`（`history-sprints`），下面照統計頁的可收合區塊標題＋`WorkTable`，每個專案一區（張數、點數）。資料：`/sprints`、`/issues?type=epic` 載一次，換月份並行抓各 Sprint 的 `/issues?sprint=<id>&type=…`，合併後 `parent=`（每批 200）抓 Sub-task 再 `assigneeWork`（Sub-task 的 Sprint 名稱照父單）；`loading` 初值 true，第一次載完前不顯示空狀態，`seq` 擋舊回應；「只看我的」在前端過濾 `assignee_id`。不訂即時同步（看的是歷史）。
 
 - Backlog 勾選批次修改（2026-12-04 使用者要求）：勾選後標題列多「改狀態／改優先度／改負責人／移到 Sprint」四個下拉（`batch-status`／`batch-priority`／`batch-assignee`／`batch-sprint`，值永遠是 null，選了就動作），`batchPatch` 對看得到的勾選（`visibleSelected`，同拖曳）逐張 PATCH、值已一樣的跳過（移回 Backlog 照 `inBacklog` 判斷），改 Done 逐張走 `confirmCompletion`；結果只跳一則成功／失敗提示，勾選保留。**說明（description）刻意不能批次改**（使用者決定），只放簡單欄位；沒有新增後端端點。
+
+- 城市畫質（2026-12-04）：`CityView` 右上「畫質：低／標準／高」下拉（`NDropdown`，`city-quality`），選了 `saveQuality(q, true)` 後整頁重新載入；場景 `qualityDrop` 事件（走路太慢自動降一級）更新按鈕並跳提示。細節見 `city/CLAUDE.md`。

@@ -187,12 +187,37 @@ export function loadQuality(): Quality {
   }
 }
 
-export function saveQuality(q: Quality) {
+/** `manual`：使用者自己選的，之後不再自動降（不然改回來下次進城又被降） */
+export function saveQuality(q: Quality, manual = false) {
   try {
     localStorage.setItem(QUALITY_KEY, q);
+    if (manual) localStorage.setItem(QUALITY_MANUAL_KEY, '1');
   } catch {
     /* 無痕模式存不了就算了 */
   }
+}
+
+const QUALITY_MANUAL_KEY = 'iini.city.qualityManual';
+export function qualityManual(): boolean {
+  try {
+    return localStorage.getItem(QUALITY_MANUAL_KEY) === '1';
+  } catch {
+    return false;
+  }
+}
+
+/** 畫布像素倍率上限（2026-12-04：Windows 150% 縮放的 1.5 倍比 1 倍慢約 2.5 倍）；低畫質固定 1 倍 */
+export const QUALITY_PIXEL: Record<Quality, number> = { low: 1, standard: 2, high: 2 };
+
+/** 自動降畫質：走路時連續 `SLOW_SECONDS` 秒（每秒一個 FPS 樣本）低於 `SLOW_FPS` 就降一級；已經是低畫質回 null */
+export const SLOW_FPS = 20;
+export const SLOW_SECONDS = 10;
+export function slowStep(slow: number, fps: number, counting: boolean): number {
+  return counting && fps < SLOW_FPS ? slow + 1 : 0;
+}
+export function lowerQuality(q: Quality): Quality | null {
+  const i = QUALITIES.indexOf(q);
+  return i > 0 ? QUALITIES[i - 1]! : null;
 }
 
 /** 開發面板存的覆寫：只收這份設定認得、型別一樣的欄位 */

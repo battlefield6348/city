@@ -5,7 +5,8 @@ import CityLoadingTips from '@/components/CityLoadingTips.vue';
 import { countdownText, LAUNCH_AT, launchPhase } from '@/city/launchEvent';
 import { computed, defineAsyncComponent, reactive, nextTick, onBeforeUnmount, onMounted, ref, shallowRef, watch } from 'vue';
 import { useRoute, useRouter } from 'vue-router';
-import { NButton, NDrawer, NDrawerContent, NModal, NSelect, NSpin, useMessage, type GlobalThemeOverrides } from 'naive-ui';
+import { NButton, NDrawer, NDrawerContent, NDropdown, NModal, NSelect, NSpin, useMessage, type GlobalThemeOverrides } from 'naive-ui';
+import { loadQuality, QUALITIES, QUALITY_LABELS, saveQuality, type Quality } from '@/city/futureLook';
 
 import { api } from '@/api/client';
 import { STATUS_LABELS, TYPE_LABELS, type IssueDetail, type IssueSummary } from '@/api/issues';
@@ -719,6 +720,7 @@ onMounted(async () => {
     car: (h) => (carHint.value = h),
     hopNotice: (text)=>{hopNotice.value=text;if(text)message.info(`Hop · ${text}`,{duration:5000});},
     homeToast: (text) => message.info(text, { duration: 2500 }),
+    qualityDrop: (q) => { quality.value = q; message.warning(`畫面偏慢，已自動改成${QUALITY_LABELS[q]}畫質（右上「畫質」可改回）`, { duration: 6000 }); },
     hopCrash: ()=>{hurtByCrash.value=true;openHopIncident();},
     promptLabel: (label, alone) => {
       promptLabel.value = label;
@@ -980,6 +982,13 @@ const savedView = loadView();
 const viewMode = ref<CityViewMode>(savedView === 'retro' && !RETRO ? '3d' : savedView);
 const view2d = computed(() => viewMode.value === '2d');
 const viewRetro = computed(() => viewMode.value === 'retro');
+// 畫質（2026-12-04）：低畫質關泛光、局部光、倒影、畫布固定 1 倍像素；光影烤在著色器裡，換了要整頁重新載入
+const quality = ref<Quality>(loadQuality());
+const qualityOptions = QUALITIES.map((q) => ({ key: q, label: QUALITY_LABELS[q] })).reverse();
+function pickQuality(q: Quality) {
+  saveQuality(q, true);
+  if (q !== quality.value) window.location.reload();
+}
 const VIEW_LABEL: Record<CityViewMode, string> = { '3d': '畫面：3D', '2d': '畫面：2D', retro: '畫面：Retro' };
 /** 照畫面模式設定場景（Retro 用美術規範的預設鏡頭；開發面板 ?retro= 另外調） */
 function applyView() {
@@ -2087,6 +2096,9 @@ onBeforeUnmount(offChange);
           </template>
           <n-button :theme-overrides="cityButtonTheme" v-if="templeOpen" size="small" :aria-pressed="immersive" data-testid="city-immersive" @click="immersive = !immersive">{{ immersive ? '臨場模式：開' : '臨場模式' }}</n-button>
           <n-button :theme-overrides="cityButtonTheme" size="small" :aria-pressed="viewMode !== '3d'" data-testid="city-view" @click="toggleView">{{ VIEW_LABEL[viewMode] }}</n-button>
+          <n-dropdown trigger="click" :options="qualityOptions" @select="pickQuality">
+            <n-button :theme-overrides="cityButtonTheme" size="small" data-testid="city-quality">畫質：{{ QUALITY_LABELS[quality] }}</n-button>
+          </n-dropdown>
           <n-button :theme-overrides="cityButtonTheme" v-if="pipSupported" size="small" :aria-pressed="pipOn" data-testid="city-pip" @click="togglePip">{{ pipOn ? '子母畫面：開' : '子母畫面' }}</n-button>
           <n-button :theme-overrides="cityButtonTheme" v-if="PLAY" size="small" :aria-pressed="soundMuted" data-testid="city-sound" @click="toggleSound">{{ soundMuted ? '聲音：關' : '聲音：開' }}</n-button>
           <n-button v-if="PLAY" :theme-overrides="cityButtonTheme" size="small" @click="cityHelpOpen=true">城市玩法</n-button>

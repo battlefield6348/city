@@ -229,7 +229,7 @@ import { COMBINE, TITLE_AT } from './combinerParts';
 import { CSS3DObject, CSS3DRenderer } from 'three/examples/jsm/renderers/CSS3DRenderer.js';
 import { DrunkFx } from './drunkFx';
 import { NeonBloom } from './neonBloom';
-import { FUTURE_LOOK, QUALITY_LIGHTS, loadLookOverrides, loadQuality, lookScale, qualityLook, setActiveLook, WALK_LOOK, type FutureLook, type Quality, type Region } from './futureLook';
+import { FUTURE_LOOK, QUALITY_LIGHTS, QUALITY_PIXEL, SLOW_SECONDS, loadLookOverrides, loadQuality, lookScale, lowerQuality, qualityLook, qualityManual, saveQuality, setActiveLook, slowStep, WALK_LOOK, type FutureLook, type Quality, type Region } from './futureLook';
 import { LightPicker, blockEmitters, blockRegion, emitter, glowEmitters, LIGHT_KIND, type Emitter } from './futureLights';
 import { expresswayPlan, makeFutureStreet, streetPlan, type FutureStreet } from './futureStreet';
 import { FX, installFutureShaders, localLightMax, neonStripHook, noGlowGain, patchLocalLightTree, setLocalLights, uninstallFutureShaders } from './futureShaders';
@@ -1807,6 +1807,7 @@ export interface CitySceneEvents {
   combinerPilot?: (hud: PilotHud | null) => void; // 合體後駕駛中的 HUD（S207 第 3 段）；結束是 null
   hopNotice?: (text:string)=>void;
   homeToast?: (text: string) => void; // 住家的小提示（S200 沖水）
+  qualityDrop?: (q: Quality) => void; // 走路太慢自動降了畫質（2026-12-04）
   hopCrash?: ()=>void;
   // 模型載入進度（S75）：done／total 組，載入失敗的也算完成；建構時就會開始發
   loading: (done: number, total: number) => void;
@@ -2673,11 +2674,12 @@ const LOOK_OFF = new Set((LOOK_QUERY.get('lookoff') ?? '').split(',').filter(Boo
 let FUTURE: FutureLook | null = null; // 俯瞰用（固定）
 let FUTURE_WALK: FutureLook | null = null; // 走進城市用：FUTURE 再蓋 WALK_LOOK
 let QUALITY: Quality = 'standard';
+const SLOW_SETTLE = 15000;
 export function setCityTheme(t: CityTheme) {
   THEME = t;
   FUTURE = FUTURE_WALK = null;
+  QUALITY = loadQuality(); // 兩種城市都照它限畫布像素倍率（QUALITY_PIXEL）；AI 城另外決定光影
   if (t.neon && LOOK_QUERY.get('look') !== 'off') {
-    QUALITY = loadQuality();
     const off = (l: FutureLook): FutureLook => ({
       ...l,
       bloom: l.bloom && BLOOM && !LOOK_OFF.has('bloom'),
@@ -3683,7 +3685,7 @@ export class CityScene {
     this.renderer = new THREE.WebGLRenderer({ antialias: false, alpha: true, stencil: true }); // stencil：合體出擊口在地面挖洞（S207）
     this.renderer.setClearAlpha(1);
     this.renderer.domElement.style.position = 'relative'; // 定位元素才照 DOM 順序疊在電視疊層上面
-    this.renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
+    this.renderer.setPixelRatio(Math.min(window.devicePixelRatio, QUALITY_PIXEL[QUALITY]));
     // 正式版不逐個檢查著色器編譯錯誤：這個檢查每個材質第一次用時都要同步等編譯完成（getShaderInfoLog），載入時有幾十種材質，量到約佔載入的三成；
     // 關掉後瀏覽器可以平行編譯。開發時留著（寫錯著色器才看得到錯誤）
     // （取捨：關掉後著色器編譯失敗不會有 console 錯誤，只看到東西消失或變黑；要查就暫時改成 true）
@@ -27297,6 +27299,30 @@ export class CityScene {
       this.fps = Math.round((this.frames * 1000) / (now - this.fpsSince));
       this.frames = 0;
       this.fpsSince = now;
+      this.watchSlow(now);
     }
   };
+
+  // 自動降畫質（2026-12-04 使用者選）：走路滿 SLOW_SETTLE 毫秒後（剛進城編著色器的那幾秒不算），連續 SLOW_SECONDS 秒都慢就降一級；
+  // 使用者自己選過畫質、跑效能基準、分頁在背景、城市暫停（搭機）時不管
+  private slowSecs = 0;
+  private walkSince = 0;
+  private watchSlow(now: number) {
+    const walking = this.mode === 'walk' && !this.suspended && !this.bench && document.visibilityState === 'visible';
+    if (!walking) this.walkSince = 0;
+    else if (!this.walkSince) this.walkSince = now;
+    this.slowSecs = slowStep(this.slowSecs, this.fps, walking && now - this.walkSince > SLOW_SETTLE && !qualityManual());
+    if (this.slowSecs < SLOW_SECONDS) return;
+    this.slowSecs = 0;
+    const next = lowerQuality(QUALITY);
+    if (!next) return;
+    QUALITY = next;
+    saveQuality(next);
+    // 能當場換的先換：像素倍率、泛光、地面倒影；局部光數量烤在著色器裡，重新整理後才少
+    this.renderer.setPixelRatio(Math.min(window.devicePixelRatio, QUALITY_PIXEL[next]));
+    const live = next === 'low' ? { bloom: false, reflection: 0 } : {};
+    if (FUTURE) Object.assign(FUTURE, live);
+    if (FUTURE_WALK) Object.assign(FUTURE_WALK, live);
+    this.events.qualityDrop?.(next);
+  }
 }
