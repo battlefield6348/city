@@ -2700,6 +2700,8 @@ let FUTURE: FutureLook | null = null; // 俯瞰用（固定）
 let FUTURE_WALK: FutureLook | null = null; // 走進城市用：FUTURE 再蓋 WALK_LOOK
 let QUALITY: Quality = 'standard';
 const SLOW_SETTLE = 15000;
+/** 3D 走路實例剔除的包圍球放大量：邊緣外一點的也畫，轉頭時不會先空一格才冒出來 */
+const WALK_CULL_MARGIN = 1.5;
 export function setCityTheme(t: CityTheme) {
   THEME = t;
   FUTURE = FUTURE_WALK = null;
@@ -23170,6 +23172,7 @@ export class CityScene {
     if (this.downtownKit) disposeKit({ downtown: this.downtownKit.meshes });
     this.lowRes?.dispose();
     this.culler?.dispose();
+    this.walkCuller?.dispose();
     this.dropCombinerView();
     if (this.leviFlash) disposeLeviFlash(this.leviFlash);
     stopTitanTheme();
@@ -27161,6 +27164,22 @@ export class CityScene {
     nb.render(this.scene, this.camera);
   }
 
+  // 3D 走路也只畫視野內、霧以內的實例（2026-12-04 效能：AI 城約 320 棟時全息樹 229 棵整批畫約 10 萬三角形，three 的剔除只看整批的包圍球）。
+  // 重算陰影那格不做：畫面外的樓、樹也要投影子進來
+  private walkCuller: InstanceCuller | null = null;
+  private readonly cullFrustum = new THREE.Frustum();
+  private readonly cullMatrix = new THREE.Matrix4();
+  private cullWalk() {
+    const fog = this.scene.fog;
+    if (this.mode !== 'walk' || this.renderer.shadowMap.needsUpdate || !(fog instanceof THREE.Fog)) return;
+    const c = (this.walkCuller ??= new InstanceCuller());
+    if (!c.group.parent) this.scene.add(c.group);
+    this.cullFrustum.setFromProjectionMatrix(this.cullMatrix.multiplyMatrices(this.camera.projectionMatrix, this.camera.matrixWorldInverse));
+    c.apply([this.city, this.suburbGroup, this.cyber?.root ?? null], this.cullFrustum, WALK_CULL_MARGIN, {
+      from: this.camera.position, far: FUTURE ? fog.far * 1.35 : fog.far, tallFar: FUTURE ? this.camera.far : Infinity, tall: 12
+    });
+  }
+
   private fogCull(): THREE.Object3D[] {
     const fog = this.scene.fog;
     if (!(fog instanceof THREE.Fog) || this.mode !== 'walk') return [];
@@ -27648,8 +27667,11 @@ export class CityScene {
         if (retro) this.renderRetro(retro, dt, now);
         else if (this.retroCloseup) this.renderRetroCloseup();
         else if (sway) (this.drunkFx ??= new DrunkFx()).render(this.renderer, this.scene, this.camera, sway, now / 1000);
-        else if (this.bloomsNow()) this.renderNeon();
-        else this.renderer.render(this.scene, this.camera);
+        else {
+          this.cullWalk();
+          if (this.bloomsNow()) this.renderNeon();
+          else this.renderer.render(this.scene, this.camera);
+        }
         // 合體駕駛艙（S207）：城市畫完清掉深度再畫，外面的機體不會穿進來
         if (this.cbPilot && this.mode === 'walk') {
           const auto = this.renderer.autoClear;
@@ -27666,6 +27688,7 @@ export class CityScene {
         this.sun.color.copy(colors[2]);
         for (const o of fogged) o.visible = true;
         for (const o of muted) o.castShadow = true;
+        this.walkCuller?.restore();
       }
       this.renderLabels(retro ? retro.camera : this.camera);
     }
