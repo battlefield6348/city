@@ -123,7 +123,27 @@ import { HOME_TV_COUNT, homeTvLabel, makeCostcoView, makeHomeView, makeLootBox, 
 import { createHomePig, feedHomePig, letPigOut, nearHomePig, nearHomePigBowl, nearHomePigMat, petHomePig, PIG_MUD, PIG_SPRAYER, shooHomePigFromMat, slapHomePig, sprayPig, stepHomePig, washProgress, washStage, type HomePig } from './homePig';
 import { createHomePigPen, feedHomePigPen, herdHomePigPen, homePigPenBoxes, homePigPenExcludeBox, nearHomePigPen, nearHomePigPenGate, petHomePigPen, pigsOutsideCount, replenishPigInShelter, stepHomePigPen, toggleHomePigPenGate, type HomePigPen } from './homePigPen';
 import { makeHomePigPenView, type HomePigPenView } from './homePigPenModel';
-import { createLaborFactory, insideLaborFactory, LABOR_QUOTA, laborFactoryBoxes, laborSpawnPoint, mineOreOnce, nearestOreNode, nearLaborDoor, startInmateSentence, toggleLaborDoor, type LaborFactoryState } from './laborFactory';
+import {
+  abortInmateSentence,
+  clampInsideLaborFactory,
+  createLaborFactory,
+  FACTORY_H,
+  FACTORY_HALF,
+  FORCE_DOOR_KILL_LIMIT,
+  hitLaborGuardAt,
+  insideLaborFactory,
+  LABOR_QUOTA,
+  laborFactoryBoxes,
+  laborSpawnPoint,
+  mineOreOnce,
+  nearestOreNode,
+  nearLaborDoor,
+  provokeLaborGuards,
+  startInmateSentence,
+  stepLaborFactory,
+  toggleLaborDoor,
+  type LaborFactoryState,
+} from './laborFactory';
 import { makeLaborFactoryView, type LaborFactoryView } from './laborFactoryModel';
 import { HOME_UPPER_SOFA_LOCAL, makeHomeSofaBuddyView, nearHomeSofaBuddy, nearHomeUpperSofa, type HomeSofaBuddyView } from './homeSofaBuddy';
 import { makePlayerPigView, type PlayerPigView } from './homePigModel';
@@ -1898,6 +1918,23 @@ export interface CitySceneEvents {
   ufoAbductToAiCity?: () => void; // UFO 5% 稀有機率把玩家吸走強制傳送到 AI 城市
   ufoWarpCity?: () => void; // 駕駛 UFO 按 R 高速噴射躍遷至 AI 城市（或飛回原城市）
   ufoAbductPeer?: (targetConnId: number) => void; // 駕駛 UFO 用光束吸走其他在線玩家，通知對方傳送離開
+  laborStatus?: (info: LaborHud | null) => void; // AI 城勞改集中營服刑進度 HUD
+  laborAlert?: (text: string, tone?: 'warn' | 'danger') => void; // 星際警衛 RPG 對話警示
+  laborMineFx?: (fx: { gotOre: boolean; chancePct: number; mined: number; quota: number; seq: number }) => void; // 挖礦專屬遊戲畫面揮鎬回饋
+}
+
+export interface LaborHud {
+  inmate: boolean;
+  mined: number;
+  quota: number;
+  currentSwings: number;
+  lastChancePct: number | null;
+  forceDoorStrikes: number;
+  maxStrikes: number;
+  doorOpen: boolean;
+  doorUnlocking: boolean;
+  guardAggro: boolean;
+  idleSec: number;
 }
 
 const RUSH_SOLO = 999999; // 還沒連上（自己一個人）時自己在比賽裡的編號：不能是負的（負的是 NPC）
@@ -2780,6 +2817,10 @@ export class CityScene {
   private homePigPenView: HomePigPenView | null = null;
   private laborFactory: LaborFactoryState | null = null;
   private laborFactoryView: LaborFactoryView | null = null;
+  private pendingLaborInmate = false;
+  private laborRespawnPending = false;
+  private laborLastPos = new THREE.Vector2();
+  private laborMineSeq = 0;
   private homeSofaBuddyView: HomeSofaBuddyView | null = null; // 一樓寵物豬（S199）
   private homeCat: HomeCat | null = null; // 一樓窗邊 OIIA 貓咪（S199）
   private pigForm = false; // /pig 玩家變身大豬（從住家走出來自動變回人類並冒煙，/people 手動變回人類）
@@ -4881,27 +4922,6 @@ export class CityScene {
       setGroundHole(null, 1);
       this.sprayHeld = false;
     }
-    if (THEME.neon) {
-      // AI 城市專屬小型「算力勞改礦場工廠」（集中營，內建 5 名挖礦苦工 NPC，UFO 吸送來的玩家直接出生於此打工勞改）
-      const facBounds = this.cityArea ?? this.suburbs?.bounds ?? { minX: -20, maxX: 20, minZ: -20, maxZ: 20 };
-      this.laborFactory = createLaborFactory(facBounds);
-      this.laborFactoryView?.dispose();
-      this.laborFactoryView = makeLaborFactoryView(this.laborFactory);
-      this.laborFactoryView.root.position.set(this.laborFactory.center.x, this.groundAt(this.laborFactory.center, 0), this.laborFactory.center.z);
-      this.scene.add(this.laborFactoryView.root);
-      const facSign = document.createElement('div');
-      facSign.className = 'city-sign';
-      facSign.textContent = '⚡ 勞改礦場';
-      const facLabel = new CSS2DObject(facSign);
-      facLabel.position.set(this.laborFactory.center.x, SIGN_Y, this.laborFactory.center.z);
-      this.city.add(facLabel);
-      this.signs.push(facLabel);
-      this.updateWalkBoxes();
-    } else {
-      this.laborFactoryView?.dispose();
-      this.laborFactoryView = null;
-      this.laborFactory = null;
-    }
     this.futureReady = false;
     this.futureStreet?.dispose(); // 貼圖 clearCity 不會釋放
     this.futureStreet = null;
@@ -5044,6 +5064,49 @@ export class CityScene {
     }
     // 軍艦會開到外海（S147）：站在甲板上的人跟著出去，走路範圍要包到開船的範圍（海裡照 keepAshore 擋，走不出去）
     if (suburbs.beach && portOf(suburbs)) this.walkArea = boatBounds(this.walkArea, suburbs.beach);
+    // AI 城勞改集中營：必須在整座城市與郊區外框都算完後才建在最外側獨立空地，絕不與任何工單建築或捷運重疊！
+    if (THEME.neon) {
+      const outerBounds = {
+        minX: Math.min(this.walkArea.minX, sb.minX, zb.minX, pb.minX),
+        maxX: Math.max(this.walkArea.maxX, sb.maxX, zb.maxX, pb.maxX),
+        minZ: Math.min(this.walkArea.minZ, sb.minZ, zb.minZ, pb.minZ),
+        maxZ: Math.max(this.walkArea.maxZ, sb.maxZ, zb.maxZ, pb.maxZ),
+      };
+      this.laborFactory = createLaborFactory(outerBounds);
+      if (this.laborFactoryView) {
+        this.scene.remove(this.laborFactoryView.root);
+        this.laborFactoryView.dispose();
+      }
+      this.laborFactoryView = makeLaborFactoryView(this.laborFactory);
+      this.laborFactoryView.root.position.set(
+        this.laborFactory.center.x,
+        this.groundAt(this.laborFactory.center, 0),
+        this.laborFactory.center.z
+      );
+      this.scene.add(this.laborFactoryView.root);
+      const facSign = document.createElement('div');
+      facSign.className = 'city-sign';
+      facSign.textContent = '⚡ 勞改集中營';
+      const facLabel = new CSS2DObject(facSign);
+      facLabel.position.set(this.laborFactory.center.x, SIGN_Y, this.laborFactory.center.z);
+      this.city.add(facLabel);
+      this.signs.push(facLabel);
+      const f = this.laborFactory.center;
+      const w = this.walkArea;
+      this.walkArea = {
+        minX: Math.min(w.minX, f.x - FACTORY_HALF.x - 4),
+        maxX: Math.max(w.maxX, f.x + FACTORY_HALF.x + 4),
+        minZ: Math.min(w.minZ, f.z - FACTORY_HALF.z - 4),
+        maxZ: Math.max(w.maxZ, f.z + FACTORY_HALF.z + 4),
+      };
+    } else {
+      if (this.laborFactoryView) {
+        this.scene.remove(this.laborFactoryView.root);
+        this.laborFactoryView.dispose();
+      }
+      this.laborFactoryView = null;
+      this.laborFactory = null;
+    }
     // 賽博龐克（S225，2077 美術）：郊區外面一圈遠景巨型大樓
     this.cyber?.addSkyline(skylineTowers({ minX: Math.min(sb.minX, zb.minX), maxX: Math.max(sb.maxX, zb.maxX), minZ: Math.min(sb.minZ, zb.minZ), maxZ: Math.max(sb.maxZ, zb.maxZ) }, suburbs.beach));
     this.propBoxes.push(...siteBoxes(suburbs, PLAYER_RADIUS), ...homeBoxes(this.home, PLAYER_RADIUS, 'camera', true));
@@ -5076,6 +5139,9 @@ export class CityScene {
       if (c.free && c !== this.driving?.car && !isChair(c.variant) && c.level !== ROOM_Y) c.free = { ...landingSpot(c.free, grow(this.driveBoxes, carExtent(c.free.heading, handlingOf(c.variant).body)), area), heading: c.free.heading }; // 辦公椅在地圖底下的 OFFICE（S163），不在城市範圍裡，不能推
     }
     this.updateWalkBoxes();
+    if (this.pendingLaborInmate && this.laborFactory) {
+      this.enterLaborFactory(true);
+    }
     this.initHop();
     // 行走中重建（即時同步、換主題）：人留在原地；原地被新建築占住就推到最近的可走位置（還在飛就等落地再推）
     if (this.mode === 'walk') {
@@ -5803,6 +5869,10 @@ export class CityScene {
 
   /** 移到那棟的門口外面、面向建築；開車中先下車。不在行走中或找不到那棟時回 false。 */
   travelTo(key: string): boolean {
+    if (this.laborFactory?.inmateMode) {
+      this.events.laborAlert?.('🔒 勞改服刑中禁止傳送！唯一能跳出的方式只有按 Q 強制中離！', 'warn');
+      return false;
+    }
     if(this.hopRiding)return false;
     if (this.lift) return false; // 搭升降平台中（S222）
     this.shove = null; // 被保鏢推到一半（S195）
@@ -6292,6 +6362,11 @@ export class CityScene {
     this.dropOdmView();
     this.endNpc(); // 召喚的人回俯瞰，電腦怪獸收掉（shortcut）
     this.shove = null; // 被保鏢推到一半回俯瞰（S195）
+    if (this.laborFactory?.inmateMode || this.laborRespawnPending) {
+      if (this.laborFactory) abortInmateSentence(this.laborFactory);
+      this.laborRespawnPending = false;
+      this.emitLaborStatus();
+    }
     if (this.mode !== 'walk' || !this.orbitPose) return;
     const pose = this.orbitPose;
     if (this.driving) this.getOut();
@@ -6401,7 +6476,7 @@ export class CityScene {
     this.walkBoxes = [...this.buildingBoxes, ...this.propBoxes, ...poolDoor, ...pigPenFence, ...laborBoxes, ...parked, ...grow(this.underWalls.surface, r), ...this.baseParkedBoxes(PLAYER_RADIUS), ...this.bouncerBoxes(PLAYER_RADIUS)];
     this.walkBoxesUnder = [...this.buildingBoxes, ...this.propBoxes, ...poolDoor, ...parked, ...grow(this.underWalls.under, r)];
     // 第三人稱鏡頭只被建築和停著的車拉近：路燈桿、樹幹這種細的東西也拉的話，走過去鏡頭會一直撞到背上（審查抓到）
-    this.camBoxes = [...this.buildingBoxes, ...parked, ...(this.suburbs ? siteBoxes(this.suburbs, PLAYER_RADIUS, 'camera') : []), ...homeBoxes(this.home, PLAYER_RADIUS, 'camera', true), ...poolDoor, ...this.railways.flatMap(r => r.towers), ...(this.leisure?.cafe.walls ?? [])];
+    this.camBoxes = [...this.buildingBoxes, ...laborBoxes, ...parked, ...(this.suburbs ? siteBoxes(this.suburbs, PLAYER_RADIUS, 'camera') : []), ...homeBoxes(this.home, PLAYER_RADIUS, 'camera', true), ...poolDoor, ...this.railways.flatMap(r => r.towers), ...(this.leisure?.cafe.walls ?? [])];
   }
 
   // F：開車時下車；走路時上最近的那台車（開著的、停著的都行），那台車離開車流
@@ -6658,24 +6733,98 @@ export class CityScene {
     this.summonSpecial(kind);
   }
 
-  /** 被 UFO 抓進 AI 城勞改礦場工廠打工（直接出生在室內、鎖門並收起武器，需挖滿配額才解鎖）。 */
-  enterLaborFactory(asInmate = true) {
-    if (!this.laborFactory) return;
+  private emitLaborStatus() {
+    const f = this.laborFactory;
+    if (!f || (!f.inmateMode && !f.doorUnlocking && !f.handedIn)) {
+      this.events.laborStatus?.(null);
+      return;
+    }
+    this.events.laborStatus?.({
+      inmate: f.inmateMode,
+      mined: f.mined,
+      quota: LABOR_QUOTA,
+      currentSwings: f.currentSwings,
+      lastChancePct: f.lastChancePct,
+      forceDoorStrikes: f.forceDoorStrikes,
+      maxStrikes: FORCE_DOOR_KILL_LIMIT,
+      doorOpen: f.doorOpen,
+      doorUnlocking: f.doorUnlocking,
+      guardAggro: f.guardAggro,
+      idleSec: f.idleSec,
+    });
+  }
+
+  private laborExecutePlayer(reason: string) {
+    if (!this.laborFactory || this.dead !== null) return;
+    this.laborRespawnPending = true;
+    this.events.laborAlert?.(reason, 'danger');
+    this.hp = 0;
+    this.events.hp(0, true);
+    this.die('hit', { by: null, how: 'punch' });
+  }
+
+  private applyLaborBatonDamage(damage: number, reason: 'idle' | 'aggro') {
+    if (!this.laborFactory || this.dead !== null) return;
+    this.hp = Math.max(0, this.hp - damage);
+    this.hurtAt = performance.now() / 1000;
+    this.events.hp(this.hp, true);
+    this.camera.rotateX(0.055);
+    if (this.hp <= 0) {
+      this.laborRespawnPending = true;
+      this.events.laborAlert?.(
+        reason === 'aggro'
+          ? '🚨 你被星際警衛亂棍打死了！復活後繼續關在勞改集中營服刑！'
+          : '🚨 你發呆太久被星際警衛敲暈了！復活後繼續關在勞改集中營服刑！',
+        'danger'
+      );
+      this.die('hit', { by: null, how: 'punch' });
+      return;
+    }
+    if (reason === 'idle') {
+      this.events.laborAlert?.('🚨 星際警衛：「發呆超過 20 秒還不動？門口警衛給我賞他一記電擊警棍！」（快移動去敲礦！）', 'danger');
+    } else {
+      this.events.laborAlert?.('🚨 星際警衛正在追殺你！交礦前絕不開門，想活命快跑或按 Q 強制中離！', 'danger');
+    }
+  }
+
+  private laborRespawn() {
+    if (!this.laborRespawnPending || !this.laborFactory) return false;
+    this.laborRespawnPending = false;
+    this.enterLaborFactory(true, true);
+    return true;
+  }
+
+  /** 被 UFO 抓進 AI 城勞改集中營（直接定位在室內、鎖上多鎖金庫門，交出 6 顆礦石才開門；keepMined 用於復活續關）。 */
+  enterLaborFactory(asInmate = true, keepMined = false) {
+    if (!this.laborFactory || !this.walkArea) {
+      this.pendingLaborInmate = asInmate;
+      return;
+    }
+    this.pendingLaborInmate = false;
     if (asInmate) {
-      startInmateSentence(this.laborFactory);
+      startInmateSentence(this.laborFactory, keepMined);
       this.updateWalkBoxes();
     }
     const sp = laborSpawnPoint(this.laborFactory);
-    if (this.mode !== 'walk') this.enterWalk(sp);
-    else {
-      this.eye.set(sp.x, this.groundAt(sp, 0) + EYE_HEIGHT, sp.z);
-      this.jumpY = 0;
-      this.jumpV = 0;
+    const floor = this.groundAt(sp, 0);
+    if (this.mode !== 'walk') {
+      this.orbitPose = { position: this.camera.position.clone(), target: this.controls.target.clone() };
+      this.controls.enabled = false;
+      this.flight = null;
+      this.tumble = null;
+      this.setMode('walk');
+      this.applyView(WALK_VIEW);
+      this.giveStarter();
     }
+    this.standAt(sp, floor, new THREE.Vector3(0, 0, 1));
+    this.laborLastPos.set(sp.x, sp.z);
     this.holster();
-    this.events.pigReact?.(
-      'flee',
-      `🛸 你被 UFO 抓來 AI 城市「算力勞改礦場」打工了！走到發光礦石旁按 E 挖滿 ${LABOR_QUOTA} 塊解鎖大門 ⛏️`
+    this.emitLaborStatus();
+    this.events.laborAlert?.(
+      keepMined
+        ? `🚨 星際警衛：「死了也別想跑！繼續留在勞改集中營挖滿 ${LABOR_QUOTA} 顆礦石交給門口警衛！」`
+        : `🛸 你被關進 AI 城「算力勞改集中營」了！走到發光礦石旁按 E 敲礦，交出 ${LABOR_QUOTA} 顆給門口星際警衛才能解鎖金庫大門！`,
+      'warn'
     );
   }
 
@@ -6764,8 +6913,10 @@ export class CityScene {
         }
       }
       for (const [id, peer] of this.peers) {
-        if ((peer.state.mode === 'walk' || peer.state.mode === 'drive') && peer.state.pose !== 'die' && (this.pilotAbductedPeerUntil.get(id) ?? 0) <= nowSec) {
-          targets.push({ kind: 'peer', id, x: peer.shown.x, y: this.groundAt(peer.shown, 0), z: peer.shown.z });
+        // 突破住家屋頂、室內互動、與幽靈豬／黃金豬無敵保護：只要在線且未倒地都能用 UFO 光束直接吸走送去勞改
+        if (peer.state.mode !== 'off' && peer.state.pose !== 'die' && (this.pilotAbductedPeerUntil.get(id) ?? 0) <= nowSec) {
+          const ground = peer.state.mode === 'drive' ? 0 : this.groundAt(peer.shown, peer.state.level ?? undefined);
+          targets.push({ kind: 'peer', id, x: peer.shown.x, y: ground + peer.lift, z: peer.shown.z });
         }
       }
     }
@@ -8131,7 +8282,7 @@ export class CityScene {
   }
 
   private die(cause: DeathCause, kill: Kill) {
-    if (this.isPigInvincible()) return;
+    if (this.isPigInvincible() && !this.laborRespawnPending) return;
     this.carModDraft = null; // 改裝展示中死掉（S224 審查）：不然 loop 一直走 stepShowroom，updateDeath 跑不到
     this.showroom = null;
     if (this.kaiju || this.cbRun) return; // 變身怪獸無敵（S126）
@@ -8199,6 +8350,7 @@ export class CityScene {
     this.revive();
     if (this.raceRespawn()) return;
     if (this.warshipRespawn()) return;
+    if (this.laborRespawn()) return;
     const p = sidewalkSpot(this.eye, this.layout!, this.walkBoxes, this.walkArea!);
     this.eye.x = p.x;
     this.eye.z = p.z;
@@ -12068,6 +12220,17 @@ export class CityScene {
     this.raycaster.far = Infinity;
     const baseHit = pierce ? null : this.baseHit(origin, dir, range); // 基地的圍牆、瞭望塔、建築（S128）也擋子彈
     const wall = Math.min(wallHit?.distance ?? Infinity, baseHit?.dist ?? Infinity);
+    if (this.laborFactory && insideLaborFactory(this.laborFactory, this.eye)) {
+      const maxD = Math.min(range, wall, 8.5);
+      for (let d = 0.5; d <= maxD; d += 0.65) {
+        if (hitLaborGuardAt(this.laborFactory, origin.x + dir.x * d, origin.y + dir.y * d, origin.z + dir.z * d, 0.65)) {
+          const msg = provokeLaborGuards(this.laborFactory);
+          this.emitLaborStatus();
+          this.events.laborAlert?.(msg, 'danger');
+          break;
+        }
+      }
+    }
     if (gun === 'rifle') this.rushZapRay(origin, dir, Math.min(range, wall)); // PS5 搶購賽（S180）生存模式：打 NPC
     // car：打到的是哪台車（車流的 Car 或別人開的車的連線編號），看是不是打在輪胎上
     type Target = { car: Car } | { peer: number };
@@ -13085,6 +13248,30 @@ export class CityScene {
       return;
     }
     const look = this.actDir(); // Retro：人朝游標（S219）
+    if (this.laborFactory && insideLaborFactory(this.laborFactory, this.eye)) {
+      const hitPt = this.eye.clone().addScaledVector(look, 0.9);
+      if (hitLaborGuardAt(this.laborFactory, hitPt.x, this.feet() + 0.35, hitPt.z, 0.9)) {
+        const msg = provokeLaborGuards(this.laborFactory);
+        this.emitLaborStatus();
+        this.events.laborAlert?.(msg, 'danger');
+        return;
+      }
+      const ore = nearestOreNode(this.laborFactory, this.eye, this.feet());
+      if (ore) {
+        const res = mineOreOnce(this.laborFactory, ore.id);
+        this.laborMineSeq += 1;
+        this.emitLaborStatus();
+        this.events.laborMineFx?.({
+          gotOre: res.gotOre,
+          chancePct: res.chancePct,
+          mined: this.laborFactory.mined,
+          quota: LABOR_QUOTA,
+          seq: this.laborMineSeq,
+        });
+        this.events.pigReact?.(res.gotOre ? 'happy' : 'flee', res.message);
+        return;
+      }
+    }
     if (THEME.neon) this.impact(this.eye.clone().addScaledVector(look, WEAPONS[w].range * 0.6).setY(this.eye.y - 0.2), look.clone().negate(), 'metal'); // 義體重拳、能量臂刃揮出去冒電光
     const others = this.fighters().map(([id, p]) => ({ id, ...p.shown }));
     this.resThreats.push({ x: this.eye.x, z: this.eye.z, r: SCARE.melee }); // 打人嚇到旁邊的居民（S53）
@@ -13676,7 +13863,46 @@ export class CityScene {
       this.homePigPenView.update(this.homePigPen, dt, pigAbduct, Math.hypot(cam.x - this.homePigPen.center.x, cam.z - this.homePigPen.center.z) < PIG_LEGS_NEAR);
     }
     if (this.laborFactory && this.laborFactoryView) {
+      const moved = Math.hypot(this.eye.x - this.laborLastPos.x, this.eye.z - this.laborLastPos.y) > 0.004;
+      this.laborLastPos.set(this.eye.x, this.eye.z);
+      const stepRes = stepLaborFactory(this.laborFactory, dt, this.eye, moved, this.mode === 'walk' && this.dead === null);
       this.laborFactoryView.update(this.laborFactory, dt);
+      if (stepRes.doorChanged) {
+        this.updateWalkBoxes();
+        this.emitLaborStatus();
+      }
+      if (stepRes.lockedOnEntry) {
+        this.updateWalkBoxes();
+        this.holster();
+        this.emitLaborStatus();
+        this.events.laborAlert?.(
+          `🔒 金庫大門已自動反鎖！星際警衛：「一進勞改集中營就別想走，交出 ${LABOR_QUOTA} 顆礦石才准開門！」`,
+          'warn'
+        );
+      }
+      if (stepRes.leftAfterRelease) {
+        this.emitLaborStatus();
+      }
+      if (stepRes.idleAlert) {
+        this.events.laborAlert?.(
+          '🚨 星際警衛（二樓監視台大吼）：「喂！那邊那個發呆超過 10 秒的！還不趕快去挖礦，再摸魚就叫門口警衛扁你！」',
+          'warn'
+        );
+      }
+      if (stepRes.batonDamage > 0 && stepRes.batonReason) {
+        this.applyLaborBatonDamage(stepRes.batonDamage, stepRes.batonReason);
+      }
+      if (this.mode === 'walk' && this.dead === null && this.laborFactory.inmateMode) {
+        const clamped = clampInsideLaborFactory(this.laborFactory, this.eye);
+        if (clamped.x !== this.eye.x || clamped.z !== this.eye.z) {
+          this.eye.x = clamped.x;
+          this.eye.z = clamped.z;
+        }
+        if (this.jumpY > 0.7) {
+          this.jumpY = 0.7;
+          if (this.jumpV > 0) this.jumpV = 0;
+        }
+      }
     }
     this.homeSofaBuddyView?.update(dt);
     this.homeView?.setTv(this.homeTvChannel, now / 1000, this.homePs5);
@@ -14387,15 +14613,21 @@ export class CityScene {
       return '🚪 豬圈柵欄門（已關上）· 按 E 開門進入';
     }
     if (nearLaborDoor(this.laborFactory, this.eye, feet) && this.laborFactory) {
-      if (!this.laborFactory.doorOpen && this.laborFactory.inmateMode) {
-        return `🔒 勞改工廠大門（已上鎖）· 需挖滿礦石（${this.laborFactory.mined}/${LABOR_QUOTA}）才准離開`;
+      const f = this.laborFactory;
+      if (f.doorUnlocking) return '🔐 金庫多道重鎖旋轉解鎖中（1 秒）…';
+      if (f.doorOpen) return '🚪 重型金庫大門（開啟中）· 按 E 關門';
+      if (f.inmateMode) {
+        if (f.mined >= LABOR_QUOTA) return `🔓 星際警衛 · 按 E 交出 ${LABOR_QUOTA} 顆礦石並啟動金庫開鎖（1 秒）`;
+        return `🔒 星際警衛鎮守金庫門 · 需交 ${LABOR_QUOTA} 顆礦石（目前 ${f.mined}/${LABOR_QUOTA} · 強開違規 ${f.forceDoorStrikes}/${FORCE_DOOR_KILL_LIMIT}）`;
       }
-      return this.laborFactory.doorOpen ? '🚪 勞改工廠大門（開啟中）· 按 E 關門' : '🚪 勞改工廠大門 · 按 E 開門進入';
+      return '🔐 重型金庫大門 · 按 E 解鎖開門（進門會自動反鎖）';
     }
     if (nearestOreNode(this.laborFactory, this.eye, feet) && this.laborFactory) {
-      return this.laborFactory.inmateMode
-        ? `⛏️ 算力礦石 · 按 E 挖礦勞改（進度 ${this.laborFactory.mined}/${LABOR_QUOTA}）`
-        : '⛏️ 算力礦石 · 按 E 幫忙苦工一起挖礦';
+      const f = this.laborFactory;
+      const pct = f.lastChancePct !== null ? ` · 上次機率 ${f.lastChancePct}%` : '';
+      return f.inmateMode
+        ? `⛏️ 算力礦石 · 按 E（或左鍵）浮動機率敲礦（已採 ${f.mined}/${LABOR_QUOTA} 顆 · 本輪 ${f.currentSwings}/10 下${pct}）`
+        : `⛏️ 算力礦石 · 按 E（或左鍵）敲礦（累計 ${f.mined} 顆${pct}）`;
     }
     const wlNear = this.nearbyWildlife();
     if (wlNear) {
@@ -14887,6 +15119,43 @@ export class CityScene {
   private interactCostcoOrHome(): boolean {
     if (this.paused || this.driving || this.inVehicle || this.flight || this.tower || this.dead !== null) return false;
     const feet = this.feet();
+    // AI 城勞改集中營（優先攔截 E 鍵，避免被其他互動蓋掉）
+    if (this.laborFactory) {
+      if (nearLaborDoor(this.laborFactory, this.eye, feet)) {
+        const res = toggleLaborDoor(this.laborFactory);
+        if (res.action === 'execute') {
+          this.emitLaborStatus();
+          this.laborExecutePlayer(res.message);
+        } else if (res.action === 'warn') {
+          this.emitLaborStatus();
+          this.events.laborAlert?.(res.message, 'danger');
+        } else {
+          if (res.action === 'closed') this.updateWalkBoxes();
+          this.emitLaborStatus();
+          this.events.pigReact?.('happy', res.message);
+        }
+        return true;
+      }
+      const oreNode = nearestOreNode(this.laborFactory, this.eye, feet);
+      if (oreNode) {
+        const res = mineOreOnce(this.laborFactory, oreNode.id);
+        this.laborMineSeq += 1;
+        this.emitLaborStatus();
+        this.events.laborMineFx?.({
+          gotOre: res.gotOre,
+          chancePct: res.chancePct,
+          mined: this.laborFactory.mined,
+          quota: LABOR_QUOTA,
+          seq: this.laborMineSeq,
+        });
+        this.events.pigReact?.(res.gotOre ? 'happy' : 'flee', res.message);
+        return true;
+      }
+      if (insideLaborFactory(this.laborFactory, this.eye)) {
+        this.events.pigReact?.('flee', '⛏️ 請再走近一點發光礦石堆，按 E（或左鍵）即可敲礦！');
+        return true;
+      }
+    }
     const homeSide = nearHomeDoor(this.home, this.eye, feet);
     if (homeSide) return this.passDoor('home', homeSide === 'out' ? 'in' : 'out');
     const lift = nearCostcoLift(this.suburbs?.costco ?? null, this.eye, feet);
@@ -14946,19 +15215,6 @@ export class CityScene {
       const res = toggleHomePigPenGate(this.homePigPen);
       if (res.ok) this.updateWalkBoxes();
       this.events.pigReact?.(res.ok ? 'happy' : 'angry', res.message);
-      return true;
-    }
-    if (nearLaborDoor(this.laborFactory, this.eye, feet) && this.laborFactory) {
-      const res = toggleLaborDoor(this.laborFactory);
-      if (res.ok) this.updateWalkBoxes();
-      this.events.pigReact?.(res.ok ? 'happy' : 'flee', res.message);
-      return true;
-    }
-    const oreNode = nearestOreNode(this.laborFactory, this.eye, feet);
-    if (oreNode && this.laborFactory) {
-      const res = mineOreOnce(this.laborFactory, oreNode.id);
-      if (res.unlocked) this.updateWalkBoxes();
-      this.events.pigReact?.('happy', res.message);
       return true;
     }
     if (this.petNearbyWildlife()) return true;
@@ -15043,6 +15299,10 @@ export class CityScene {
 
   /** 直接傳送到郊區好市多（Costco）賣場大門口（S160）。 */
   goToCostco() {
+    if (this.laborFactory?.inmateMode) {
+      this.events.laborAlert?.('🔒 勞改服刑中禁止傳送！唯一能跳出的方式只有按 Q 強制中離！', 'warn');
+      return;
+    }
     const c = this.suburbs?.costco;
     if (!c) return;
     if (this.driving) this.getOut(false);
@@ -15058,6 +15318,10 @@ export class CityScene {
 
   /** 直接傳送到城市東南邊陲的我的住家（電玩小屋）門口（S160）。 */
   goToHome() {
+    if (this.laborFactory?.inmateMode) {
+      this.events.laborAlert?.('🔒 勞改服刑中禁止傳送！唯一能跳出的方式只有按 Q 強制中離！', 'warn');
+      return;
+    }
     const h = this.home;
     if (!h) return;
     if (this.driving) this.getOut(false);
@@ -18856,6 +19120,7 @@ export class CityScene {
   /** 找玩家附近 1.55 單位內最近的街頭動物或住家串門子訪客。 */
   private nearbyWildlife(): { id: number; species: AnimalSpecies; isVisitor: boolean; view: AnimalView | null } | null {
     if (this.mode !== 'walk' || this.dead !== null || this.driving || this.inVehicle) return null;
+    if (this.laborFactory && insideLaborFactory(this.laborFactory, this.eye)) return null; // 密室隔離：禁止與外部老鼠或動物互動
     let bestDist = 1.55;
     let best: { id: number; species: AnimalSpecies; isVisitor: boolean; view: AnimalView | null } | null = null;
     for (const [id, view] of this.wildlifeViews) {
@@ -18990,6 +19255,17 @@ export class CityScene {
           if (!hit) birdOpenSpots.push(pt);
         }
       }
+    }
+    if (this.laborFactory) {
+      // 勞改集中營立體避障：禁止任何飛鳥穿入密室
+      const fc = this.laborFactory.center;
+      flightObstacles.push({
+        minX: fc.x - FACTORY_HALF.x - 0.8,
+        maxX: fc.x + FACTORY_HALF.x + 0.8,
+        minZ: fc.z - FACTORY_HALF.z - 0.8,
+        maxZ: fc.z + FACTORY_HALF.z + 0.8,
+        topY: FACTORY_H + 1.2,
+      });
     }
     if (this.home) {
       // 住家本體與車庫立體避障（鳥起飛與飛行中自動避開牆面與繞飛，絕不撞牆或穿屋）
@@ -19823,7 +20099,10 @@ export class CityScene {
   private updateSigns() {
     // 在住家（含車庫）裡：外面的路牌、站名不畫（CSS2D 標籤不會被牆擋，原本透進屋裡疊在牆上，2026-11-19 使用者截圖）
     const h = this.home;
-    const indoors = !!h && this.eye.x > h.garage.minX && this.eye.x < h.box.maxX && this.eye.z > h.box.minZ && this.eye.z < h.box.maxZ && this.feet() < HOME_H;
+    const inLabor = !!this.laborFactory && insideLaborFactory(this.laborFactory, this.eye);
+    const indoors =
+      inLabor ||
+      (!!h && this.eye.x > h.garage.minX && this.eye.x < h.box.maxX && this.eye.z > h.box.minZ && this.eye.z < h.box.maxZ && this.feet() < HOME_H);
     for (const t of this.stationTags) t.visible = !indoors;
     for (const s of this.signs) {
       s.visible = !indoors && Math.hypot(s.position.x - this.eye.x, s.position.z - this.eye.z) < SIGN_RANGE;
@@ -19836,7 +20115,7 @@ export class CityScene {
     const eye = this.eye;
     if (!this.thirdPerson && !this.rite) return eye.clone(); // 參拜（S38）時暫時第三人稱，看得到自己的動作
     // 住家裡（2026-11-19 使用者：第三人稱視角會跑掉）：屋裡窄，照外面的距離會一直被牆拉到頭旁邊、角色消失；改近一點、從肩膀上方往下看
-    const homeIn = !!this.home && this.inHome();
+    const homeIn = (!!this.home && this.inHome()) || (!!this.laborFactory && insideLaborFactory(this.laborFactory, this.eye));
     if (homeIn) distance = Math.min(distance, HOME_THIRD);
     const right = new THREE.Vector3(-dir.z, 0, dir.x).normalize();
     const want = eye.clone().addScaledVector(dir, -distance).addScaledVector(right, homeIn ? THIRD_SHOULDER * 0.5 : THIRD_SHOULDER);
@@ -19994,6 +20273,7 @@ export class CityScene {
   }
 
   private setHovered(b: Building | null) {
+    if (b && this.laborFactory && insideLaborFactory(this.laborFactory, this.eye)) b = null; // 密室隔離：不顯示外部工單建築資訊卡
     this.hovered = b?.key ?? null;
     this.paint();
     this.pixel?.setHover(this.pixelOn ? b : null);

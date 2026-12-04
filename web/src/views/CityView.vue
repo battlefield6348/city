@@ -68,7 +68,7 @@ import { loadEmas } from '@/city/shrine';
 import { loadView, saveView, type CityView as CityViewMode } from '@/city/pixel/viewPref';
 import { disposeSound, isSoundMuted, playBikeBell, playSeaCombat, playSeaMonster, playFirework, setBeachAmbient, setSacredAmbient, setSoundMuted, setSoundNight, unlockSound } from '@/city/sacredSound';
 import type { SiteKind } from '@/city/suburbs';
-import { CAR_VARIANTS, CityScene, ELEVATOR_SECONDS, isEditable, setCityTheme, type PilotHud, type CarHint, type CityMode, type DeathCause, type LapTimer, type RebuildHud, type RushHud, type TowerHint } from '@/city/CityScene';
+import { CAR_VARIANTS, CityScene, ELEVATOR_SECONDS, isEditable, setCityTheme, type PilotHud, type CarHint, type CityMode, type DeathCause, type LaborHud, type LapTimer, type RebuildHud, type RushHud, type TowerHint } from '@/city/CityScene';
 import type { Team } from '@/api/types';
 import CityRace from '@/city/CityRace.vue';
 import CityKitchenApp from '@/city/CityKitchenApp.vue';
@@ -286,7 +286,7 @@ watch([issuesReady, kits], () => {
         window.setTimeout(() => scene.value?.enterPilotUfo(true), 250);
       } else if (sessionStorage.getItem('iini-city-ufo-labor') === '1') {
         sessionStorage.removeItem('iini-city-ufo-labor');
-        window.setTimeout(() => scene.value?.enterLaborFactory(true), 300);
+        scene.value?.enterLaborFactory(true);
       }
     } catch { /* ignore */ }
   };
@@ -464,6 +464,36 @@ const cookView = ref(false); // 料理鏡頭（S186）：不鎖游標，不顯�
 // 靠近車可以按 F 上車、開車中的按鍵提示（場景有變才通知）
 const carHint = ref<CarHint>(null);
 const rushHud = shallowRef<RushHud | null>(null); // PS5 開賣搶購賽（S180），只在賣場裡
+const laborHud = shallowRef<LaborHud | null>(null); // AI 城 UFO 勞改集中營服刑進度 HUD
+const laborDialog = ref<{ text: string; tone: 'warn' | 'danger' } | null>(null);
+const laborMineFx = ref<{ gotOre: boolean; chancePct: number; mined: number; quota: number; seq: number } | null>(null);
+const laborPickSwing = ref(false);
+let laborDialogTimer: ReturnType<typeof setTimeout> | undefined;
+let laborMineFxTimer: ReturnType<typeof setTimeout> | undefined;
+let laborPickTimer: ReturnType<typeof setTimeout> | undefined;
+const showLaborDialog = (text: string, tone: 'warn' | 'danger' = 'warn') => {
+  laborDialog.value = { text, tone };
+  if (laborDialogTimer) clearTimeout(laborDialogTimer);
+  laborDialogTimer = setTimeout(() => { laborDialog.value = null; }, 6500);
+};
+const triggerLaborMineFx = (fx: { gotOre: boolean; chancePct: number; mined: number; quota: number; seq: number }) => {
+  laborMineFx.value = fx;
+  laborPickSwing.value = false;
+  requestAnimationFrame(() => { laborPickSwing.value = true; });
+  if (laborPickTimer) clearTimeout(laborPickTimer);
+  laborPickTimer = setTimeout(() => { laborPickSwing.value = false; }, 260);
+  if (laborMineFxTimer) clearTimeout(laborMineFxTimer);
+  laborMineFxTimer = setTimeout(() => { laborMineFx.value = null; }, 1400);
+};
+const clearLaborDialog = () => {
+  laborDialog.value = null;
+  if (laborDialogTimer) clearTimeout(laborDialogTimer);
+};
+onBeforeUnmount(() => {
+  if (laborDialogTimer) clearTimeout(laborDialogTimer);
+  if (laborMineFxTimer) clearTimeout(laborMineFxTimer);
+  if (laborPickTimer) clearTimeout(laborPickTimer);
+});
 const rushHit = shallowRef<{ cause: KnockCause; n: number } | null>(null); // 被打回起點的特效（換 n 重播）
 const promptLabel = ref<string | null>(null); // 好市多／住家的動態提示（場景每格算，有變才送）
 const promptAlone = ref(false); // AI 城捷運提示：沒有 carHint 也顯示（S227）
@@ -695,6 +725,9 @@ onMounted(async () => {
       promptAlone.value = alone;
     },
     rush: (info) => (rushHud.value = info),
+    laborStatus: (info) => (laborHud.value = info),
+    laborAlert: (text, tone) => showLaborDialog(text, tone ?? 'warn'),
+    laborMineFx: (fx) => triggerLaborMineFx(fx),
     rushHit: (cause) => (rushHit.value = { cause, n: (rushHit.value?.n ?? 0) + 1 }),
     rushBell: (at) => { if (!sendCity({ rushStart: at })) message.warning('連線中斷，只有你這邊會開賣'); }, // 開賣鈴（S180）：大家一起改時間
     springBoard: () => { springBoardOpen.value = true; },
@@ -2064,6 +2097,64 @@ onBeforeUnmount(offChange);
         <!-- 血量（S35）：走路時下方中間；被打時整個畫面邊緣閃紅 -->
         <city-cooking-hud v-if="cookHud" :hud="cookHud" :can-end="cookCanEnd" @end="endCooking" @leave="leaveCooking" @pick-order="pickCookOrder" @pick-slot="pickCookSlot" @again="cookAgain" @close="closeCookResult" @reset-camera="scene?.resetCookCam()" @skip-tutorial="finishCookTutorial" @replay-tutorial="replayCookTutorial" />
         <city-rush v-if="PLAY && cityMode === 'walk' && rushHud && !dead" :info="rushHud" :hit="rushHit" :name-of="nameOfConn" />
+        <div
+          v-if="PLAY && cityMode === 'walk' && laborHud && !dead"
+          class="labor-hud"
+          :class="{ 'labor-hud--unlocked': !laborHud.inmate, 'labor-hud--danger': laborHud.guardAggro }"
+          role="status"
+          data-testid="city-labor-hud"
+        >
+          <template v-if="laborHud.inmate">
+            <div class="labor-hud-title">
+              {{ laborHud.guardAggro ? '🚨 星際衛兵追殺中！' : laborHud.mined >= laborHud.quota ? '💎 已湊滿 6 顆礦石！快找門口星際衛兵按 E 交礦開鎖' : '🔒 AI 算力勞改集中營 · 交出 6 顆礦石才准開金庫門' }}
+            </div>
+            <div class="labor-hud-bar">
+              <div
+                class="labor-hud-fill"
+                :style="{ width: `${Math.min(100, (laborHud.mined / laborHud.quota) * 100)}%` }"
+              />
+            </div>
+            <div class="labor-hud-meta">
+              <span>已採礦石 {{ laborHud.mined }} / {{ laborHud.quota }} 顆</span>
+              <span>本輪敲擊 {{ laborHud.currentSwings }} / 10 下<template v-if="laborHud.lastChancePct !== null">（上次 {{ laborHud.lastChancePct }}%）</template></span>
+              <span v-if="laborHud.forceDoorStrikes > 0" class="labor-hud-strike">強開門違規 {{ laborHud.forceDoorStrikes }} / {{ laborHud.maxStrikes }}</span>
+              <span class="labor-hud-hint">走向礦石按 E 敲礦 · 唯一中離：按 Q</span>
+            </div>
+          </template>
+          <template v-else-if="laborHud.doorUnlocking">
+            <div class="labor-hud-title">🔐 金庫多道重鎖旋轉解鎖中（1 秒）…</div>
+            <div class="labor-hud-meta">
+              <span>六道鎖栓縮回中，請稍候門開！</span>
+            </div>
+          </template>
+          <template v-else>
+            <div class="labor-hud-title">🔓 金庫大門已開啟（放行中）</div>
+            <div class="labor-hud-meta">
+              <span>可以直接走出勞改集中營（再次走進去大門會重新反鎖）</span>
+            </div>
+          </template>
+        </div>
+        <!-- 勞改挖礦專屬遊戲畫面：工業警戒框＋右下第一人稱賽博十字鎬＋敲礦機率爆擊浮字 -->
+        <template v-if="PLAY && cityMode === 'walk' && laborHud?.inmate && !dead">
+          <div class="labor-game-frame" aria-hidden="true">
+            <div class="labor-caution-strip labor-caution-strip--top" />
+            <div class="labor-caution-strip labor-caution-strip--bottom" />
+          </div>
+          <div v-if="laborMineFx" :key="laborMineFx.seq" class="labor-mine-pop" :class="laborMineFx.gotOre ? 'is-hit' : laborMineFx.chancePct === 0 ? 'is-zero' : 'is-miss'">
+            <template v-if="laborMineFx.gotOre">💎 採下算力礦石 +1！（機率 {{ laborMineFx.chancePct }}% · {{ laborMineFx.mined }}/{{ laborMineFx.quota }}）</template>
+            <template v-else-if="laborMineFx.chancePct === 0">💨 廢礦空揮！（本次機率 0%）</template>
+            <template v-else>⛏️ 噹！差一點（本次機率 {{ laborMineFx.chancePct }}%）· 繼續按 E</template>
+          </div>
+          <div class="labor-pick-stage" aria-hidden="true">
+            <div class="labor-pick-prompt" :class="{ 'is-ready': laborHud.mined >= laborHud.quota }">
+              {{ laborHud.mined >= laborHud.quota ? '🔓 已挖滿 6 顆！轉身找門口星際警衛按 E 交礦開金庫門' : '⛏️ 勞改挖礦模式 · 靠近發光礦石按 E（或左鍵）揮鎬！' }}
+            </div>
+            <div class="labor-pickaxe" :class="{ 'is-swing': laborPickSwing }">
+              <span class="labor-pick-icon">⛏️</span>
+              <span v-if="laborPickSwing" class="labor-pick-spark">✦</span>
+            </div>
+          </div>
+        </template>
         <city-race v-if="PLAY && cityMode === 'walk'" :race="race" :kinds="trackKinds" :me="connectionId()" :name-of="nameOfConn" />
         <div v-if="lapTimer && cityMode === 'walk' && !dead" class="lap-timer" data-testid="city-lap-timer">
           <div class="lap-title">{{ lapTimer.kind === 'car' ? '汽車賽道' : '越野賽道' }} · 第 {{ lapTimer.lap }} 圈</div>
@@ -2223,6 +2314,21 @@ onBeforeUnmount(offChange);
               @click="clearDoraDialog"
             >
               按 X / ✕
+            </button>
+          </div>
+          <div v-if="laborDialog" class="dora-rpg-bar labor-rpg-bar" :class="`tone-${laborDialog.tone}`" role="alert">
+            <div class="dora-rpg-avatar labor-rpg-avatar">🚨</div>
+            <div class="dora-rpg-body">
+              <div class="dora-rpg-name labor-rpg-name">星際警衛 · 勞改監控廣播</div>
+              <div class="dora-rpg-text">{{ laborDialog.text }}</div>
+            </div>
+            <button
+              type="button"
+              class="dora-rpg-close"
+              title="關閉警示"
+              @click="clearLaborDialog"
+            >
+              ✕
             </button>
           </div>
         </Teleport>
@@ -3660,5 +3766,191 @@ onBeforeUnmount(offChange);
 .dora-rpg-close:hover {
   background: rgba(255, 255, 255, 0.12);
   color: #ffffff;
+}
+.labor-hud {
+  position: fixed;
+  top: 66px;
+  left: 50%;
+  transform: translateX(-50%);
+  z-index: 26;
+  min-width: 340px;
+  max-width: min(560px, 92vw);
+  padding: 10px 16px;
+  border-radius: 12px;
+  background: rgba(15, 23, 42, 0.88);
+  border: 1.5px solid rgba(250, 204, 21, 0.78);
+  box-shadow: 0 10px 28px rgba(0, 0, 0, 0.45);
+  color: #f8fafc;
+  pointer-events: none;
+  backdrop-filter: blur(6px);
+}
+.labor-hud--unlocked {
+  border-color: rgba(34, 197, 94, 0.9);
+  background: rgba(6, 40, 24, 0.9);
+}
+.labor-hud--danger {
+  border-color: rgba(239, 68, 68, 0.95);
+  background: rgba(69, 10, 10, 0.92);
+}
+.labor-hud-strike {
+  color: #f87171;
+  font-weight: 800;
+}
+.labor-rpg-bar {
+  border-color: rgba(250, 204, 21, 0.92);
+  background: linear-gradient(180deg, rgba(15, 23, 42, 0.96), rgba(30, 41, 59, 0.96));
+}
+.labor-rpg-bar.tone-danger {
+  border-color: rgba(239, 68, 68, 0.95);
+  background: linear-gradient(180deg, rgba(69, 10, 10, 0.96), rgba(30, 14, 20, 0.96));
+}
+.labor-rpg-avatar {
+  background: rgba(239, 68, 68, 0.22);
+  border-color: rgba(248, 113, 113, 0.65);
+}
+.labor-rpg-name {
+  color: #facc15;
+}
+.labor-rpg-bar.tone-danger .labor-rpg-name {
+  color: #fca5a5;
+}
+.labor-game-frame {
+  position: fixed;
+  inset: 0;
+  z-index: 18;
+  pointer-events: none;
+  box-shadow: inset 0 0 60px rgba(250, 204, 21, 0.14);
+}
+.labor-caution-strip {
+  position: absolute;
+  left: 0;
+  right: 0;
+  height: 7px;
+  background: repeating-linear-gradient(
+    -45deg,
+    rgba(250, 204, 21, 0.85) 0 14px,
+    rgba(15, 23, 42, 0.92) 14px 28px
+  );
+}
+.labor-caution-strip--top { top: 0; }
+.labor-caution-strip--bottom { bottom: 0; }
+.labor-mine-pop {
+  position: fixed;
+  left: 50%;
+  top: 41%;
+  transform: translateX(-50%);
+  z-index: 28;
+  pointer-events: none;
+  padding: 8px 18px;
+  border-radius: 999px;
+  font-size: 16px;
+  font-weight: 900;
+  letter-spacing: 0.03em;
+  color: #f8fafc;
+  background: rgba(15, 23, 42, 0.88);
+  border: 2px solid #38bdf8;
+  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.45);
+  animation: labor-pop-rise 0.35s ease-out;
+}
+.labor-mine-pop.is-hit {
+  color: #fef08a;
+  border-color: #facc15;
+  background: rgba(6, 48, 66, 0.94);
+  font-size: 18px;
+}
+.labor-mine-pop.is-zero {
+  color: #fca5a5;
+  border-color: #ef4444;
+  background: rgba(69, 10, 10, 0.9);
+}
+@keyframes labor-pop-rise {
+  0% { opacity: 0; transform: translate(-50%, 16px) scale(0.85); }
+  100% { opacity: 1; transform: translate(-50%, 0) scale(1); }
+}
+.labor-pick-stage {
+  position: fixed;
+  right: 26px;
+  bottom: 24px;
+  z-index: 24;
+  pointer-events: none;
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+  gap: 8px;
+}
+.labor-pick-prompt {
+  padding: 7px 14px;
+  border-radius: 10px;
+  background: rgba(15, 23, 42, 0.86);
+  border: 1.5px solid rgba(250, 204, 21, 0.8);
+  color: #fde047;
+  font-size: 13px;
+  font-weight: 800;
+  box-shadow: 0 6px 18px rgba(0, 0, 0, 0.35);
+}
+.labor-pick-prompt.is-ready {
+  border-color: #4ade80;
+  color: #4ade80;
+  background: rgba(6, 40, 24, 0.9);
+}
+.labor-pickaxe {
+  position: relative;
+  width: 96px;
+  height: 96px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  transform: rotate(-18deg);
+  transition: transform 0.12s cubic-bezier(0.2, 0.9, 0.3, 1.3);
+  filter: drop-shadow(0 8px 16px rgba(0, 0, 0, 0.55));
+}
+.labor-pickaxe.is-swing {
+  transform: rotate(-72deg) translate(-18px, 14px) scale(1.12);
+}
+.labor-pick-icon {
+  font-size: 76px;
+  line-height: 1;
+}
+.labor-pick-spark {
+  position: absolute;
+  left: -8px;
+  top: 4px;
+  font-size: 34px;
+  color: #38bdf8;
+  text-shadow: 0 0 14px #facc15;
+}
+.labor-hud-title {
+  font-size: 14px;
+  font-weight: 800;
+  color: #facc15;
+  letter-spacing: 0.03em;
+}
+.labor-hud--unlocked .labor-hud-title {
+  color: #4ade80;
+}
+.labor-hud-bar {
+  margin-top: 7px;
+  height: 8px;
+  border-radius: 999px;
+  background: rgba(148, 163, 184, 0.28);
+  overflow: hidden;
+}
+.labor-hud-fill {
+  height: 100%;
+  border-radius: 999px;
+  background: linear-gradient(90deg, #f59e0b, #38bdf8);
+  transition: width 0.18s ease;
+}
+.labor-hud-meta {
+  margin-top: 6px;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px 14px;
+  font-size: 12px;
+  font-weight: 600;
+  color: #e2e8f0;
+}
+.labor-hud-hint {
+  color: #94a3b8;
 }
 </style>

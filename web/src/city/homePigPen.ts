@@ -35,7 +35,7 @@ export interface HomePigPen {
   badWeather: boolean;
 }
 
-export const PIG_PEN_OFFSET: Point = { x: 6.75, z: 0.55 };
+export const PIG_PEN_OFFSET: Point = { x: 7.0, z: 0.55 };
 export const PIG_PEN_HALF = { x: 2.15, z: 2.1 };
 export const PIG_GATE_HALF_W = 0.58; // 北側前門開口寬度（-0.58 ~ +0.58）
 export const PIG_TROUGH_LOCAL: Point = { x: 1.38, z: -1.1 }; // 東側飼料槽
@@ -46,8 +46,10 @@ const GATE_OUT: Point = { x: 0, z: -PIG_PEN_HALF.z - 0.5 };
 const MIN_PIG_DIST = 0.85;
 
 export function pigPenCenter(home: Home): Point {
-  // 面向住家大門右側（車庫西側外緣留 0.85m 走道，絕不與車庫或相鄰建築重疊）
-  const x = home.garage ? home.garage.minX - 0.85 - PIG_PEN_HALF.x : home.center.x + PIG_PEN_OFFSET.x;
+  // 面向住家大門左側（東側 +X 草坪空地，與住家東牆留 0.85m 走道，絕不佔用右側西邊車庫與車道）
+  const x = home.box
+    ? Math.max(home.box.maxX + 0.85 + PIG_PEN_HALF.x, home.center.x + PIG_PEN_OFFSET.x)
+    : home.center.x + PIG_PEN_OFFSET.x;
   return {
     x,
     z: home.center.z + PIG_PEN_OFFSET.z,
