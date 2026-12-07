@@ -11,7 +11,11 @@ const version = ref(0);
 const chatRoot = ref<HTMLElement | null>(null);
 const playing = ref<{ id: string; shown: number; draft: string; npcTyping: boolean } | null>(null);
 let timer: ReturnType<typeof setTimeout> | undefined;
-function stopPlayback() { clearTimeout(timer); playing.value = null; }
+function stopPlayback() {
+  clearTimeout(timer);
+  timer = undefined;
+  playing.value = null;
+}
 function scrollChat() { void nextTick(() => { const body = chatRoot.value?.closest('.phone-body'); if (body) body.scrollTop = body.scrollHeight; }); }
 function later(action: () => void, delay: number) { clearTimeout(timer); timer = setTimeout(action, delay); }
 
@@ -59,8 +63,11 @@ function playLatest() {
   }
   scrollChat(); later(nextLine, 800);
 }
-function open(id: string) { stopPlayback(); active.value = id; store.read(id); version.value++; void nextTick(playLatest); }
+function open(id: string) { stopPlayback(); active.value = id; store.read(id); version.value++; }
 function close() { stopPlayback(); active.value = null; }
+
+// Start after the conversation renders. Vue drops a queued watcher when the app unmounts.
+watch(active, id => { if (id) playLatest(); }, { flush: 'post' });
 
 usePeachBack(() => { if (!active.value) return false; close(); return true; });
 onBeforeUnmount(stopPlayback);

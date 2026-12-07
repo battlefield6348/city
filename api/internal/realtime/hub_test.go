@@ -466,3 +466,88 @@ func TestCityRoomRelay(t *testing.T) {
 		t.Fatalf("別座城市不應收到，實際 %+v", ev)
 	}
 }
+
+func TestCityReconnectEntersSelectedRoomWithNewConnection(t *testing.T) {
+	e := testutil.NewEnv(t, "realtime")
+	playerID := e.SeedUser("traveler", "pass", user.RoleMember)
+	e.SeedUser("observer", "pass", user.RoleMember)
+	srv := httptest.NewServer(e.R)
+	defer srv.Close()
+
+	playerToken := e.Login("traveler", "pass")
+	observerToken := e.Login("observer", "pass")
+	original, originalID := authed(t, srv, playerToken)
+	home, homeID := authed(t, srv, observerToken)
+	destination, destinationID := authed(t, srv, observerToken)
+	defer original.Close()
+	defer home.Close()
+	defer destination.Close()
+
+	send := func(conn *websocket.Conn, room int64, stage string) {
+		t.Helper()
+		if err := conn.WriteJSON(map[string]any{"type": "city", "room": room, "data": map[string]string{"stage": stage}}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	expect := func(conn *websocket.Conn, kind string, from int64, stage string) realtime.Event {
+		t.Helper()
+		ev, err := read(t, conn)
+		if err != nil || ev.Type != kind || ev.From != from ||
+			(stage != "" && string(ev.Data) != fmt.Sprintf(`{"stage":%q}`, stage)) {
+			t.Fatalf("預期 %s from=%d stage=%q，實際 %+v: %v", kind, from, stage, ev, err)
+		}
+		return ev
+	}
+
+	// 同一 socket 的 Pong 確認伺服器已處理前一個城市封包。
+	joinAndObserve := func(player, observer *websocket.Conn, observerID, room int64, enter, observation string) {
+		t.Helper()
+		send(player, room, enter)
+		pong := make(chan struct{}, 1)
+		player.SetPongHandler(func(string) error { pong <- struct{}{}; return nil })
+		if err := player.WriteControl(websocket.PingMessage, nil, time.Now().Add(time.Second)); err != nil {
+			t.Fatal(err)
+		}
+		received := make(chan error, 1)
+		go func() {
+			ev, err := read(t, player)
+			if err == nil && (ev.Type != "city" || ev.From != observerID || string(ev.Data) != fmt.Sprintf(`{"stage":%q}`, observation)) {
+				err = fmt.Errorf("進城觀察封包不符: %+v", ev)
+			}
+			received <- err
+		}()
+		select {
+		case <-pong:
+		case <-time.After(3 * time.Second):
+			t.Fatal("未收到進城確認 Pong")
+		}
+		send(observer, room, observation)
+		if err := <-received; err != nil {
+			t.Fatal(err)
+		}
+	}
+	joinAndObserve(original, home, homeID, 0, "original", "home")
+	send(original, 0, "before-disconnect")
+	expect(home, "city", originalID, "before-disconnect")
+	if err := original.Close(); err != nil {
+		t.Fatal(err)
+	}
+	expect(home, "left", originalID, "")
+
+	reconnected, newID := authed(t, srv, playerToken)
+	defer reconnected.Close()
+	if newID == originalID {
+		t.Fatalf("重連應取得新連線編號，仍為 %d", newID)
+	}
+	joinAndObserve(reconnected, destination, destinationID, 7, "new-city", "destination")
+	send(reconnected, 7, "reconnected")
+	if ev := expect(destination, "city", newID, "reconnected"); ev.User != playerID {
+		t.Fatalf("重連後應維持同一帳號 %d，實際 %d", playerID, ev.User)
+	}
+
+	// 原城市收到後續同房標記前，不應先收到重連玩家的任何封包。
+	marker, markerID := authed(t, srv, observerToken)
+	defer marker.Close()
+	send(marker, 0, "home-marker")
+	expect(home, "city", markerID, "home-marker")
+}

@@ -147,6 +147,7 @@ export class PixelView {
   private boxes: (ReturnType<typeof buildingBox> & { key: string })[] = [];
   private roads = '';
   private bakeSeq = 0;
+  private disposed = false;
   private atlas: THREE.Texture | null = null;
   private buildings = new Map<string, THREE.Mesh>();
   private dimmed = new Set<string>();
@@ -174,6 +175,7 @@ export class PixelView {
     this.ready = new Promise((resolve, reject) => {
       const img = new Image();
       img.onload = async () => {
+        if (this.disposed) { resolve(); return; }
         this.sheet = img;
         const load = (name: string) => new Promise<HTMLImageElement | null>((done) => {
           const asset = new Image();
@@ -181,10 +183,11 @@ export class PixelView {
           asset.onerror = () => done(null);
           asset.src = `/sprites/baked-actors/${name}.png?v=2`;
         });
-        this.bikeSheet = await load('motorcycle');
+        const bike = await load('motorcycle');
+        if (!this.disposed) this.bikeSheet = bike;
         resolve();
       };
-      img.onerror = reject;
+      img.onerror = event => { if (this.disposed) resolve(); else reject(event); };
       img.src = SHEET_URL;
     });
   }
@@ -196,6 +199,7 @@ export class PixelView {
 
   /** 換佈局、屋頂顏色時重烤；路網沒變就不重烤地面。素材還沒載入時等它，只套最後一次。 */
   async setCity(layout: CityLayout, colors: Map<number, string>, dimmed: Set<string>) {
+    if (this.disposed) return;
     const seq = ++this.bakeSeq;
     await this.ready;
     if (seq !== this.bakeSeq) return;
@@ -589,7 +593,11 @@ export class PixelView {
   }
 
   dispose() {
+    if (this.disposed) return;
+    this.disposed = true;
     this.bakeSeq++;
+    this.sheet = this.bikeSheet = null;
+    this.worldGround = null;
     this.melonTexture?.dispose();
     for (const tex of this.swimRingTextures.values()) tex.dispose();
     this.swimStrokeTexture?.dispose();
