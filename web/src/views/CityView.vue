@@ -61,15 +61,16 @@ import CityGossipReader from '@/city/CityGossipReader.vue';
 import { readStore, writeStore } from '@/issues/safeStorage';
 import CitySpringScan from '@/city/CitySpringScan.vue';
 import CitySpringCloseup from '@/city/CitySpringCloseup.vue';
-import { doneThisWeek, LAMP_LABEL, LAMP_LIFE, MAX_LAMPS, packLamps, parseLamps, todayPick, type Lamp } from '@/city/mazu';
+import { doneThisWeek, LAMP_LABEL, LAMP_LIFE, MAX_LAMPS, packLamps, todayPick, type Lamp } from '@/city/mazu';
 import { jiaoOf, type RiteKind } from '@/city/rites';
 import { staleIssues } from '@/city/sansa';
-import { addCandle, packCandles, parseCandles, type Candle } from '@/city/church';
+import { addCandle, packCandles, type Candle } from '@/city/church';
 import { loadEmas } from '@/city/shrine';
 import { loadView, saveView, type CityView as CityViewMode } from '@/city/pixel/viewPref';
 import { disposeSound, isSoundMuted, playBikeBell, playSeaCombat, playSeaMonster, playFirework, setBeachAmbient, setSacredAmbient, setSoundMuted, setSoundNight, unlockSound } from '@/city/sacredSound';
 import type { SiteKind } from '@/city/suburbs';
-import { CAR_VARIANTS, CityScene, ELEVATOR_SECONDS, isEditable, setCityTheme, type PilotHud, type CarHint, type CityMode, type DeathCause, type LaborHud, type LapTimer, type RebuildHud, type RushHud, type TowerHint } from '@/city/CityScene';
+import { CAR_VARIANTS, CityScene, ELEVATOR_SECONDS, setCityTheme, type PilotHud, type CarHint, type CityMode, type DeathCause, type LaborHud, type LapTimer, type RebuildHud, type RushHud, type TowerHint } from '@/city/CityScene';
+import { isEditable } from '@/city/cityInput';
 import type { Team } from '@/api/types';
 import CityRace from '@/city/CityRace.vue';
 import CityKitchenApp from '@/city/CityKitchenApp.vue';
@@ -94,8 +95,8 @@ import { CITY_THEMES, themeOf, type CityTheme } from '@/city/cityThemes';
 import { CYBER_LABELS } from '@/city/cyberArms';
 import { isGrand, MIN_FLOORS, parseRebuilds, type Offset, type Rebuild } from '@/city/rebuild';
 import { FLASH_SECONDS } from '@/city/rebuildGame';
-import { HIDDEN_STALE_AFTER, IDLE_EVERY, parseChat, parsePeer, parsePing, type Ping, type PingKind, SEND_EVERY, STALE_AFTER, type PeerMode } from '@/city/peers';
-import { parseSnacks } from '@/city/snacks';
+import { HIDDEN_STALE_AFTER, IDLE_EVERY, parseChat, parsePeer, parsePing, type Ping, type PingKind, STALE_AFTER, type PeerMode } from '@/city/peers';
+import { applyHostWorld, cityTrafficHost, receiveCityHop, startCityRoomSync } from '@/city/cityRoomSync';
 import { parsePolice, parsePoliceHits, type PoliceHit } from '@/city/police';
 import { parseArmy, type ArmyWire } from '@/city/army';
 import { parseLockWarn, type LockWarn, type LockWire } from '@/city/lockOn';
@@ -111,7 +112,7 @@ import { usePersonLabel } from '@/issues/usePersonLabel';
 import { usePeopleStore } from '@/stores/people';
 import { useThemeStore } from '@/stores/theme';
 import { sumPoints } from '@/sprints/points';
-import { connectionId, leaveCity, onCity, onDataChange, onSummon, sendCity, setCityRoom } from '@/realtime';
+import { connectionId, onDataChange, onSummon, sendCity, setCityRoom, type CityEvent } from '@/realtime';
 
 const route = useRoute();
 const router = useRouter();
@@ -1719,36 +1720,18 @@ function dropPeer(id: number) {
 // 背景分頁不跑畫面也不跑車流，當主機的話大家的車每秒被拉回凍住的那包（審查抓到）
 // 搭景點航線（S205）時城市迴圈停掉，跟背景分頁一樣讓出主機
 const away = () => document.hidden || flightOpen.value;
-function trafficHost() {
-  const me = connectionId();
-  const ids = [...online].filter(([, p]) => !p.hidden).map(([id]) => id);
-  if (me !== null && !away()) ids.push(me);
-  const host = Math.min(...ids);
-  return { host, me: me === null || host === me };
-}
+const trafficHost = () => cityTrafficHost(online, connectionId(), away());
 const MAX_EVENTS = 10;
 const EVENTS_PER_SECOND = 5; // 主機每秒最多處理每個人幾個車流事件（不然一個分頁狂送停車就讓主機卡住）
 // 遊玩模式關閉（S52）：不收也不送城市同步，即時同步只剩單的變更通知
-const offCity = !PLAY ? () => {} : onCity((e) => {
+function receiveCityEvent(e: CityEvent) {
   if (e.type === 'reset') {
     kitchen.leave(false);
     for (const id of online.keys()) dropPeer(id);
     return;
   }
   if (e.type === 'left') return dropPeer(e.from);
-  if(e.data&&typeof e.data==='object'&&'hop' in e.data){
-    const packet=(e.data as {hop:unknown}).hop;
-    if(!packet||typeof packet!=='object')return;
-    const p=packet as {command?:unknown;snapshot?:unknown;reply?:{user:number;nonce:unknown;error:unknown}};
-    const th=trafficHost();
-    scene.value?.setTrafficHost(th.me,!online.size,connectionId(),th.host);
-    if(th.me&&p.command)scene.value?.receiveHopCommand(p.command,e.user,e.from);
-    if(!th.me&&e.from===th.host){
-      if(p.snapshot)scene.value?.applyHop(p.snapshot);
-      if(p.reply)scene.value?.receiveHopReply(p.reply.user,p.reply.nonce,p.reply.error);
-    }
-    return;
-  }
+  if (receiveCityHop(e, scene.value, trafficHost, connectionId(), !online.size)) return;
   if (kitchen.receive(e.from, e.data)) return;
   // 公會的位置（S130，{guild}）是另外一則，由 guild/presence.ts 自己收
   if (e.data && typeof e.data === 'object' && ('guild' in e.data || 'brawlLobby' in e.data)) return; // 公會在線、地下城房間清單（S190）不是城市狀態
@@ -1852,29 +1835,12 @@ const offCity = !PLAY ? () => {} : onCity((e) => {
   scene.value?.armyDrive(e.from, (e.data as { av?: unknown }).av); // 自己變身時別人開走自己軍隊的車（S126）
   setLockedBy(e.from, parseLockWarn(e.data, connectionId() ?? -1));
   // 主機的車流照著校正；別人的搶車、撞車、停車由主機算（scene 裡都會再驗）。主機換了馬上告訴場景，不等下一次送
-  const d = e.data as { t?: unknown; e?: unknown };
-  const { host, me } = trafficHost();
-  scene.value?.setTrafficHost(me, !online.size, connectionId(),host);
-  if (!me && e.from === host && d.t) scene.value?.applyTraffic(d.t);
+  const d = e.data as { e?: unknown };
+  const authority = trafficHost();
+  const { host, me } = authority;
+  scene.value?.setTrafficHost(me, !online.size, connectionId(), host);
   if (me && typeof (e.data as { wf?: unknown }).wf === 'number') scene.value?.feedWildlifeByPeer(e.from, (e.data as { wf: number }).wf);
-  // 藏槍點被誰撿走（S35-2）：主機帶 gp
-  if (!me && e.from === host && scene.value) {
-    // 地上的補血零食（S36-6）：主機帶 sn
-    const sn = parseSnacks(e.data);
-    if (sn) scene.value.applySnacks(sn);
-    // 城市居民（S53）：主機帶 rs，scene 驗過才整份換掉
-    const rs = (e.data as { rs?: unknown }).rs;
-    if (rs !== undefined) scene.value.applyResidents(rs);
-    // 城市不定時動物與住家串門子訪客：主機帶 wl 同步給所有玩家
-    const wl = (e.data as { wl?: unknown }).wl;
-    if (wl !== undefined) scene.value.applyWildlife(wl);
-    const lm = parseLamps(e.data);
-    if (lm) lamps.value = lm;
-    const cd = parseCandles(e.data);
-    if (cd) candles.value = cd;
-    // 直升機（S35）：主機帶 hl（場景裡驗）
-    scene.value.applyHeli((e.data as { hl?: unknown }).hl);
-  }
+  applyHostWorld(scene.value, e.from, e.data, authority, (v) => { lamps.value = v; }, (v) => { candles.value = v; });
   if (me) scene.value?.applyRushEvents(e.from, (e.data as { rv?: unknown }).rv); // 別人用道具、搶 PS5（主機算）
   scene.value?.applyGossipCrowd((e.data as { gc?: unknown }).gc);
   // 打給自己的（S35）：傷害照武器由場景算；同一人同一種武器比冷卻快太多的不算
@@ -1920,7 +1886,7 @@ const offCity = !PLAY ? () => {} : onCity((e) => {
       scene.value?.applyTrafficEvent(ev, e.from);
     }
   }
-});
+}
 let lastSent = '';
 let rushTick = false;
 let inGuild = false;
@@ -1946,7 +1912,7 @@ function setLockedBy(id: number, lv: LockWarn) {
   else lockedBy.delete(id);
   lockWarn.value = Math.max(0, ...lockedBy.values()) as LockWarn;
 }
-const presence = !PLAY ? undefined : setInterval(() => {
+function publishPresence() {
   const now = performance.now();
   for (const [id, p] of online) if (now - p.seen > (p.hidden ? HIDDEN_STALE_AFTER : STALE_AFTER) * 1000) dropPeer(id);
   if (now - budgetAt >= 1000) {
@@ -2082,28 +2048,21 @@ const presence = !PLAY ? undefined : setInterval(() => {
   if (state.cp !== undefined) pendingCandle = null;
   lastSent = json;
   sentAt = now;
-}, SEND_EVERY * 1000);
+}
 // 合體駕駛（S207 第 3 段，2026-11-30 使用者：駕駛艙要非常即時知道另外兩人在幹嘛）：駕駛中每 PILOT_EVERY 毫秒另外送一則 {cp}，
 // 有變才送、沒變也每 0.25 秒補一次（後端每條連線每秒 40 則，一般狀態佔 10）
-const PILOT_EVERY = 33;
 let pilotSent = '';
 let pilotAt = 0;
-const pilotSync = PLAY ? setInterval(() => {
+function publishPilot() {
   const w = scene.value?.pilotWire();
   if (!w) return;
   const json = JSON.stringify(w);
   const now = performance.now();
   if (json === pilotSent && now - pilotAt < 250) return;
   if (sendCity({ cp: w })) [pilotSent, pilotAt] = [json, now];
-}, PILOT_EVERY) : undefined;
-onBeforeUnmount(() => {
-  clearInterval(presence);
-  if (pilotSync) clearInterval(pilotSync);
-  offCity();
-  if (!PLAY) return;
-  sendCity({ m: 'off' });
-  leaveCity();
-});
+}
+
+onBeforeUnmount(startCityRoomSync(PLAY, receiveCityEvent, publishPresence, publishPilot));
 
 // 即時同步：別人改了相關資料就重抓（300ms 內的多個通知合併成一次）
 const offChange = onDataChange(() => load(false), ['issues', 'sprints', 'users']);

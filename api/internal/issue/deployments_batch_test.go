@@ -99,3 +99,51 @@ func TestDeploymentBatch(t *testing.T) {
 	// S155：To Do 不能記錄，整批不生效
 	batch(token, map[string]any{"keys": []string{a.Key, todo.Key}, "add": []int64{test}}, 400)
 }
+
+func TestDeploymentBatchRollsBackLateWriteFailure(t *testing.T) {
+	e := testutil.NewEnv(t, "deployment_batch")
+	e.SeedUser("member", "password123", user.RoleMember)
+	token := e.Login("member", "password123")
+	epic := create(t, e, token, map[string]any{"type": "epic", "summary": "專案"})
+	a := create(t, e, token, map[string]any{"type": "story", "summary": "先更新", "status": "done", "parent_key": epic.Key})
+	b := create(t, e, token, map[string]any{"type": "story", "summary": "第二筆失敗", "status": "done", "parent_key": epic.Key})
+	w := e.Do("POST", "/api/issues/"+epic.Key+"/environments", token, map[string]any{"name": "測試站"})
+	if w.Code != 201 {
+		t.Fatalf("建立環境 %d: %s", w.Code, w.Body)
+	}
+	var env struct {
+		ID int64 `json:"id"`
+	}
+	testutil.Decode(t, w, &env)
+	body := map[string]any{"keys": []string{b.Key, a.Key}, "add": []int64{env.ID}}
+	w = e.Do("POST", "/api/issues/deployments/batch", token, body)
+	if w.Code != 200 {
+		t.Fatalf("初始批次 %d: %s", w.Code, w.Body)
+	}
+
+	// 在驗證通過且第一張已寫入後，讓第二張的 UPDATE 失敗。
+	if err := e.DB.Exec(`ALTER TABLE issues ADD CONSTRAINT test_batch_reject_second
+		CHECK (summary <> '第二筆失敗' OR NOT deployment_not_required)`).Error; err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() {
+		if err := e.DB.Exec("ALTER TABLE issues DROP CONSTRAINT test_batch_reject_second").Error; err != nil {
+			t.Error(err)
+		}
+	})
+	w = e.Do("POST", "/api/issues/deployments/batch", token, map[string]any{"keys": []string{b.Key, a.Key}, "not_required": true})
+	if w.Code != 500 {
+		t.Fatalf("批次應失敗 %d: %s", w.Code, w.Body)
+	}
+	for _, key := range []string{a.Key, b.Key} {
+		w = e.Do("GET", "/api/issues/"+key+"/deployments", token, nil)
+		var row struct {
+			NotRequired bool    `json:"not_required"`
+			IDs         []int64 `json:"environment_ids"`
+		}
+		testutil.Decode(t, w, &row)
+		if w.Code != 200 || row.NotRequired || len(row.IDs) != 1 || row.IDs[0] != env.ID {
+			t.Fatalf("%s 應保留既有環境，實際 %d: %s", key, w.Code, w.Body)
+		}
+	}
+}

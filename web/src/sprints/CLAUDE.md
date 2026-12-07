@@ -4,6 +4,10 @@ Sprint 功能專用的元件。
 
 ## 關鍵檔案
 
+- `backlogBatch.ts` 獨立篩出可見、未儲存中且有變更的工單。逐張沿用 Done 確認與 PATCH，回傳更新數及單筆錯誤；頁面仍擁有選取、儲存鎖、重新抓取與提示。
+
+- Sprint 紀錄（S220）：`views/SprintHistoryView.vue` 負責畫面，`useSprintHistory.ts` 管理月份、載入、重試、我的工單與過期回應，`historyApi.ts` 負責讀 Sprint、Epic、父單和分批讀子單。日期、Sprint 名稱、分組與點數用 `history.ts` 和 `assigneeWork.ts`。
+
 - `assigneeWork.ts`（S89）：`assigneeWork(parents, children)` 回 `{ items, mismatches }`。有未刪除子任務就只取子任務作個人工作量，沒有才取父單；子任務以父單所屬 Sprint 納入。父單未估、任一子任務未估、合計不同都列入 mismatches，差額不自動歸給任何人。Sprint 總點數仍另以父單 `sumPoints` 計算。Backlog 分組及看板管理員統計共用，有測試。
 - `withParents(rows, parents, owned?, children?)`（S95，S100 擴充）：把某人的工作項（`assigneeWork(...).items` 篩過、同父單相鄰）轉成要畫的列 `PersonRow[]`：子任務收進所屬父單 `{ issue: 父單, kids, count, points }`（count、points 是這個人的子任務張數與點數小計），其餘 `{ issue }`（沒有子任務的工作項，parent_key 是不在清單裡的 Epic）。`owned` 是 `ownedWithoutWork(parents, children)` 找出的「有負責人、子任務卻沒一張是他的」父單，畫成 count 0、points 0、`kids` 是全部子任務的標頭（使用者決定）。整份依 `parents` 順序，`kids` 依單號舊到新（`subtaskExpand.numberOf`，跟展開子任務同序）。父單只是顯示，不算進區塊統計。有測試。
 - `workload.ts`（S89）：`workloadByAssignee(items)` 依直接負責人回傳工單數、已估點數、未估張數；null 負責人獨立一組，null 點數算未估、0 是已估，小數加總四捨五入到一位。先傳入 `assigneeWork(...).items` 才是子任務分配後的個人統計；不要直接拿父單清單算個人工作量。有測試。

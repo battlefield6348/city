@@ -1,7 +1,8 @@
-import { describe, expect, it } from 'vitest';
+import { Color, Group, type BufferGeometry, type InstancedMesh, type Mesh, type MeshBasicMaterial, type MeshLambertMaterial } from 'three';
+import { describe, expect, it, vi } from 'vitest';
 import type { IssueSummary } from '@/api/issues';
 import { layoutCity } from './layout';
-import { streetPlan, walkSignal } from './futureStreet';
+import { mountFutureStreet, streetPlan, STREET_COLORS, walkSignal } from './futureStreet';
 import { signalColor } from './traffic';
 import type { Region } from './futureLook';
 
@@ -49,5 +50,67 @@ describe('S228 代表性街區道路規劃', () => {
 
   it('每個斑馬線兩端各一根倒數柱', () => {
     expect(plan.countdowns.length).toBe(plan.crossings.length * 2);
+  });
+
+  it('切換步行與俯瞰沿用同一組街道，重新掛載前清掉幾何與貼圖', () => {
+    const draw = () => {};
+    vi.stubGlobal('document', {
+      createElement: () => ({ getContext: () => ({
+        arc: draw, beginPath: draw, closePath: draw, fill: draw, fillRect: draw, fillText: draw,
+        lineTo: draw, moveTo: draw, stroke: draw, strokeRect: draw
+      }) })
+    });
+    const city = new Group();
+    try {
+      const street = mountFutureStreet(city, layout, region, null);
+      const { root } = street;
+      const asphalt = root.getObjectByName('asphalt') as Mesh<BufferGeometry, MeshLambertMaterial>;
+      const counter = root.getObjectByName('countdown-ew') as Mesh<BufferGeometry, MeshBasicMaterial>;
+      const post = root.getObjectByName('countdown-post') as Mesh<BufferGeometry, MeshLambertMaterial>;
+      const pads = root.getObjectByName('walk-pads') as InstancedMesh;
+      const asphaltReleased = vi.fn();
+      const countdownReleased = vi.fn();
+      const padsReleased = vi.fn();
+      const postReleased = vi.fn();
+      asphalt.material.map!.addEventListener('dispose', asphaltReleased);
+      counter.material.map!.addEventListener('dispose', countdownReleased);
+      pads.geometry.addEventListener('dispose', padsReleased);
+      post.material.addEventListener('dispose', postReleased);
+      const map = counter.material.map!;
+      const color = new Color();
+      const expectPhase = (t: number) => {
+        expect(root.visible).toBe(true);
+        plan.pads.forEach((pad, i) => {
+          pads.getColorAt(i, color);
+          const signal = signalColor(pad.carAxis, t);
+          expect(color.getHex()).toBe(new Color(STREET_COLORS[signal === 'red' ? 'walk' : signal === 'yellow' ? 'yellow' : 'stop']).getHex());
+        });
+      };
+
+      expect(root.visible).toBe(false);
+      street.update(true, 0);
+      expectPhase(0);
+      const version = map.version;
+      street.update(false, 19);
+      expect(root.visible).toBe(false);
+      expect(map.version).toBe(version);
+      street.update(true, 19);
+      expectPhase(19);
+      expect(map.version).toBeGreaterThan(version);
+      expect(city.children).toEqual([root]);
+
+      street.dispose();
+      expect(root.parent).toBeNull();
+      expect(asphaltReleased).toHaveBeenCalledOnce();
+      expect(countdownReleased).toHaveBeenCalledOnce();
+      expect(padsReleased).toHaveBeenCalledOnce();
+      expect(postReleased).toHaveBeenCalledOnce();
+      const rebuilt = mountFutureStreet(city, layout, region, null);
+      expect(city.children).toEqual([rebuilt.root]);
+      expect(rebuilt.root).not.toBe(root);
+      rebuilt.dispose();
+    } finally {
+      vi.unstubAllGlobals();
+    }
   });
 });

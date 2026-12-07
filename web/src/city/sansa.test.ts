@@ -28,7 +28,8 @@ describe('sansa 可步入正殿', () => {
     const layout = layoutCity([]);
     const all = suburbsFor(layout, highwayFor(layout));
     const plaza = all.plazas.find((p) => p.kind === 'sansa')!;
-    const s = { ...all, plazas: [plaza], tracks: [] };
+    // 只計算正殿的碰撞，保留實際園區的坡度與朝向。
+    const s = { ...all, plazas: [{ ...plaza, props: [] }], tracks: [], base: null, costco: null, lab: null, beach: null };
     expect(siteBoxes(s, 0, 'walk')).toHaveLength(interior.walls.length + interior.props.length);
     expect(siteBoxes(s, 0, 'camera')).toHaveLength(interior.walls.length);
     expect(siteBoxes(s, 0, 'drive')).toHaveLength(1);

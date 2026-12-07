@@ -29,6 +29,7 @@ import { assigneeWork, ownedWithoutWork, withParents, type PersonRow } from '@/s
 import { readStore, writeStore } from '@/issues/safeStorage';
 import { byDoneLast, byPriority } from '@/sprints/order';
 import { visibleSelection } from '@/sprints/selection';
+import { backlogBatchTargets, patchBacklogBatch, type BacklogPatch } from '@/sprints/backlogBatch';
 import FilterBar from '@/components/FilterBar.vue';
 import PageHeading from '@/components/PageHeading.vue';
 import ViewOptions from '@/components/ViewOptions.vue';
@@ -330,7 +331,7 @@ function setStatus(issue: IssueSummary, status: IssueStatus) {
 function setAssignee(issue: IssueSummary, id: number | null) {
   if (issue.assignee_id !== id) void patchRow(issue, { assignee_id: id });
 }
-async function patchRow(issue: IssueSummary, fields: Partial<Pick<IssueSummary, 'sprint_id' | 'priority' | 'assignee_id' | 'status'>>) {
+async function patchRow(issue: IssueSummary, fields: BacklogPatch) {
   if (!auth.canEdit || savingRows.has(issue.key)) return;
   savingRows.add(issue.key);
   editingRow.value = null;
@@ -351,39 +352,27 @@ async function patchRow(issue: IssueSummary, fields: Partial<Pick<IssueSummary, 
 
 // 勾選批次修改（使用者要求）：只改簡單欄位（狀態、優先度、負責人、Sprint），說明不能批次改；
 // 範圍同拖曳搬移，只算看得到的勾選；值已一樣的跳過，改 Done 的照常逐張確認未完成的 Sub-task
-type BatchFields = Partial<Pick<IssueSummary, 'sprint_id' | 'priority' | 'assignee_id' | 'status'>>;
 const batchSaving = ref(false);
 const batchPriorityOptions = toOptions(PRIORITY_LABELS);
 const batchAssigneeOptions = computed(() => [{ label: '未指派', value: 'none' as number | 'none' }, ...people.assigneeOptions]);
-function differs(issue: IssueSummary, fields: BatchFields) {
-  if ('sprint_id' in fields) return fields.sprint_id === null ? !inBacklog(issue) : issue.sprint_id !== fields.sprint_id;
-  return (Object.keys(fields) as (keyof BatchFields)[]).some((k) => issue[k] !== fields[k]);
-}
-async function batchPatch(fields: BatchFields) {
+async function batchPatch(fields: BacklogPatch) {
   if (!auth.canEdit || batchSaving.value) return;
-  const targets = issues.value.filter((i) => visibleSelected.value.has(i.key) && !savingRows.has(i.key) && differs(i, fields));
+  const targets = backlogBatchTargets(issues.value, visibleSelected.value, savingRows, fields, inBacklog);
   if (!targets.length) { message.info('勾選的工單已經是這個值'); return; }
   batchSaving.value = true;
   for (const t of targets) savingRows.add(t.key);
   editingRow.value = null;
   loadSeq++;
   loading.value = false;
-  let ok = 0;
-  const failed: string[] = [];
   try {
-    for (const t of targets) {
-      try {
-        if (fields.status === 'done' && !(await confirmCompletion(t.key))) continue;
-        const updated = await api<IssueDetail>('PATCH', `/issues/${t.key}`, fields);
-        if (disposed) return;
-        onUpdated(updated);
-        ok++;
-      } catch (e) {
-        failed.push(`${t.key}：${(e as Error).message}`);
-      }
-    }
-    if (ok) message.success(`已更新 ${ok} 張`);
-    if (failed.length) message.error(`${failed.length} 張沒改成功：${failed.join('；')}`);
+    const result = await patchBacklogBatch(targets, fields, {
+      confirmCompletion,
+      patch: (key, patch) => api<IssueDetail>('PATCH', `/issues/${key}`, patch),
+      updated: onUpdated,
+      disposed: () => disposed
+    });
+    if (result?.updated) message.success(`已更新 ${result.updated} 張`);
+    if (result?.errors.length) message.error(`${result.errors.length} 張沒改成功：${result.errors.join('；')}`);
   } finally {
     for (const t of targets) savingRows.delete(t.key);
     batchSaving.value = false;

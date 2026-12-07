@@ -9,7 +9,6 @@ import (
 	"log"
 	"net"
 	"net/http"
-	"strings"
 	"sync"
 	"time"
 
@@ -54,8 +53,6 @@ const (
 	maxMessage = 32 << 10
 	// pongWait：這段時間內沒收到 pong 就當對方斷線（斷電、斷網的半開連線）
 	pongWait = pingEvery * 2
-	// maxOrigin：X-Client-Id 會廣播給所有人，限制長度
-	maxOrigin = 64
 )
 
 // CityBurst、cityPerSecond：每條連線的 city 最多一口氣轉發 CityBurst 則、之後每秒補 cityPerSecond 則，超過的丟掉
@@ -222,7 +219,7 @@ func (h *Hub) Handler(authenticate Authenticator) gin.HandlerFunc {
 
 		cl := &client{send: make(chan Event, sendBuffer)}
 		h.add(cl)
-		// 讀取：轉發 city，其他訊息略過；同時處理 pong 與偵測斷線
+		// 讀取房間訊息，同時處理 pong 與偵測斷線
 		done := make(chan struct{})
 		// 先關連線、等讀取停下才發 left：寫入那邊先結束時讀取還活著，可能在 left 之後再轉發一則 city，別人又把這條連線加回去
 		defer func() {
@@ -239,39 +236,7 @@ func (h *Hub) Handler(authenticate Authenticator) gin.HandlerFunc {
 				if err != nil {
 					return
 				}
-				var msg struct {
-					Type string          `json:"type"`
-					Data json.RawMessage `json:"data"`
-					Room int64           `json:"room"`
-				}
-				if json.Unmarshal(raw, &msg) != nil {
-					continue
-				}
-				if msg.Type == "city-leave" {
-					if h.setInCity(cl, false, 0) {
-						h.publishExcept(Event{Type: "left", From: cl.id}, cl)
-					}
-					continue
-				}
-				// 公會地下城（S190）：brawl-room 進房（0 離開），brawl 只轉同房、自己一個限流額度
-				if msg.Type == "brawl-room" {
-					if msg.Room >= 0 {
-						h.setRoom(cl, msg.Room)
-					}
-					continue
-				}
-				if msg.Type == "brawl" {
-					if len(msg.Data) > 0 && msg.Data[0] == '{' && brawlLimit.take() {
-						h.publishRoom(Event{Type: "brawl", From: cl.id, User: userID, Data: msg.Data}, cl)
-					}
-					continue
-				}
-				// 只轉發物件；不合格的略過、不斷線。伺服器不解讀內容，前端要當成不可信的資料
-				if msg.Type != "city" || len(msg.Data) == 0 || msg.Data[0] != '{' || !limit.take() {
-					continue
-				}
-				h.setInCity(cl, true, msg.Room)
-				h.publishExcept(Event{Type: "city", From: cl.id, User: userID, Data: msg.Data}, cl)
+				h.relayClientMessage(cl, userID, raw, limit, brawlLimit)
 			}
 		}()
 
@@ -329,100 +294,4 @@ func (b *bucket) take() bool {
 func writeJSON(conn *websocket.Conn, e Event) error {
 	conn.SetWriteDeadline(time.Now().Add(writeWait))
 	return conn.WriteJSON(e)
-}
-
-const keysKey = "realtime.keys"
-
-// SetKeys 讓 handler 補上路由沒有的相關單號（例如 PATCH /comments/:id 的那張工單、關聯的另一端、新建的工單與它的父層），
-// middleware 會每個單號各發一則通知。
-func SetKeys(c *gin.Context, keys ...string) {
-	if prev, ok := c.Get(keysKey); ok {
-		keys = append(prev.([]string), keys...)
-	}
-	c.Set(keysKey, keys)
-}
-
-// Middleware 在修改類請求（POST / PATCH / PUT / DELETE）成功（< 400）後發通知；
-// 依路由樣板判斷資料種類，所以 handler 不用各自呼叫 Publish（相關單號用 SetKeys 補）。
-func (h *Hub) Middleware() gin.HandlerFunc {
-	return func(c *gin.Context) {
-		c.Next()
-		if c.Request.Method == http.MethodGet || c.Writer.Status() >= 400 {
-			return
-		}
-		resources := resourcesOf(c.FullPath())
-		if len(resources) == 0 {
-			return
-		}
-		origin := c.GetHeader("X-Client-Id")
-		if len(origin) > maxOrigin {
-			origin = origin[:maxOrigin]
-		}
-		var keys []string
-		seen := map[string]bool{}
-		add := func(k string) {
-			if k = strings.ToUpper(k); k != "" && !seen[k] {
-				seen[k] = true
-				keys = append(keys, k)
-			}
-		}
-		add(c.Param("key"))
-		if extra, ok := c.Get(keysKey); ok {
-			for _, k := range extra.([]string) {
-				add(k)
-			}
-		}
-		if len(keys) == 0 {
-			keys = []string{""}
-		}
-		// 第一個是主要資源（照單號各發一則）；其餘是同一個請求順便影響的資源，不帶單號各發一則
-		for _, k := range keys {
-			h.Publish(Event{Type: "changed", Resource: resources[0], Key: k, Origin: origin})
-		}
-		for _, extra := range resources[1:] {
-			h.Publish(Event{Type: "changed", Resource: extra, Origin: origin})
-		}
-	}
-}
-
-// pathResources：一個請求影響不只一種資料的路由，直接列出要通知的資源（第一個是主要資源）。
-// 標籤改名（S60）改的是所有工單上的標籤字串，畫面要重抓單（issues），顏色那列也跟著搬（labels）。
-var pathResources = map[string][]string{
-	"/api/labels/rename": {"issues", "labels"},
-}
-
-func resourcesOf(path string) []string {
-	if r, ok := pathResources[path]; ok {
-		return r
-	}
-	if r := resourceOf(path); r != "" {
-		return []string{r}
-	}
-	return nil
-}
-
-// resourceOf 依路由樣板判斷是哪種資料；登入、改密碼這類不影響畫面的不通知。
-func resourceOf(path string) string {
-	switch {
-	case strings.Contains(path, "/comments"):
-		return "comments"
-	case strings.Contains(path, "/attachments"):
-		return "attachments"
-	case strings.HasSuffix(path, "/links") || strings.Contains(path, "/links/"):
-		return "links"
-	case strings.HasPrefix(path, "/api/issues"):
-		return "issues"
-	case strings.HasPrefix(path, "/api/sprints"):
-		return "sprints"
-	case strings.HasPrefix(path, "/api/city/rebuilds"):
-		// 大樓擺盪重蓋（S189）：別人蓋完，城市裡那棟跟著變歪
-		return "rebuilds"
-	case strings.HasPrefix(path, "/api/labels"):
-		// 標籤顏色（S59）：別人改了顏色，列表與詳情的標籤要跟著變
-		return "labels"
-	case strings.HasPrefix(path, "/api/users"), strings.HasPrefix(path, "/api/teams"), path == "/api/me/color":
-		// 成員名字、啟用狀態會影響負責人顯示與篩選；自己的顏色（S35）會改別人城市裡的屋頂顏色；刪團隊會清掉成員的 team_id（S225）
-		return "users"
-	}
-	return ""
 }

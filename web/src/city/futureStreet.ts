@@ -1,6 +1,6 @@
 // AI 城代表性街區的 Cyberpunk 道路（S228，規格 docs/future-city/specs/05）：深灰青工業柏油、黃黑／紅黑斑馬線、粗黃停止線、
 // 工業方向箭頭與 STOP／WAIT／區域編號、排水孔與金屬蓋板、路口附近一段段的嵌入式導引燈、跟號誌同步的行人地面燈。
-// 疊在原本的路面零件上面，只在走進城市時顯示（俯瞰維持原樣，2026-12-03 使用者）；`streetPlan` 是純函式，模型在 `makeFutureStreet`
+// 疊在原本的路面零件上面，只在走進城市時顯示（俯瞰維持原樣，2026-12-03 使用者）；`streetPlan` 是純函式，模型由 `mountFutureStreet` 掛到城市。
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import { inRegion, type Region } from './futureLook';
@@ -434,8 +434,8 @@ function crossingStripes(c: Crossing, y: number) {
 
 export interface FutureStreet {
   root: THREE.Group;
-  /** 每格：行人地面燈跟號誌同步（車那個方向紅燈＝行人綠） */
-  update(t: number): void;
+  /** 俯瞰隱藏，步行時用同一格的車流時間更新地面燈與倒數。 */
+  update(walking: boolean, t: number): void;
   dispose(): void;
 }
 
@@ -444,7 +444,9 @@ const Y_ASPHALT = 0.016;
 const Y_MARK = 0.02;
 const Y_WALK = 0.073; // 人行道（路緣 PLATE_TOP + 0.02）上面
 
-export function makeFutureStreet(plan: StreetPlan, express: Expressway | null = null): FutureStreet {
+export function mountFutureStreet(parent: THREE.Object3D, layout: CityLayout, region: Region, highway: Highway | null): FutureStreet {
+  const plan = streetPlan(layout, region);
+  const express = expresswayPlan(highway, region);
   const root = new THREE.Group();
   root.name = 'future-street';
   const owned: { dispose(): void }[] = [];
@@ -589,9 +591,13 @@ export function makeFutureStreet(plan: StreetPlan, express: Expressway | null = 
   const walk = new THREE.Color(STREET_COLORS.walk);
   const stop = new THREE.Color(STREET_COLORS.stop);
   const amber = new THREE.Color(STREET_COLORS.yellow);
+  root.visible = false;
+  parent.add(root);
   return {
     root,
-    update(t: number) {
+    update(walking: boolean, t: number) {
+      root.visible = walking;
+      if (!walking) return;
       for (const axis of ['ew', 'ns'] as const) count[axis].draw(walkSignal(axis, t));
       if (!pads) return;
       const ew = signalColor('ew', t);
@@ -608,7 +614,7 @@ export function makeFutureStreet(plan: StreetPlan, express: Expressway | null = 
     },
     dispose() {
       root.removeFromParent();
-      for (const o of owned) o.dispose();
+      for (const o of new Set(owned)) o.dispose();
       root.traverse((o) => o instanceof THREE.InstancedMesh && o.dispose());
     }
   };

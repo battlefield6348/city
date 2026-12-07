@@ -191,6 +191,7 @@ import { BlobShadows, type Blob } from './blobShadows';
 import { flowDir, flowField, navGrid, type NavGrid } from './navGrid';
 import { beachLat, beachWorld, nearLounger, sandAt, shoreAt } from './beach';
 import { CitySkyUfo } from './citySkyUfo';
+import { driveInput, isEditable, isMoveKey, moveDir, moveInput } from './cityInput';
 import { createPilotUfo, createRemoteUfoView, type PilotUfoController, type PilotUfoTarget, type RemoteUfoView } from './pilotUfo';
 import { LIFE as FIREWORK_LIFE, PATTERNS, shellEvents, shellsAt, type Shell } from './fireworks';
 import { FireworksView, shellBurst, type FireworksAt } from './fireworksModel';
@@ -247,7 +248,7 @@ import { DrunkFx } from './drunkFx';
 import { NeonBloom } from './neonBloom';
 import { FUTURE_LOOK, QUALITY_LIGHTS, QUALITY_PIXEL, SLOW_SECONDS, loadLookOverrides, loadQuality, lookScale, lowerQuality, qualityLook, qualityManual, saveQuality, setActiveLook, slowStep, WALK_LOOK, type FutureLook, type Quality, type Region } from './futureLook';
 import { LightPicker, blockEmitters, blockRegion, emitter, glowEmitters, LIGHT_KIND, type Emitter } from './futureLights';
-import { expresswayPlan, makeFutureStreet, streetPlan, type FutureStreet } from './futureStreet';
+import { mountFutureStreet, type FutureStreet } from './futureStreet';
 import { FX, installFutureShaders, localLightMax, neonStripHook, noGlowGain, patchLocalLightTree, setLocalLights, uninstallFutureShaders } from './futureShaders';
 import { addDrink, blackedOut, BLACKOUT_SECONDS, drunkAt, DRINKS, SOBER, stagger, swayAngles, swayOf, type Drunk } from './drink';
 import { mediaKind, SCREEN_DEFAULT, tvAdvance, tvKey, tvOn, tvPosition, TV_OFF, type HomeTvState, type ScreenState } from './homeTv';
@@ -973,32 +974,7 @@ function walkFov(aspect: number) {
   const v = THREE.MathUtils.radToDeg(2 * Math.atan(Math.tan(THREE.MathUtils.degToRad(WALK_HFOV / 2)) / aspect));
   return THREE.MathUtils.clamp(v, 45, WALK_VIEW.fov);
 }
-const MOVE_KEYS: Record<string, [number, number]> = {
-  KeyW: [1, 0], ArrowUp: [1, 0], KeyS: [-1, 0], ArrowDown: [-1, 0],
-  KeyA: [0, -1], ArrowLeft: [0, -1], KeyD: [0, 1], ArrowRight: [0, 1]
-};
-// 按著的移動鍵加總成 [前後, 左右]
-function moveInput(keys: Set<string>): [number, number] {
-  let fw = 0;
-  let st = 0;
-  for (const k of keys) {
-    const m = MOVE_KEYS[k];
-    if (!m) continue;
-    fw += m[0];
-    st += m[1];
-  }
-  return [fw, st];
-}
-// 照視線（只取水平）把前後、左右換成世界方向的單位向量；都沒按是 0
-function moveDir(look: THREE.Vector3, fw: number, st: number): Point {
-  const f = look.clone().setY(0).normalize();
-  const dx = f.x * fw - f.z * st;
-  const dz = f.z * fw + f.x * st;
-  const len = Math.hypot(dx, dz) || 1;
-  return { x: dx / len, z: dz / len };
-}
-export const isEditable = (t: EventTarget | null) =>
-  t instanceof HTMLElement && (t.isContentEditable || ['INPUT', 'TEXTAREA', 'SELECT'].includes(t.tagName));
+export { isEditable } from './cityInput';
 
 const typeColor = (t: IssueType) => new THREE.Color(TYPE_COLORS[t as keyof typeof TYPE_COLORS] ?? '#999999');
 // 空地地基：類型色往白混 35%（圖例用 Story 的）
@@ -4965,7 +4941,6 @@ export class CityScene {
     // 新城市的材質下一格就補天氣與局部光、預先編譯，接手舊材質的著色器程式（舊的 3 秒後才放，見 staleMaterials.ts）；
     // 等各自的每秒計時，畫面外的新材質 3 秒內沒畫到，程式跟著舊材質被刪，轉頭看到時整批重編（2026-12-03 量到每次重建 13～31 個）
     this.weatherPatchAt = 0;
-    this.futureLightPatchAt = 0;
     this.layout = layout;
     this.rebakePixel();
     const nextHome = homeAt(layout.districts);
@@ -5040,9 +5015,6 @@ export class CityScene {
       setGroundHole(null, 1);
       this.sprayHeld = false;
     }
-    this.futureReady = false;
-    this.futureStreet?.dispose(); // 貼圖 clearCity 不會釋放
-    this.futureStreet = null;
     this.addStreets(layout);
     if (this.decorKit && !THEME.neon) this.addTrees(this.decorKit, layout); // AI 城畫全息樹（cyberpunkModel.ts）
     if (this.carKit) this.addCars(this.carKit, layout);
@@ -7569,14 +7541,7 @@ export class CityScene {
     if (this.inHall) return this.driveHall(dt);
     const d = this.driving!;
     const tr = this.traffic!.state;
-    let throttle = 0;
-    let steer = 0;
-    for (const k of this.keys) {
-      const m = MOVE_KEYS[k];
-      if (!m) continue;
-      throttle += m[0];
-      steer -= m[1]; // MOVE_KEYS 往左是 −1，drive 往左是 +1
-    }
+    const { throttle, steer } = driveInput(this.keys);
     const deckLevel = this.feet();
     const handling = handlingOf(d.car.variant);
     const moto = isMotorcycle(d.car.variant);
@@ -10780,15 +10745,7 @@ export class CityScene {
    */
   private roomDrive(dt: number, boxes: Box[], area: Box, poses: Pose[], handling: Handling): number {
     const d = this.driving!;
-    let throttle = 0;
-    let steer = 0;
-    for (const k of this.keys) {
-      const m = MOVE_KEYS[k];
-      if (!m) continue;
-      throttle += m[0];
-      steer -= m[1];
-    }
-    if (this.paused) throttle = steer = 0;
+    const { throttle, steer } = this.paused ? { throttle: 0, steer: 0 } : driveInput(this.keys);
     const input = { throttle, steer, handbrake: this.keys.has('Space'), t: performance.now() / 1000 };
     const steps = Math.ceil(dt / DRIVE_STEP);
     let bump = 0;
@@ -21382,7 +21339,7 @@ export class CityScene {
     if (e.code === 'KeyF' && !e.repeat) p.input.f++;
     else if (e.code === 'Space' && !e.repeat && p.roles.includes('legs')) p.input.stomp++;
     else if (e.code === 'KeyQ' && !e.repeat) this.endPilot(); // 自己離開；頭胸那台離開等於撤退（不送狀態，別人 3 秒後結束）
-    else if (MOVE_KEYS[e.code] || e.code === 'ShiftLeft' || e.code === 'ShiftRight') { if (p.roles.includes('legs')) this.keys.add(e.code); }
+    else if (isMoveKey(e.code) || e.code === 'ShiftLeft' || e.code === 'ShiftRight') { if (p.roles.includes('legs')) this.keys.add(e.code); }
     else return false;
     e.preventDefault();
     return true;
@@ -21588,8 +21545,8 @@ export class CityScene {
       if (e.code === 'Space') { e.preventDefault(); if (!e.repeat) this.cbSpaceAt = performance.now(); }
       if (e.code !== 'KeyQ') return;
     }
-    if(this.hopRecoverLeft>0&&['KeyW','KeyA','KeyS','KeyD','ArrowUp','ArrowDown','ArrowLeft','ArrowRight','Space'].includes(e.code))this.hopRecoverLeft=0;
-    if(this.hopCrashCamera&&['KeyW','KeyA','KeyS','KeyD','ArrowUp','ArrowDown','ArrowLeft','ArrowRight','KeyT','KeyE','KeyV','KeyQ','Escape'].includes(e.code))this.stopHopCrashCamera();
+    if (this.hopRecoverLeft > 0 && (isMoveKey(e.code) || e.code === 'Space')) this.hopRecoverLeft = 0;
+    if (this.hopCrashCamera && (isMoveKey(e.code) || ['KeyT', 'KeyE', 'KeyV', 'KeyQ', 'Escape'].includes(e.code))) this.stopHopCrashCamera();
     // 標記輪盤：按住 Alt（像 LOL），位置是按下那刻準心對到的；preventDefault 讓瀏覽器不把焦點移到選單
     if (e.code === 'AltLeft' || e.code === 'AltRight') {
       if (this.mode !== 'walk') return;
@@ -21604,7 +21561,7 @@ export class CityScene {
     // 被 UFO 抓進勞改礦場強制做工中：只允許移動（WASD）、按 E 挖礦／開門，或按 Q 跳回俯瞰；禁止叫載具／換武器逃脫
     if (this.laborFactory?.inmateMode) {
       if (e.code === 'KeyQ') { this.exitWalk(); return; }
-      if (MOVE_KEYS[e.code]) { e.preventDefault(); this.keys.add(e.code); return; }
+      if (isMoveKey(e.code)) { e.preventDefault(); this.keys.add(e.code); return; }
       if (e.code === 'KeyE' && !e.repeat) {
         e.preventDefault();
         this.interactCostcoOrHome();
@@ -21620,7 +21577,7 @@ export class CityScene {
     if (this.pilotUfo) {
       if (e.code === 'Space') { e.preventDefault(); this.keys.add('Space'); return; }
       if (e.code === 'ShiftLeft' || e.code === 'ShiftRight') { e.preventDefault(); this.keys.add(e.code); return; }
-      if (MOVE_KEYS[e.code]) { e.preventDefault(); this.keys.add(e.code); return; }
+      if (isMoveKey(e.code)) { e.preventDefault(); this.keys.add(e.code); return; }
       if (e.code === 'KeyE' && !e.repeat) {
         e.preventDefault();
         const on = this.pilotUfo.toggleBeam();
@@ -21693,7 +21650,7 @@ export class CityScene {
     if (!e.repeat && KONAMI.includes(e.code) && konami(this.titanBuf, e.code, performance.now() / 1000, TITAN_CODE)) this.startKaiju(true);
     if (!e.repeat && KONAMI.includes(e.code) && konami(this.titanSummonBuf, e.code, performance.now() / 1000, TITAN_CODE_REVERSE)) this.summonKaiju(true);
     // 變身中只認移動、Shift、Q（不能上車、開單、換槍、跳）
-    if ((this.kaiju || this.seaPilot) && e.code !== 'KeyQ' && !MOVE_KEYS[e.code] && !e.code.startsWith('Shift')) {
+    if ((this.kaiju || this.seaPilot) && e.code !== 'KeyQ' && !isMoveKey(e.code) && !e.code.startsWith('Shift')) {
       if (e.code === 'Space' || e.code === 'Tab') e.preventDefault();
       return;
     }
@@ -21777,7 +21734,7 @@ export class CityScene {
         this.events.bell(0);
         this.ringBell(-1, { x: this.eye.x, z: this.eye.z, heading: this.driving.state.heading });
       } // 腳踏車（S158）：H 按鈴；別人照 lt 從無到有聽到
-    } else if (MOVE_KEYS[e.code] || e.code.startsWith('Shift')) {
+    } else if (isMoveKey(e.code) || e.code.startsWith('Shift')) {
       this.keys.add(e.code);
       e.preventDefault(); // 方向鍵不要捲動頁面
     }
@@ -25950,6 +25907,12 @@ export class CityScene {
   }
 
   private clearCity(retainArcades = false) {
+    this.futureStreet?.dispose();
+    this.futureStreet = null;
+    this.futureRegion = null;
+    this.futureReady = false;
+    this.lightPicker.statics = [];
+    this.futureLightPatchAt = 0;
     if (!retainArcades) { this.closeHomeArcade(false); this.homeView?.arcades.dispose(); }
     this.stopHopCrashCamera();
     this.hallObj = null;
@@ -27118,26 +27081,25 @@ export class CityScene {
   private bloomsNow() {
     return THEME.neon && (FUTURE || BLOOM) && !this.tvHole.visible;
   }
-  private updateFutureLights() {
-    const L = this.lookNow();
-    if (!L || !this.layout) return;
+  private updateFutureDistrict(t: number) {
+    const layout = this.layout;
+    if (!layout || !this.lookNow()) return;
     if (!this.futureReady) {
       this.futureReady = true;
       const rails = [this.rail, this.branch];
-      this.futureRegion = blockRegion(this.layout, rails);
-      const region = this.futureRegion;
-      const lit = region ? this.layout.buildings.filter((b) => this.futureSet.has(b.key)).map((b) => ({ x: b.x, z: b.z, h: b.floors * FLOOR_HEIGHT })) : [];
-      this.lightPicker.statics = region ? [...blockEmitters(this.layout, region, rails), ...glowEmitters(this.layout, region, lit)] : [];
-      if (region && !LOOK_OFF.has('street')) {
-        this.futureStreet = makeFutureStreet(streetPlan(this.layout, region), expresswayPlan(this.highway, region));
-        this.city.add(this.futureStreet.root);
+      const region = this.futureRegion = blockRegion(layout, rails);
+      if (region) {
+        const lit = layout.buildings.filter((b) => this.futureSet.has(b.key)).map((b) => ({ x: b.x, z: b.z, h: b.floors * FLOOR_HEIGHT }));
+        this.lightPicker.statics = [...blockEmitters(layout, region, rails), ...glowEmitters(layout, region, lit)];
+        if (!LOOK_OFF.has('street')) this.futureStreet = mountFutureStreet(this.city, layout, region, this.highway);
       }
     }
-    if (this.futureStreet) {
-      // 俯瞰維持原樣（2026-12-03 使用者：不要去動俯視圖），走進城市才看得到
-      this.futureStreet.root.visible = this.mode === 'walk';
-      if (this.mode === 'walk') this.futureStreet.update(Date.now() / 1000);
-    }
+    this.futureStreet?.update(this.mode === 'walk', t);
+  }
+
+  private updateFutureLights() {
+    const L = this.lookNow();
+    if (!L || !this.layout) return;
     const now = performance.now();
     if (L.localLights && now > this.futureLightPatchAt) {
       this.futureLightPatchAt = now + 1000;
@@ -27544,6 +27506,7 @@ export class CityScene {
     if (store) weatherShelter.push({ box: store.inner, roof: COSTCO_WALL_H });
     this.weatherFx.update(dt, this.camera, this.weather, this.camera.position.y < ROOM_Y + 50 ? 0 : this.timeMix, weatherShelter); // 地圖底下的房間（展廳、OFFICE、砲塔室）不下雨雪（2026-12-01 使用者）
     this.updateWeatherSurface(dt, weatherShelter);
+    this.updateFutureDistrict(wall);
     this.updateFutureLights();
     this.compilePatched();
     this.skyBodies.update(this.camera, this.atm.bodies, this.atm.night, Math.max(this.weather.rain, this.weather.snow * 0.6), this.timeMix);
