@@ -12655,6 +12655,12 @@ export class CityScene {
     consider(seaDist,'metal');
     const birdHit = this.rayBird(origin, dir, Math.min(range, wall));
     if (birdHit) consider(birdHit.dist, 'ground');
+    // 住家二樓的哆啦O夢：打到哪個部位就照那個部位抖（只有自己看得到）
+    this.raycaster.set(origin, dir);
+    this.raycaster.far = Math.min(range, wall);
+    const buddyHit = this.homeSofaBuddyView?.rayHit(this.raycaster) ?? null;
+    this.raycaster.far = Infinity;
+    if (buddyHit) consider(buddyHit.dist, 'metal');
     consider(this.rayFloor(origin, dir), 'ground', new THREE.Vector3(0, 1, 0));
     const hitBird = !!birdHit && gun !== 'rocket' && hit.dist === birdHit.dist;
     // 射擊鳥類不會被警方追究、不加通緝星號；其他街頭開槍照舊通緝
@@ -12663,6 +12669,7 @@ export class CityScene {
     }
     const k = kaijuId, r = rid, c = cid, pc = pcid; // 給 land 用（閉包裡要非 null 的值）
     if (hitBird && birdHit) land.push(() => this.killBird(birdHit.id));
+    if (buddyHit && gun !== 'rocket' && hit.dist === buddyHit.dist) land.push(() => { this.homeSofaBuddyView?.hit(buddyHit.zone); this.events.hitMarker(false); });
     if (k !== null && gun !== 'rocket' && hit.dist === kaijuDist) land.push(() => { this.hitKaiju(k, gun); this.markHit(k); });
     if (r !== null && gun !== 'rocket' && hit.dist === resDist) land.push(() => this.hitResident(r));
     if (c !== null && gun !== 'rocket' && hit.dist === copDist) land.push(() => this.hitCop(c, WEAPONS[gun].damage));
