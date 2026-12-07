@@ -30,6 +30,9 @@ Sprint 功能專用的元件。
 
 - `history.ts`（S220 Sprint 紀錄）：`sprintRange(sprint, today?)`（結束照計畫結束日 `end_date`——使用者 2026-12-01 決定，晚按結束不把工單拉進下個月；沒有 `end_date` 才用 `completed_at` 那天，進行中的算到今天；未開始回 null）、`sprintsInMonth(sprints, "YYYY-MM")`（跟月份重疊的，照開始日排）、`crossesMonth`、`groupByProject(rows, epics)`（照 `epic_key` 分組、點數加總四捨五入一位，名稱照中文排，「沒有專案」最後）；`history.test.ts`
 
+- `backlogApi.ts` 載入 Backlog，與 `historyApi.ts` 共用 `sprintIssuesApi.ts` 的 Sprint 工單和子任務查詢。
+- `useBacklogReload.ts` 管理載入版本、卸載和即時更新排程。編輯或儲存期間延後背景重載，過期結果不套用到畫面。
+
 ## 慣例與約束
 
 - naive-ui 下拉的 value 不能是 `null`：Backlog 用 `@/api/sprints` 的 `BACKLOG`（字串 `'backlog'`）代表，送後端前用 `toSprintId` 轉回 `null`

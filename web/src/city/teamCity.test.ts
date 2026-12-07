@@ -1,6 +1,19 @@
 import { describe, expect, it } from 'vitest';
 import type { IssueSummary } from '@/api/issues';
-import { teamIssues } from './teamCity';
+import { cityTeamFromQuery, resolveTeamCity, teamIssues } from './teamCity';
+import { CITY_THEMES, themeOf } from './cityThemes';
+
+it('keeps team routing distinct from the default city and selects an explicit theme first', () => {
+  expect(cityTeamFromQuery(undefined, 5)).toBe(5);
+  expect(cityTeamFromQuery('8', 5)).toBe(8);
+  for (const invalid of ['0', null, '', 'NaN', '1.5', ['8', '5']]) {
+    expect(cityTeamFromQuery(invalid, 5)).toBeNull();
+  }
+  const teams = [{ id: 2, theme: 'default', name: 'AI 城' }, { id: 8, theme: 'cyberpunk', name: 'Team 8' }] as const;
+  expect(resolveTeamCity(teams, 8)).toEqual({ theme: CITY_THEMES.cyberpunk, aiCityTeamId: 8 });
+  expect(resolveTeamCity(teams.slice(0, 1), null)).toEqual({ theme: CITY_THEMES.default, aiCityTeamId: 2 });
+  expect(themeOf('constructor')).toBe(CITY_THEMES.default);
+});
 
 const i = (key: string, type: IssueSummary['type'], assignee_id: number | null, parent_key: string | null = null) =>
   ({ key, type, assignee_id, parent_key }) as IssueSummary;

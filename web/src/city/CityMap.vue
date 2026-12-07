@@ -8,6 +8,7 @@ import CityLegend from './CityLegend.vue';
 import type { CityScene } from './CityScene';
 import { ROAD, type CityLayout } from './layout';
 import { MAP_OUTSIDE, PEER, TASK, outerBase, paintBase, peerDot, placePin, pulseRing, selfIcon, taskFrame, type MapBase } from './mapDraw';
+import { mapRenderSnapshot } from './mapRenderSnapshot';
 import { buildingAt, fitView, fromMap, toMap } from './minimap';
 
 const props = defineProps<{
@@ -94,6 +95,7 @@ function frame(now: number) {
   if (!el || !w || !h) return;
   const v = view.value;
   const dpr = window.devicePixelRatio || 1;
+  const { world, peers, spots, player: me } = mapRenderSnapshot(props.scene);
   if (el.width !== Math.round(w * dpr) || el.height !== Math.round(h * dpr)) {
     el.width = Math.round(w * dpr);
     el.height = Math.round(h * dpr);
@@ -102,7 +104,7 @@ function frame(now: number) {
   ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
   ctx.fillStyle = MAP_OUTSIDE;
   ctx.fillRect(0, 0, w, h);
-  paintBase(ctx, props.base, v, dpr, w / 2, h / 2, outerBase(props.scene?.mapWorld() ?? null));
+  paintBase(ctx, props.base, v, dpr, w / 2, h / 2, outerBase(world));
   for (const key of props.tasks) {
     const b = byKey.value.get(key);
     if (b) taskFrame(ctx, b, key === props.selected, v.scale);
@@ -114,12 +116,11 @@ function frame(now: number) {
     const m = toMap(sel, v);
     pulseRing(ctx, m.x, m.y, now);
   }
-  for (const p of props.scene?.peerDots() ?? []) {
+  for (const p of peers) {
     const m = toMap(p, v);
     peerDot(ctx, m.x, m.y);
   }
   // 地圖上的住家用一般住宅色；好市多維持賣場標記
-  const spots = props.scene?.specialSpots();
   if (spots?.home) {
     // 住家在城市南邊外圍道路外側，常常超出地圖範圍（使用者回報標籤被切掉一半）：同好市多夾到邊緣
     const hm = clampPin(toMap(spots.home, v), w, h);
@@ -148,7 +149,6 @@ function frame(now: number) {
     ctx.stroke();
     ctx.restore();
   }
-  const me = props.scene?.mapView();
   if (me) {
     const m = toMap(me, v);
     // 上方是 −z：面對 (sin h, cos h) 在畫面上就是 (sin h, cos h)

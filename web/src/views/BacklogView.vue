@@ -45,6 +45,7 @@ import { usePersonLabel } from '@/issues/usePersonLabel';
 import { usePeopleStore } from '@/stores/people';
 import { onDataChange } from '@/realtime';
 import { useSprintsStore } from '@/stores/sprints';
+import { useBacklogReload } from '@/sprints/useBacklogReload';
 
 const route = useRoute();
 const router = useRouter();
@@ -64,74 +65,28 @@ const epicSummaries = ref(new Map<string, string>());
 const epicRefs = computed(() => [...epicSummaries.value].map(([key, summary]) => ({ key, summary })));
 // 父層不是大型工作（匯入後不合層級）時查不到標題，只顯示單號
 const parentLabel = (key: string) => [key, epicSummaries.value.get(key)].filter(Boolean).join(' ');
-const loading = ref(false);
 const collapsedSections = reactive(new Set<number | 'backlog'>());
 function toggleSection(id: number | 'backlog') {
   if (collapsedSections.has(id)) collapsedSections.delete(id);
   else collapsedSections.add(id);
 }
-// 每次 load 遞增；Sprint 名稱、目標的輸入框用它當 key，load 後重新掛載，存檔失敗時回到伺服器上的值
-const renderSeq = ref(0);
-
-// 只載入進行中與未開始的 Sprint 裡的工單，加上 Backlog（沒排 Sprint、還沒 Done）
-// 只採用最後一次 load 的結果。quiet（即時同步觸發）：不顯示遮罩、不重建 Sprint 名稱與目標的輸入框，
-// 不然正在打的字會不見（輸入框是 default-value，重建才會回到伺服器上的值）
-let loadSeq = 0;
-let disposed = false;
-let pendingLoad = false;
-const editingRow = ref<string | null>(null);
-const savingRows = reactive(new Set<string>());
-function flushLoad() {
-  if (!disposed && pendingLoad && !editingRow.value && !savingRows.size) {
-    pendingLoad = false;
-    void load(true);
-  }
-}
-function rowEditing(key: string, open: boolean) {
-  editingRow.value = open ? key : editingRow.value === key ? null : editingRow.value;
-  queueMicrotask(flushLoad);
-}
-onBeforeUnmount(() => { disposed = true; loadSeq++; });
-async function load(quiet = false) {
-  if (disposed) return;
-  if (editingRow.value || savingRows.size) { pendingLoad = true; return; }
-  const seq = ++loadSeq;
-  if (!quiet) loading.value = true;
-  try {
-    await people.ensure();
-    // 還原回來的負責人篩選要再過濾：不在成員清單裡（被移除）、或沒有編輯權限卻有「我的」都丟掉，不然列表會莫名全空
+const { loading, renderSeq, savingRows, rowEditing, beginSave, endSave, isDisposed, load } = useBacklogReload({
+  ensurePeople: people.ensure,
+  prunePeopleFilter: () => {
     filter.assignee = pruneAssignee(filter.assignee, auth.canEdit, new Set(people.filterOptions.map((o) => Number(o.value))));
-    const all = await api<Sprint[]>('GET', '/sprints');
-    const open = all.filter((s) => s.state !== 'closed');
-    const types = SPRINT_TYPES.join(',');
-    const [epics, ...lists] = await Promise.all([
-      api<IssueSummary[]>('GET', '/issues?type=epic'),
-      api<IssueSummary[]>('GET', `/issues?sprint=none&type=${types}`),
-      ...open.map((s) => api<IssueSummary[]>('GET', `/issues?sprint=${s.id}&type=${types}`))
-    ]);
-    const parents = lists.flat();
-    const children: IssueSummary[] = [];
-    for (let n = 0; n < parents.length; n += 200) {
-      children.push(...await api<IssueSummary[]>('GET', `/issues?parent=${parents.slice(n, n + 200).map(i => i.key).join(',')}`));
-    }
-    if (seq !== loadSeq || disposed) return;
-    if (editingRow.value || savingRows.size) { pendingLoad = true; return; }
+  },
+  apply: ({ sprints: open, parents, children, epics }) => {
     sprints.value = open;
     issues.value = parents;
     workChildren.value = children;
     subs.clear();
-    // 重抓後已經不在清單裡的工單（被刪、被別人改成完成…）不留在勾選裡
-    const present = new Set(issues.value.map((i) => i.key));
-    for (const k of [...selected]) if (!present.has(k)) selected.delete(k);
-    epicSummaries.value = new Map(epics.map((e) => [e.key, e.summary]));
+    const present = new Set(parents.map((issue) => issue.key));
+    for (const key of selected) if (!present.has(key)) selected.delete(key);
+    epicSummaries.value = new Map(epics.map((epic) => [epic.key, epic.summary]));
     filter.epics = pruneEpics(filter.epics, epics);
-    if (!quiet) renderSeq.value++;
-  } catch (e) {
-    if (seq === loadSeq) message.error((e as Error).message);
-  } finally {
-    if (seq === loadSeq) loading.value = false;
-  }
-}
+  },
+  onError: (error) => message.error(error)
+});
 onMounted(load);
 
 // 預設依 sprints/order.ts；個人欄位排序與自訂排列只存在本機，不改團隊排程。
@@ -333,20 +288,15 @@ function setAssignee(issue: IssueSummary, id: number | null) {
 }
 async function patchRow(issue: IssueSummary, fields: BacklogPatch) {
   if (!auth.canEdit || savingRows.has(issue.key)) return;
-  savingRows.add(issue.key);
-  editingRow.value = null;
-  loadSeq++;
-  loading.value = false;
+  beginSave([issue.key]);
   try {
     if (fields.status === 'done' && !(await confirmCompletion(issue.key))) return;
     const updated = await api<IssueDetail>('PATCH', `/issues/${issue.key}`, fields);
-    if (!disposed) { onUpdated(updated); message.success(`已更新 ${issue.key}`); }
+    if (!isDisposed()) { onUpdated(updated); message.success(`已更新 ${issue.key}`); }
   } catch (e) {
-    if (!disposed) message.error((e as Error).message);
+    if (!isDisposed()) message.error((e as Error).message);
   } finally {
-    savingRows.delete(issue.key);
-    pendingLoad = true;
-    flushLoad();
+    endSave([issue.key]);
   }
 }
 
@@ -360,24 +310,20 @@ async function batchPatch(fields: BacklogPatch) {
   const targets = backlogBatchTargets(issues.value, visibleSelected.value, savingRows, fields, inBacklog);
   if (!targets.length) { message.info('勾選的工單已經是這個值'); return; }
   batchSaving.value = true;
-  for (const t of targets) savingRows.add(t.key);
-  editingRow.value = null;
-  loadSeq++;
-  loading.value = false;
+  const keys = targets.map((target) => target.key);
+  beginSave(keys);
   try {
     const result = await patchBacklogBatch(targets, fields, {
       confirmCompletion,
       patch: (key, patch) => api<IssueDetail>('PATCH', `/issues/${key}`, patch),
       updated: onUpdated,
-      disposed: () => disposed
+      disposed: isDisposed
     });
     if (result?.updated) message.success(`已更新 ${result.updated} 張`);
     if (result?.errors.length) message.error(`${result.errors.length} 張沒改成功：${result.errors.join('；')}`);
   } finally {
-    for (const t of targets) savingRows.delete(t.key);
+    endSave(keys);
     batchSaving.value = false;
-    pendingLoad = true;
-    flushLoad();
   }
 }
 

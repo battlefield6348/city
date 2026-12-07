@@ -28,4 +28,5 @@ export const CITY_THEMES: Record<TeamTheme, CityTheme> = {
   cyberpunk: { wall: 0.32, windowHomes: 1, windowLit: 0.85, windowGain: 2.2, lamps: [[0.95, 0.77, 0.43], [0.39, 0.8, 0.83]], night: true, clock: 90, rain: 0.45, sky: '#10303a', green: 0.82, attractions: false, accentTint: 1, accentGlow: 0.9, neon: true }
 };
 
-export const themeOf = (name: string | undefined): CityTheme => CITY_THEMES[name as TeamTheme] ?? CITY_THEMES.default;
+export const themeOf = (name: string | undefined): CityTheme =>
+  name !== undefined && Object.prototype.hasOwnProperty.call(CITY_THEMES, name) ? CITY_THEMES[name as TeamTheme] : CITY_THEMES.default;

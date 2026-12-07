@@ -1,6 +1,7 @@
 import { api } from '@/api/client';
 import type { IssueSummary } from '@/api/issues';
-import { SPRINT_TYPES, type Sprint } from '@/api/sprints';
+import type { Sprint } from '@/api/sprints';
+import { fetchSprintChildren, fetchSprintParents } from './sprintIssuesApi';
 
 export async function fetchHistoryCatalog() {
   const [sprints, epics] = await Promise.all([
@@ -11,11 +12,6 @@ export async function fetchHistoryCatalog() {
 }
 
 export async function fetchHistoryIssues(sprints: Sprint[]) {
-  const parents = (await Promise.all(sprints.map(s => api<IssueSummary[]>('GET', `/issues?sprint=${s.id}&type=${SPRINT_TYPES.join(',')}`)))).flat();
-  const children: IssueSummary[] = [];
-  for (let i = 0; i < parents.length; i += 200) {
-    const keys = parents.slice(i, i + 200).map(issue => issue.key);
-    children.push(...await api<IssueSummary[]>('GET', `/issues?parent=${keys.join(',')}`));
-  }
-  return { parents, children };
+  const parents = await fetchSprintParents(sprints.map(s => s.id));
+  return { parents, children: await fetchSprintChildren(parents) };
 }

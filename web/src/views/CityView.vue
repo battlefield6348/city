@@ -90,8 +90,8 @@ import { isMoto, loadMyMoto, loadMyVehicle, saveMyMoto, saveMyVehicle, type MyVe
 import type { TrackKind } from '@/city/raceTrack';
 import { useCityRace } from '@/city/useCityRace';
 import { layoutCity, type Building } from '@/city/layout';
-import { teamIssues } from '@/city/teamCity';
-import { CITY_THEMES, themeOf, type CityTheme } from '@/city/cityThemes';
+import { cityTeamFromQuery, resolveTeamCity, teamIssues } from '@/city/teamCity';
+import { CITY_THEMES, type CityTheme } from '@/city/cityThemes';
 import { CYBER_LABELS } from '@/city/cyberArms';
 import { isGrand, MIN_FLOORS, parseRebuilds, type Offset, type Rebuild } from '@/city/rebuild';
 import { FLASH_SECONDS } from '@/city/rebuildGame';
@@ -253,9 +253,7 @@ const cityButtonTheme: NonNullable<GlobalThemeOverrides['Button']> = {
 
 const issues = ref<IssueSummary[]>([]);
 // 團隊城市（S225）：網址 ?team=<id> 是哪一隊的城市（0＝預設城市），沒帶就是自己隊的；換城市是整頁重新載入（city/teamCity.ts）
-const teamQuery = Number(route.query.team);
-const cityTeam: number | null =
-  route.query.team !== undefined ? (Number.isSafeInteger(teamQuery) && teamQuery > 0 ? teamQuery : null) : (auth.user?.team_id ?? null);
+const cityTeam = cityTeamFromQuery(route.query.team, auth.user?.team_id);
 // 網址換了城市（導覽列的「城市」、上一頁）：主題是編譯期常數、要整頁重新載入
 watch(() => route.query.team, () => window.location.reload());
 setCityRoom(cityTeam ?? 0);
@@ -719,14 +717,11 @@ watch(
 onMounted(async () => {
   // 團隊城市主題（S225）：著色器在建場景後編譯，所以先讀到這座城市的主題；讀不到照一般主題
   const teams = await api<Team[]>('GET', '/teams').catch(() => [] as Team[]);
-  const aiCityTeamId =
-    teams.find((t) => t.theme === 'cyberpunk')?.id ??
-    teams.find((t) => /\bAI\b|AI\s*城|未來城|賽博/i.test(t.name))?.id ??
-    null;
-  aiCityTeamIdRef.value = aiCityTeamId;
-  cityTheme.value = themeOf(teams.find((t) => t.id === cityTeam)?.theme);
-  setCityTheme(cityTheme.value);
   if (!host.value) return; // 等 /teams 時離開了頁面
+  const { theme: selectedTheme, aiCityTeamId } = resolveTeamCity(teams, cityTeam);
+  aiCityTeamIdRef.value = aiCityTeamId;
+  cityTheme.value = selectedTheme;
+  setCityTheme(selectedTheme);
   scene.value = new CityScene(host.value, {
     loading: (done, total) => (kits.value = { done, total }),
     pick: (key) => key && router.push({ name: 'city-issue', params: { key }, query: route.query }),

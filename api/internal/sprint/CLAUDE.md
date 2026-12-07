@@ -12,6 +12,8 @@ Sprint 的模型與 API（建立、修改、開始、結束）。
   - `POST "/:id/complete"`：body `{"move_to": <未開始的 Sprint id> | null}`；把還沒 Done 的單搬過去（null 回 Backlog），回 `{"sprint", "moved"}`
 - `sprint_test.go`：同時只能一個進行中、把單排進 Sprint、結束與搬單同時進行不死鎖、已結束 Sprint 裡未完成的單算 Backlog、開始日期規則、建立／開始／結束／改日期限管理員（`TestSprintAdminOnly`）；其他測試的帳號是管理員（測試 DB `iini_test_sprint`）
 
+- `completion.go` 包住結案交易並驗證來源及目標狀態。`completion_repository.go` 在同一交易內移動未完成工單、關閉 Sprint 並讀回結果。
+
 ## 慣例與約束
 
 - 建立、開始、結束掛 `requireAdmin`（2026-10-29 使用者決定：成員常誤按；`auth.RequireAdmin` 也擋 API token），`GET`、`PATCH` 的名稱、目標所有能編輯的人都可以，日期只有管理員（2026-10-29 使用者決定）；前端按鈕看 `auth.isAdmin`（`views/BacklogView.vue`、`BoardView.vue`）

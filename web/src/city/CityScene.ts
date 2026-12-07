@@ -208,6 +208,7 @@ import type { BakeArea } from './pixel/bake';
 import { coveredBy, fillsView } from './pixel/cover';
 import { PLATFORM_TILE, worldGround } from './pixel/world';
 import type { MapWorld } from './mapDraw';
+import { activateCitySelection } from './citySelection';
 import { featherRing, valueNoise } from './outskirts';
 import { aimPoint, lob, lockNear, targetAt, type AimTarget } from './pixel/aim';
 import { markPixelTree, PixelTrees, PLANT_ARGS, treeMeshes, treeSpots } from './pixel/treesPixel';
@@ -246,7 +247,8 @@ import { COMBINE, TITLE_AT } from './combinerParts';
 import { CSS3DObject, CSS3DRenderer } from 'three/examples/jsm/renderers/CSS3DRenderer.js';
 import { DrunkFx } from './drunkFx';
 import { NeonBloom } from './neonBloom';
-import { FUTURE_LOOK, QUALITY_LIGHTS, QUALITY_PIXEL, SLOW_SECONDS, loadLookOverrides, loadQuality, lookScale, lowerQuality, qualityLook, qualityManual, saveQuality, setActiveLook, slowStep, WALK_LOOK, type FutureLook, type Quality, type Region } from './futureLook';
+import { QUALITY_LIGHTS, QUALITY_PIXEL, SLOW_SECONDS, loadLookOverrides, loadQuality, lookScale, lowerQuality, qualityManual, saveQuality, setActiveLook, slowStep, type FutureLook, type Quality, type Region } from './futureLook';
+import { cityRenderLooks, cityRenderOptions } from './cityRenderConfig';
 import { LightPicker, blockEmitters, blockRegion, emitter, glowEmitters, LIGHT_KIND, type Emitter } from './futureLights';
 import { mountFutureStreet, type FutureStreet } from './futureStreet';
 import { FX, installFutureShaders, localLightMax, neonStripHook, noGlowGain, patchLocalLightTree, setLocalLights, uninstallFutureShaders } from './futureShaders';
@@ -2667,11 +2669,7 @@ function dimInShader(mat: THREE.MeshLambertMaterial, sky: THREE.Color, accent?: 
 // 夜間窗戶燈（2026-12-01）：玻璃色格與帷幕切層見 kitModel.ts 的 ensureGlassIds；有人在家的棟、亮燈機率、強度、顏色照城市主題（cityThemes.ts）
 // 團隊城市主題（S225）：換城市是整頁重新載入，建場景前 setCityTheme 設一次，著色器編譯時讀
 let THEME: CityTheme = CITY_THEMES.default;
-const BLOOM = typeof location === 'undefined' || new URLSearchParams(location.search).get('bloom') !== 'off';
-// AI 城夜間光影（S228，futureLook.ts）：建場景前照畫質與開發面板覆寫算好、裝上著色器；一般城市是 null。
-// 開發對照：`?look=off` 整套關掉（回到 S228 之前），`?lookoff=local,wet,grade,bloom,fog,neon` 分項關
-const LOOK_QUERY = typeof location === 'undefined' ? new URLSearchParams() : new URLSearchParams(location.search);
-const LOOK_OFF = new Set((LOOK_QUERY.get('lookoff') ?? '').split(',').filter(Boolean));
+const RENDER_OPTIONS = cityRenderOptions(typeof location === 'undefined' ? '' : location.search);
 let FUTURE: FutureLook | null = null; // 俯瞰用（固定）
 let FUTURE_WALK: FutureLook | null = null; // 走進城市用：FUTURE 再蓋 WALK_LOOK
 let QUALITY: Quality = 'standard';
@@ -2680,20 +2678,11 @@ const SLOW_SETTLE = 15000;
 const WALK_CULL_MARGIN = 1.5;
 export function setCityTheme(t: CityTheme) {
   THEME = t;
-  FUTURE = FUTURE_WALK = null;
   QUALITY = loadQuality(); // 兩種城市都照它限畫布像素倍率（QUALITY_PIXEL）；AI 城另外決定光影
-  if (t.neon && LOOK_QUERY.get('look') !== 'off') {
-    const off = (l: FutureLook): FutureLook => ({
-      ...l,
-      bloom: l.bloom && BLOOM && !LOOK_OFF.has('bloom'),
-      localLights: l.localLights && !LOOK_OFF.has('local'),
-      wet: l.wet && !LOOK_OFF.has('wet'),
-      grade: l.grade && !LOOK_OFF.has('grade'),
-      fog: l.fog && !LOOK_OFF.has('fog')
-    });
-    FUTURE = off({ ...FUTURE_LOOK, ...qualityLook(QUALITY) });
-    // 開發面板（?lighting=debug）調的值只套走路
-    FUTURE_WALK = off({ ...FUTURE_LOOK, ...WALK_LOOK, ...qualityLook(QUALITY), ...(LOOK_QUERY.get('lighting') === 'debug' ? loadLookOverrides() : {}) });
+  const { orbit, walk } = cityRenderLooks(t, QUALITY, RENDER_OPTIONS, loadLookOverrides);
+  FUTURE = orbit;
+  FUTURE_WALK = walk;
+  if (FUTURE_WALK) {
     installFutureShaders(FUTURE_WALK, FUTURE_WALK.localLights ? QUALITY_LIGHTS[QUALITY] : 0);
   } else uninstallFutureShaders();
   setActiveLook(FUTURE);
@@ -26190,8 +26179,9 @@ export class CityScene {
       else if (this.mode === 'orbit') {
         const b = p && this.pixelBuilding(p, false);
         // 2D 沒畫市政大樓，點市政廣場地面就開選單（S130）
-        if (!b && p && this.layout && this.events.civic && onCivicPlaza(this.layout.districts, p)) this.events.civic();
-        else this.events.pick(b?.key ?? null);
+        activateCitySelection(b?.key ?? null, this.events, () =>
+          !!p && !!this.layout && onCivicPlaza(this.layout.districts, p)
+        );
       }
       return;
     }
@@ -26211,8 +26201,9 @@ export class CityScene {
     }
     const b = this.pick(e);
     // 沒點到工單建築、點到市政大樓：開市政功能選單（S130；pick 已經照這次點的位置 aim 過）
-    if (!b && this.hallObj && this.events.civic && this.raycaster.intersectObject(this.hallObj, true).length) return this.events.civic();
-    this.events.pick(b?.key ?? null);
+    activateCitySelection(b?.key ?? null, this.events, () =>
+      !!this.hallObj && this.raycaster.intersectObject(this.hallObj, true).length > 0
+    );
   };
 
   private onLeave = () => {
@@ -26256,6 +26247,144 @@ export class CityScene {
 
   // 2D 一格的畫法（S125）：① 3D 世界從正上方畫一次當底（城外的郊區、機場、賽道都在這層）② 像素城市蓋在上面
   // ③ 高架、環狀線、飛在天上的蓋在像素城市上面 ④ 像素的車與人 ⑤ 特效。②④ 是 pixel 的兩個 scene，①③⑤ 是同一個 3D scene 換 layer
+  private render2dFrame(pixel: PixelView, dt: number, now: number, walking: boolean, night: number) {
+    const foot = walking ? { x: this.eye.x, y: this.pixelHeight(this.eye, this.eye.y - EYE_HEIGHT), z: this.eye.z } : null;
+    const follow = walking ? (this.seaCombat?.focus() ?? foot) : this.following ? (this.peers.get(this.following.id)?.shown ?? null) : null;
+    pixel.syncScenery(this.suburbs, this.leisure);
+    pixel.syncTransit(this.railways, this.gondola);
+    pixel.transit.frame(night, follow);
+    pixel.movers.frame(this.pixelVehicles(), night);
+    pixel.kaiju.frame(this.pixelKaiju(), night, now);
+    pixel.scars.frame([...this.pixelScarMarks.values()].map(p => ({ ...p, y: this.pixelHeight(p, p.y) })), this.scars ? [this.scars.pit, this.scars.rubble] : [], night);
+    pixel.scenery.frame(night, follow, new Set(this.collapses.keys()));
+    pixel.suburbRoads.frame(night);
+    pixel.shrine.sync(this.suburbs?.plazas.find(p => p.kind === 'shrine') ?? null, this.suburbs);
+    pixel.shrine.setEma(this.emaHung);
+    pixel.shrine.frame(night, walking ? this.eye : null);
+    pixel.airport.sync(this.highway?.airport ?? null, this.rail?.opening ?? null);
+    pixel.airport.frame(night, follow);
+    pixel.sea.sync(this.suburbs);
+    pixel.sea.frame(this.atm.bodies.sun, night, pixel.center, this.timeMix, Date.now() / 1000);
+    pixel.sites.sync(this.suburbs?.plazas ?? null);
+    pixel.sites.frame(night, foot, { lamps: this.lampsLit, candles: this.candlesLit, fire: !!this.mazu?.fire.visible, incense: this.incense.length });
+    const reveal = this.springReveal;
+    if (reveal && now >= reveal.until) this.springReveal = null;
+    const cameraFollow = this.springReveal ? { ...this.springReveal.center, y: SPRING.water } : follow;
+    pixel.frame(dt, this.pixelChars(), this.pixelCars(), this.airShadows(), cameraFollow, walking, night);
+    this.pixelTrees ??= new PixelTrees(pixel.actors);
+    this.pixelTrees.sync(this.suburbs, this.leisure, (p, y) => this.pixelHeight(p, y));
+    this.pixelTrees.frame(night, follow, undefined, this.treeDamage.destroyed);
+    pixel.syncHighway(this.highway, this.railways);
+    const ready = (key: string) => key === 'roads' ? pixel.suburbRoads.ready : pixel.scenery.ready(key) || pixel.transit.ready(key);
+    const replacements = [...sceneryMeshes(this.city,ready), ...sceneryMeshes(this.suburbGroup,ready), ...pixel.movers.sources, ...pixel.kaiju.sources, ...pixel.scars.sources, ...this.pixelCrowdSources()].filter(o=>o.visible);
+    const swapped = [...(pixel.highway.ready ? hideSwapped(this.city) : []), ...replacements];
+    for (const o of replacements) o.visible=false; // 有像素版的高架、軌道：3D 那份這格不畫，畫完一定放回
+    try {
+      // 2D 的車、人、船、天上的有自己的像素影子；軍艦在 2D 照 3D 畫，只給它圓影
+      const ship: Blob[] = [];
+      this.warshipBlob(ship);
+      this.blobs.set(ship, night);
+      this.placeSun();
+      this.renderPixel(pixel);
+    } finally {
+      showSwapped(swapped);
+    }
+    this.renderLabels(pixel.camera); // 招牌、名字、泡泡、標記照樣用 CSS2D，換鏡頭投影
+  }
+
+  private render3dFrame(dt: number, now: number, walking: boolean) {
+    this.blobs.mesh.visible = true;
+    if (this.photoCam) {
+      this.camera.position.copy(this.photoCam.pos);
+      this.camera.lookAt(this.photoCam.look);
+      this.camera.updateMatrixWorld();
+    }
+    const refresh = this.placeSun();
+    this.updateBlobs();
+    // Retro 鏡頭看的範圍跟走路鏡頭不同（S210），霧外剔除照走路鏡頭算會讓畫面裡的東西忽隱忽現
+    const fogged = this.liveRetro ? [] : this.fogCull();
+    // 重算大陰影圖的這格：會動的（沒標靜態那層的）暫時不投影子，不然它的影子留在重算那一刻的位置（使用者回報坦克、直升機的影子沒跟上）
+    // 照 needsUpdate 判斷、不照 refresh：上一格中途拋例外（placeSun 之後、render 之前）時 needsUpdate 會留到這格，
+    // refresh 是 false 照樣重算，會動的就被畫進去（2026-11-17 使用者回報飛機、軍艦地上留著形體影子）
+    if (!refresh && this.renderer.shadowMap.needsUpdate) { // refresh 時 placeSun 已經標過
+      this.tagStatic(this.city);
+      this.tagStatic(this.suburbGroup);
+    }
+    const muted = this.renderer.shadowMap.needsUpdate ? this.muteMovers() : [];
+    // 舞廳燈開著、人在屋裡：全場光線暫時調暗（屋外照常；畫完放回，updateAtmosphere 才不會越乘越暗）
+    const cooking = this.cookingView();
+    const dark = cooking ? 0 : this.homeView?.darkness() ?? 0;
+    const tint = cooking ? null : this.homeView?.tint() ?? null;
+    const lights = [this.hemi.intensity, this.sun.intensity] as const;
+    const colors = [this.hemi.color.clone(), this.hemi.groundColor.clone(), this.sun.color.clone()] as const;
+    this.hemi.intensity *= 1 - dark;
+    this.sun.intensity *= 1 - dark;
+    if (tint) {
+      // 舞廳燈的顏色：暗下來的屋裡整片染上去（EDM 每拍換色、打拍白閃），還要補一點亮度才看得出顏色
+      this.hemi.intensity += tint.amount * 0.5;
+      for (const c of [this.hemi.color, this.hemi.groundColor, this.sun.color]) c.lerp(tint.color, Math.min(1, tint.amount * 1.2));
+    }
+    if (this.homeLightMode !== 'off' && !cooking && this.homeDisco === 'off' && this.inHome() && this.feet() < HOME_H) {
+      if (this.homeLightMode === 'warm') {
+        this.hemi.intensity = Math.max(this.hemi.intensity, 1.9);
+        this.sun.intensity = Math.max(this.sun.intensity, 0.98);
+        this.hemi.color.lerp(new THREE.Color('#fff2d6'), 0.65);
+        this.hemi.groundColor.lerp(new THREE.Color('#d8a86a'), 0.55);
+        this.sun.color.lerp(new THREE.Color('#ffe0a3'), 0.6);
+      } else {
+        this.hemi.intensity = Math.max(this.hemi.intensity, 2.25);
+        this.sun.intensity = Math.max(this.sun.intensity, 1.15);
+        this.hemi.color.lerp(new THREE.Color('#ffffff'), 0.72);
+        this.hemi.groundColor.lerp(new THREE.Color('#e2e8f0'), 0.55);
+        this.sun.color.lerp(new THREE.Color('#fffaf0'), 0.65);
+      }
+    }
+    if (insideLaborFactory(this.laborFactory, this.eye)) {
+      // 勞改礦場室內補光：讓苦工 NPC 與發光礦石清楚明亮
+      this.hemi.intensity = Math.max(this.hemi.intensity, 1.85);
+      this.sun.intensity = Math.max(this.sun.intensity, 0.9);
+    }
+    this.applyCookingLighting();
+    // 喝醉畫面晃（S185）：這格暫時把鏡頭繞視線轉一點、點點頭，畫完放回（不然滑鼠轉頭的角度會被越轉越歪）
+    const sway = walking ? swayOf(drunkAt(this.drunk, now / 1000)) : 0;
+    const camQ = sway ? this.camera.quaternion.clone() : null;
+    if (sway) {
+      const a = swayAngles(sway, now / 1000);
+      this.camera.rotateZ(a.roll);
+      this.camera.rotateX(a.pitch);
+    }
+    const retro = this.retroCloseup ? null : this.liveRetro;
+    try {
+      // 醉了：畫面扭曲、重影、模糊（drunkFx.ts，像 GTA 喝醉）；沒醉照常直接畫
+      if (retro) this.renderRetro(retro, dt, now);
+      else if (this.retroCloseup) this.renderRetroCloseup();
+      else if (sway) (this.drunkFx ??= new DrunkFx()).render(this.renderer, this.scene, this.camera, sway, now / 1000);
+      else {
+        this.cullWalk();
+        if (this.bloomsNow()) this.renderNeon();
+        else this.renderer.render(this.scene, this.camera);
+      }
+      // 合體駕駛艙（S207）：城市畫完清掉深度再畫，外面的機體不會穿進來
+      if (this.cbPilot && walking) {
+        const auto = this.renderer.autoClear;
+        this.renderer.autoClear = false;
+        this.renderer.clearDepth();
+        this.renderer.render(this.cbPilot.cockpitScene, this.camera);
+        this.renderer.autoClear = auto;
+      }
+    } finally {
+      if (camQ) this.camera.quaternion.copy(camQ);
+      [this.hemi.intensity, this.sun.intensity] = lights;
+      this.hemi.color.copy(colors[0]);
+      this.hemi.groundColor.copy(colors[1]);
+      this.sun.color.copy(colors[2]);
+      for (const o of fogged) o.visible = true;
+      for (const o of muted) o.castShadow = true;
+      this.walkCuller?.restore();
+    }
+    this.renderLabels(retro ? retro.camera : this.camera);
+  }
+
   private renderPixel(px: PixelView) {
     const cam = px.camera;
     const { fog, background } = this.scene;
@@ -27079,7 +27208,7 @@ export class CityScene {
 
   /** 這格會不會走泛光（`renderNeon`）；客廳電視要在畫布挖透明洞，泛光的中間圖沒有透明，電視亮著時照舊直接畫 */
   private bloomsNow() {
-    return THEME.neon && (FUTURE || BLOOM) && !this.tvHole.visible;
+    return THEME.neon && (FUTURE || RENDER_OPTIONS.bloom) && !this.tvHole.visible;
   }
   private updateFutureDistrict(t: number) {
     const layout = this.layout;
@@ -27091,7 +27220,7 @@ export class CityScene {
       if (region) {
         const lit = layout.buildings.filter((b) => this.futureSet.has(b.key)).map((b) => ({ x: b.x, z: b.z, h: b.floors * FLOOR_HEIGHT }));
         this.lightPicker.statics = [...blockEmitters(layout, region, rails), ...glowEmitters(layout, region, lit)];
-        if (!LOOK_OFF.has('street')) this.futureStreet = mountFutureStreet(this.city, layout, region, this.highway);
+        if (RENDER_OPTIONS.street) this.futureStreet = mountFutureStreet(this.city, layout, region, this.highway);
       }
     }
     this.futureStreet?.update(this.mode === 'walk', t);
@@ -27518,142 +27647,11 @@ export class CityScene {
       setBands(0);
       cutawayOff();
     }
-    // 整個畫面被別的東西蓋住（S130 公會）：照常模擬（車流主機、多人同步），只是不畫
-    if (this.covered) {
-      // 不畫
-    } else if (this.pixelOn && this.pixel) {
-      const follow = this.mode === 'walk' ? (this.seaCombat?.focus() ?? { x: this.eye.x, y: this.pixelHeight(this.eye, this.eye.y - EYE_HEIGHT), z: this.eye.z }) : this.following ? (this.peers.get(this.following.id)?.shown ?? null) : null;
-      this.pixel.syncScenery(this.suburbs, this.leisure);
-      this.pixel.syncTransit(this.railways, this.gondola);
-      this.pixel.transit.frame(this.nightShown, follow);
-      this.pixel.movers.frame(this.pixelVehicles(), this.nightShown);
-      this.pixel.kaiju.frame(this.pixelKaiju(), this.nightShown, now);
-      this.pixel.scars.frame([...this.pixelScarMarks.values()].map(p => ({ ...p, y: this.pixelHeight(p, p.y) })), this.scars ? [this.scars.pit, this.scars.rubble] : [], this.nightShown);
-      this.pixel.scenery.frame(this.nightShown, follow, new Set(this.collapses.keys()));
-      this.pixel.suburbRoads.frame(this.nightShown);
-      this.pixel.shrine.sync(this.suburbs?.plazas.find(p => p.kind === 'shrine') ?? null, this.suburbs);
-      this.pixel.shrine.setEma(this.emaHung);
-      this.pixel.shrine.frame(this.nightShown, this.mode === 'walk' ? this.eye : null);
-      this.pixel.airport.sync(this.highway?.airport ?? null, this.rail?.opening ?? null);
-      this.pixel.airport.frame(this.nightShown, follow);
-      this.pixel.sea.sync(this.suburbs);
-      this.pixel.sea.frame(this.atm.bodies.sun, this.nightShown, this.pixel.center, this.timeMix, Date.now() / 1000);
-      this.pixel.sites.sync(this.suburbs?.plazas ?? null);
-      this.pixel.sites.frame(this.nightShown, this.mode === 'walk' ? { x: this.eye.x, z: this.eye.z, y: this.pixelHeight(this.eye, this.eye.y - EYE_HEIGHT) } : null, { lamps: this.lampsLit, candles: this.candlesLit, fire: !!this.mazu?.fire.visible, incense: this.incense.length });
-      const reveal = this.springReveal;
-      if (reveal && now >= reveal.until) this.springReveal = null;
-      const cameraFollow = this.springReveal ? { ...this.springReveal.center, y: SPRING.water } : follow;
-      this.pixel.frame(dt, this.pixelChars(), this.pixelCars(), this.airShadows(), cameraFollow, this.mode === 'walk', this.nightShown);
-      this.pixelTrees ??= new PixelTrees(this.pixel.actors);
-      this.pixelTrees.sync(this.suburbs, this.leisure, (p, y) => this.pixelHeight(p, y));
-      this.pixelTrees.frame(this.nightShown, follow, undefined, this.treeDamage.destroyed);
-      this.pixel.syncHighway(this.highway, this.railways);
-      const ready = (key: string) => key === 'roads' ? this.pixel!.suburbRoads.ready : this.pixel!.scenery.ready(key) || this.pixel!.transit.ready(key);
-      const replacements = [...sceneryMeshes(this.city,ready), ...sceneryMeshes(this.suburbGroup,ready), ...this.pixel.movers.sources, ...this.pixel.kaiju.sources, ...this.pixel.scars.sources, ...this.pixelCrowdSources()].filter(o=>o.visible);
-      const swapped = [...(this.pixel.highway.ready ? hideSwapped(this.city) : []), ...replacements];
-      for (const o of replacements) o.visible=false; // 有像素版的高架、軌道：3D 那份這格不畫，畫完一定放回
-      try {
-        // 2D 的車、人、船、天上的有自己的像素影子；軍艦在 2D 照 3D 畫，只給它圓影
-        const ship: Blob[] = [];
-        this.warshipBlob(ship);
-        this.blobs.set(ship, this.nightShown);
-        this.placeSun();
-        this.renderPixel(this.pixel);
-      } finally {
-        showSwapped(swapped);
-      }
-      this.renderLabels(this.pixel.camera); // 招牌、名字、泡泡、標記照樣用 CSS2D，換鏡頭投影
-    } else {
-      this.blobs.mesh.visible = true;
-      if (this.photoCam) {
-        this.camera.position.copy(this.photoCam.pos);
-        this.camera.lookAt(this.photoCam.look);
-        this.camera.updateMatrixWorld();
-      }
-      const refresh = this.placeSun();
-      this.updateBlobs();
-      // Retro 鏡頭看的範圍跟走路鏡頭不同（S210），霧外剔除照走路鏡頭算會讓畫面裡的東西忽隱忽現
-      const fogged = this.liveRetro ? [] : this.fogCull();
-      // 重算大陰影圖的這格：會動的（沒標靜態那層的）暫時不投影子，不然它的影子留在重算那一刻的位置（使用者回報坦克、直升機的影子沒跟上）
-      // 照 needsUpdate 判斷、不照 refresh：上一格中途拋例外（placeSun 之後、render 之前）時 needsUpdate 會留到這格，
-      // refresh 是 false 照樣重算，會動的就被畫進去（2026-11-17 使用者回報飛機、軍艦地上留著形體影子）
-      if (!refresh && this.renderer.shadowMap.needsUpdate) { // refresh 時 placeSun 已經標過
-        this.tagStatic(this.city);
-        this.tagStatic(this.suburbGroup);
-      }
-      const muted = this.renderer.shadowMap.needsUpdate ? this.muteMovers() : [];
-      // 舞廳燈開著、人在屋裡：全場光線暫時調暗（屋外照常；畫完放回，updateAtmosphere 才不會越乘越暗）
-      const cooking = this.cookingView();
-      const dark = cooking ? 0 : this.homeView?.darkness() ?? 0;
-      const tint = cooking ? null : this.homeView?.tint() ?? null;
-      const lights = [this.hemi.intensity, this.sun.intensity] as const;
-      const colors = [this.hemi.color.clone(), this.hemi.groundColor.clone(), this.sun.color.clone()] as const;
-      this.hemi.intensity *= 1 - dark;
-      this.sun.intensity *= 1 - dark;
-      if (tint) {
-        // 舞廳燈的顏色：暗下來的屋裡整片染上去（EDM 每拍換色、打拍白閃），還要補一點亮度才看得出顏色
-        this.hemi.intensity += tint.amount * 0.5;
-        for (const c of [this.hemi.color, this.hemi.groundColor, this.sun.color]) c.lerp(tint.color, Math.min(1, tint.amount * 1.2));
-      }
-      if (this.homeLightMode !== 'off' && !cooking && this.homeDisco === 'off' && this.inHome() && this.feet() < HOME_H) {
-        if (this.homeLightMode === 'warm') {
-          this.hemi.intensity = Math.max(this.hemi.intensity, 1.9);
-          this.sun.intensity = Math.max(this.sun.intensity, 0.98);
-          this.hemi.color.lerp(new THREE.Color('#fff2d6'), 0.65);
-          this.hemi.groundColor.lerp(new THREE.Color('#d8a86a'), 0.55);
-          this.sun.color.lerp(new THREE.Color('#ffe0a3'), 0.6);
-        } else {
-          this.hemi.intensity = Math.max(this.hemi.intensity, 2.25);
-          this.sun.intensity = Math.max(this.sun.intensity, 1.15);
-          this.hemi.color.lerp(new THREE.Color('#ffffff'), 0.72);
-          this.hemi.groundColor.lerp(new THREE.Color('#e2e8f0'), 0.55);
-          this.sun.color.lerp(new THREE.Color('#fffaf0'), 0.65);
-        }
-      }
-      if (insideLaborFactory(this.laborFactory, this.eye)) {
-        // 勞改礦場室內補光：讓苦工 NPC 與發光礦石清楚明亮
-        this.hemi.intensity = Math.max(this.hemi.intensity, 1.85);
-        this.sun.intensity = Math.max(this.sun.intensity, 0.9);
-      }
-      this.applyCookingLighting();
-      // 喝醉畫面晃（S185）：這格暫時把鏡頭繞視線轉一點、點點頭，畫完放回（不然滑鼠轉頭的角度會被越轉越歪）
-      const sway = this.mode === 'walk' ? swayOf(drunkAt(this.drunk, now / 1000)) : 0;
-      const camQ = sway ? this.camera.quaternion.clone() : null;
-      if (sway) {
-        const a = swayAngles(sway, now / 1000);
-        this.camera.rotateZ(a.roll);
-        this.camera.rotateX(a.pitch);
-      }
-      const retro = this.retroCloseup ? null : this.liveRetro;
-      try {
-        // 醉了：畫面扭曲、重影、模糊（drunkFx.ts，像 GTA 喝醉）；沒醉照常直接畫
-        if (retro) this.renderRetro(retro, dt, now);
-        else if (this.retroCloseup) this.renderRetroCloseup();
-        else if (sway) (this.drunkFx ??= new DrunkFx()).render(this.renderer, this.scene, this.camera, sway, now / 1000);
-        else {
-          this.cullWalk();
-          if (this.bloomsNow()) this.renderNeon();
-          else this.renderer.render(this.scene, this.camera);
-        }
-        // 合體駕駛艙（S207）：城市畫完清掉深度再畫，外面的機體不會穿進來
-        if (this.cbPilot && this.mode === 'walk') {
-          const auto = this.renderer.autoClear;
-          this.renderer.autoClear = false;
-          this.renderer.clearDepth();
-          this.renderer.render(this.cbPilot.cockpitScene, this.camera);
-          this.renderer.autoClear = auto;
-        }
-      } finally {
-        if (camQ) this.camera.quaternion.copy(camQ);
-        [this.hemi.intensity, this.sun.intensity] = lights;
-        this.hemi.color.copy(colors[0]);
-        this.hemi.groundColor.copy(colors[1]);
-        this.sun.color.copy(colors[2]);
-        for (const o of fogged) o.visible = true;
-        for (const o of muted) o.castShadow = true;
-        this.walkCuller?.restore();
-      }
-      this.renderLabels(retro ? retro.camera : this.camera);
+    // 公會蓋住畫面時照常模擬與同步，只跳過渲染。
+    if (!this.covered) {
+      const walking = this.mode === 'walk';
+      if (this.pixelOn && this.pixel) this.render2dFrame(this.pixel, dt, now, walking, this.nightShown);
+      else this.render3dFrame(dt, now, walking);
     }
     flushStaleMaterials(now, this.scene);
     this.emitKaijuHud();

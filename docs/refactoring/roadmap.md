@@ -10,9 +10,9 @@
 | P0 | 城市維護第 1～5 項 | 建築與纜線、型別門檻核對、UFO、街道生命週期、雨夜量測 | 已驗證，見[城市維護計畫](../designs/city-scene-maintenance.md) |
 | P1 | Sprint 紀錄功能邊界 | 月份、過期回應、跨月與父子點數、角色和指南 | 已驗證，三種角色的頁面結果與請求相容 |
 | P1 | 住家筆記本後端分層 | 請求與回應、署名與繪圖、角色、刪除、舊資料 | 已實作，隔離 PostgreSQL 全量測試通過 |
-| P2 | 移動／輸入／渲染快照 | 同場景 2D／3D 操作、資源生命週期、原始設定 | 基礎移動輸入已驗證，場景事件及渲染快照待拆 |
-| P2 | 工單、Backlog、部署、Sprint | 列表與角色、API 相容、跨表交易、回應競態與瀏覽器操作 | Backlog 批次修改與部署批次交易已拆分並通過測試，其餘待做 |
-| P2 | 多人同步、CityView、城市配置 | 兩城隔離、同城、主機切換、斷線重連、手機與資源 | 後端房間與 HTTP 通知已拆；前端已拆主機選擇、Hop、世界快照及訂閱清理，其餘待做 |
+| P2 | 移動／輸入／渲染快照 | 同場景 2D／3D 操作、資源生命週期、原始設定 | 基礎移動輸入、雙地圖渲染快照與俯瞰點擊分派已驗證，主場景已分開渲染入口，完整共用快照、其餘場景事件及效能驗收待做 |
+| P2 | 工單、Backlog、部署、Sprint | 列表與角色、API 相容、跨表交易、回應競態與瀏覽器操作 | 已拆 Backlog 批次與列表載入、部署批次交易及 Sprint 結案，已驗 Backlog 三角色載入、失敗後重抓、過期回應與 Sprint 交易，其餘邊界與互動待做 |
+| P2 | 多人同步、CityView、城市配置 | 兩城隔離、同城、主機切換、斷線重連、手機與資源 | 後端房間與 HTTP 通知已拆；前端已拆主機選擇、Hop、世界快照、訂閱清理及團隊城市設定；雙人實機、手機與資源待驗 |
 | P3 | 全量回歸與維護體驗 | 發佈演練、測試與效能記錄、跨團隊及 AI 定位試跑 | 待做 |
 
 ## 每段如何交付
@@ -32,11 +32,19 @@
 | Sprint 紀錄 | Playwright 用相同 HTTP fixture 比對管理員、成員、檢視者的月份切換、彙總、專案展開及指南直連，並驗管理員請求失敗後重試。Vitest 覆蓋舊月份回應晚到與子單點數。 | 只反轉 `SprintHistoryView.vue` 與 `sprints/` 的紀錄資料切片，保留 API 與路由 |
 | 住家筆記本 | 真實 Gin 路由與隔離 PostgreSQL 16 驗讀寫、角色、本人與管理員刪除、空清單、50 筆上限及舊筆畫值。 | `api/internal/notebook` 同一切片，無需回滾資料庫 |
 | 移動輸入 | Chromium 從正常鍵盤事件進入場景，同一步行位置比對 3D 的鏡頭方向和 2D 的北向。W 和方向鍵前後位移相同，釋放後都清掉輸入。Vitest 固定車輛轉向、斜走與相反按鍵。 | `cityInput.ts`、其測試，以及 `CityScene`／`CityView` 的輸入接點 |
+| 雙地圖渲染快照 | Chromium 掛載實際 CityScene，由 3D 切換到 2D 後，各驗小地圖與全螢幕地圖畫出像素、讀取其他玩家座標、卸載停止讀取。單元測試固定城外底圖快取鍵與無玩家時的圖層資料。 | `mapRenderSnapshot*` 與兩個地圖元件的快照接點一併回滾 |
+| 俯瞰點擊分派 | Chromium 在實際 CityScene 的 DOM 指標入口切換 3D／2D，以固定命中結果驗工單優先、市政入口、空白與拖曳。單元測試驗沒有市政 handler 或已命中工單時略過市政命中檢查。 | `citySelection*` 及 `CityScene` 的兩個俯瞰點擊接點一併回滾 |
+| 主場景每幀渲染 | 場景迴圈完成模擬後才選擇 2D／3D 渲染。2D 將同幀步行落腳座標供跟隨及景點使用。Chromium 在實際場景驗步行下 3D → 2D、公會遮罩沿用既有不繪製行為、回到 3D。尚未量測效能。 | `CityScene.ts` 的兩個渲染方法與場景迴圈接點 |
 | 後端即時同步 | `go test -race ./internal/realtime/...` 使用真實 WebSocket 與隔離 DB 驗認證、限流、同城與跨城、離場、地下城及寫入通知。 | `api/internal/realtime` 的三個檔案按同一切片回滾，原有 HTTP 與 WebSocket 契約可沿用 |
 | 前端城市房間同步 | Vitest 驗背景分頁不競選、重連期間維持本機模擬、Hop 指令交給主機且舊主機快照不生效。另驗離頁停止兩種送包、解除訂閱並退房。正式雙人遊玩待驗。 | `cityRoomSync.ts`、相關測試和 `CityView.vue` 的接點 |
+| 團隊城市與渲染設定 | `teamCity.ts` 解析網址與選主題；`cityRenderConfig.ts` 由主題、畫質與網址選項組合俯瞰／步行光影。Chromium 在獨立頁建立實際場景，核對一般城、AI 城固定 01:30 與雨量 0.45、舊光影模式及個別效果關閉。實際雙人換城與光影效能尚待驗收。 | `teamCity*`、`cityThemes.ts`、`cityRenderConfig*` 和 CityView／CityScene 的設定接點 |
 | Backlog 批次修改 | Vitest 驗僅送可見、未鎖定且有差異的工單，逐張確認與更新、部分失敗照常往下、卸載後停止送出。 | `BacklogView.vue` 與 `sprints/backlogBatch*`，沿用工單 PATCH |
 | 部署批次交易 | 隔離 PostgreSQL 經原 HTTP 路由驗原有批次契約，另讓第二張工單在寫入時失敗，確認第一張已寫入的狀態和環境也回滾。相關通知的工單鍵在交易成功後才交給 middleware。 | `issue/deployments.go`、批次流程與交易測試，無 schema 變更 |
+| Backlog 列表載入 | Sprint 與指南共 98 項前端測試通過，包含編輯／儲存期間延後背景更新、舊回應及卸載；全量前端 1,580 項與建置通過。Chromium 以固定 API／WebSocket 回應驗三角色列出待辦與未開始 Sprint、略過已結束 Sprint。管理員情境驗 HTTP 503 提示、收到遠端通知後重抓成功、兩次重抓交錯時較晚抵達的舊資料不覆寫列表。 | `BacklogView.vue`、`backlogApi.ts`、`useBacklogReload*`、`historyApi.ts` 與共用的 `sprintIssuesApi.ts` 一併回滾 |
+| Sprint 結案 | 原結案路由沿用交易與鎖定順序，隔離 PostgreSQL 的 Sprint 套件通過，經原路由驗證關閉 Sprint 寫入失敗時，搬移回滾且可重試。 | `api/internal/sprint/sprint.go` 與 `completion*.go`、對應測試，無 schema 變更 |
 
 指南影響無需更新。已核對 Sprint 紀錄文章、搜尋、導覽、示範、練習和指南直連，月份、點數與存取權限沿用。筆記本與即時同步變動屬內部邊界，原有路由、傳輸格式及角色條件沿用。
 
 Backlog 與部署批次也已核對指南文章、導覽、示範、練習和指南頁入口。可見選取、Done 確認、角色、批次欄位、部署環境限制、錯誤及回傳格式沿用。離開 Backlog 後會停止尚未送出的批次請求，正常操作順序無需更新指南。
+
+本次指南影響無需更新。已核對 Backlog 與 Sprint 的文章、導覽、示範、練習及指南頁入口。列表與編輯入口、管理員結案權限、搬回待辦或未開始 Sprint 的規則沿用。
