@@ -4,7 +4,7 @@
 
 | 工作 | 先讀這裡 | 原有契約 |
 | --- | --- | --- |
-| 遊戲系統、場景、輸入、資源與城市主題 | [遊戲邊界](game.md) | [城市場景維護計畫](../designs/city-scene-maintenance.md)、[AI 城規格](../future-city/README.md) |
+| 遊戲系統、場景、輸入、資源與城市主題 | [遊戲邊界](game.md)；拆 `CityScene.ts` 先讀 [CityScene 拆分計畫](city-scene.md) | [城市場景維護計畫](../designs/city-scene-maintenance.md)、[AI 城規格](../future-city/README.md) |
 | 網站頁面、功能狀態、API 客戶端與指南 | [前端邊界](frontend.md) | [主設計進度](../designs/2026-10-06-iini-city-design.md)、[工單介面](../designs/2026-11-03-issue-ui.md) |
 | REST、存取與交易、即時同步 | [後端邊界](backend.md) | [API 說明](../api.md)、[部署](../deploy.md) |
 | 挑選下一切片、測試、效能、回滾 | [路線圖與驗收](roadmap.md) | [專案規則](../../AGENTS.md)、[開發流程](../../CLAUDE.md) |

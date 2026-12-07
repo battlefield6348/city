@@ -6,6 +6,8 @@
 
 既有可沿用的邊界包括 `layout.ts`、`traffic.ts`、`cityWildlife.ts`、`citySkyUfo.ts`、`hop/`、`peers.ts` 及 `bench.ts`。近期街道拆分與 UFO 更新可作為遷移樣板。
 
+CityScene 的盤點數據、目標結構、階段與每一刀的做法見 [CityScene 拆分計畫](city-scene.md)。
+
 ## 目標邊界
 
 | 模組 | 擁有的責任 | 對外契約 |
