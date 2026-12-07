@@ -2268,7 +2268,7 @@ onBeforeUnmount(offChange);
           <div class="kaiju-title">{{ kaiju.mine ? (kaiju.titan ? '巨人模式' : '怪獸模式') : kaiju.npc ? `失控${kaiju.titan ? '巨人' : '怪獸'}出現了！` : `${kaiju.name} 變成${kaiju.titan ? '巨人' : '怪獸'}了！` }} · {{ kaijuClock(kaiju.left) }}</div>
           <div class="kaiju-hp" role="meter" aria-label="怪獸血量" :aria-valuenow="Math.round(kaiju.hp)" aria-valuemin="0" :aria-valuemax="KAIJU_HP"><span :style="{ width: `${(kaiju.hp / KAIJU_HP) * 100}%` }" /></div>
           <div v-if="kaiju.mine" class="kaiju-hp kaiju-energy" role="meter" :aria-label="kaiju.titan ? '蒸氣蓄力' : '吐息能量'" :aria-valuenow="Math.round(kaiju.energy * 100)" aria-valuemin="0" aria-valuemax="100"><span :style="{ width: `${kaiju.energy * 100}%` }" /></div>
-          <div>{{ kaiju.mine ? (kaiju.titan ? (kaiju.cool > 0 ? `蒸氣冷卻中 ${kaiju.cool} 秒 · ` : '') + 'WASD 走 · Shift 跑 · 左鍵按住蓄力、放開蒸氣爆發 · 右鍵 揮拳' : 'WASD 走 · Shift 跑 · 左鍵按住 吐息（最多 5 秒，放開充能）· 右鍵 咬／甩尾') : kaiju.titan ? '武器換成鉤索雙刀：右鍵按住往釘點飛（綠點是落點，放開沿當下方向飛出；空白鍵拉更快、Shift 噴氣），盪到牠背後、空中對準紅點（後頸）按左鍵射繩拉過去，一刀就倒' : '用槍、火箭筒、手榴彈打牠（爆炸最痛）' }}</div>
+          <div>{{ kaiju.mine ? (kaiju.titan ? (kaiju.cool > 0 ? `蒸氣冷卻中 ${kaiju.cool} 秒 · ` : '') + 'WASD 走 · Shift 跑 · 左鍵按住蓄力、放開蒸氣爆發 · 右鍵 揮拳' : 'WASD 走 · Shift 跑 · 左鍵按住 吐息（最多 5 秒，放開充能）· 右鍵 咬／甩尾') : kaiju.titan ? '武器換成鉤索雙刀：Q 射繩（綠點是落點，再按 Q 收繩沿當下方向飛出），定錨後 W 往釘點飛、A／D 繞釘點往左／右擺、不按就單擺（空白鍵拉更快、Shift 噴氣），盪到牠背後、空中對準紅點（後頸）按左鍵射繩拉過去，一刀就倒' : '用槍、火箭筒、手榴彈打牠（爆炸最痛）' }}</div>
         </div>
         <div v-if="cleaning && cityMode === 'walk' && !dead" class="clean" role="progressbar" aria-label="打掃進度" :aria-valuenow="Math.round(cleaning.progress * 100)" aria-valuemin="0" aria-valuemax="100" data-testid="city-clean">
           <span>{{ !cleaning.tool ? '先找 NPC 領打掃用具' : cleaning.sweeping ? '打掃中…' : `${cleaning.wanted ? '打掃消通緝' : '幫忙打掃'}：還剩 ${cleaning.left} 堆` }}</span>
@@ -2293,7 +2293,7 @@ onBeforeUnmount(offChange);
           >
             <div class="wheel-name">{{ weaponName(it.w) }}</div>
             <div v-if="it.w !== 'odm' && isGun(it.w)" class="wheel-ammo">{{ ammoText(it.w) }} 發</div>
-            <div v-else-if="it.w === 'odm'" class="wheel-ammo">右鍵射繩・左鍵雙刀</div>
+            <div v-else-if="it.w === 'odm'" class="wheel-ammo">Q 射繩・左鍵雙刀</div>
           </div>
         </div>
         <!-- 叫車輪盤（S144）：按住 C，滑鼠往哪格就叫哪台，放開才叫；在中間放開叫手機選的「我的車」 -->

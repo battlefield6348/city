@@ -1,5 +1,5 @@
 // 鉤索裝置（S188，純函式）：城裡有人變成巨人時，其他走路的人武器換成鉤索加刀。
-// 右鍵射釘，按著就往釘點飛過去（2026-11-25 使用者：改成往錨點前進），原本的速度保留，所以飛的是弧線；
+// Q 射繩（再按一下收繩；右鍵按住照舊），定錨後 W 往釘點飛（2026-11-25 使用者：改成往錨點前進）、A／D 繞釘點往左／右擺、都不按就單擺（2026-12-07 使用者），原本的速度保留，所以飛的是弧線；
 // 繩子只會變短不會變長（拉直時照單擺約束），放開右鍵就沿當下的速度（切線）飛出去；
 // 空中受重力；左鍵砍得到後頸（napeInReach）一刀就倒（其他攻擊打巨人沒用）。
 type V3 = { x: number; y: number; z: number };
@@ -27,17 +27,35 @@ export const HOOK_YANK = 7; // 在地上射釘，先往釘點拉一下（直接�
  * 空中走一步：重力、WASD 微調、噴氣、往釘點拉，再照繩子拉直的約束（不能比繩長遠：位置拉回球面、往外的速度消掉；繩長跟著縮到目前距離）。
  * 回傳新的位置、速度與繩長（anchor 是 null 時就是自由飛行）。
  */
-export function stepOdm(pos: V3, vel: V3, anchor: V3 | null, rope: number, input: { steer: { x: number; z: number } | null; reel: boolean; gas?: V3 | null }, dt: number) {
+// pull：往釘點拉（沒給當作要拉，NPC 鉤索兵用）；false 時只剩單擺。
+// swing：繞釘點側擺的水平方向（玩家 Q 定錨後按 A／D：鏡頭左／右），取跟繩子垂直的分量加速（2026-12-07 使用者）。
+export function stepOdm(pos: V3, vel: V3, anchor: V3 | null, rope: number, input: { steer: { x: number; z: number } | null; reel: boolean; pull?: boolean; swing?: V3 | null; gas?: V3 | null }, dt: number) {
   const v = { x: vel.x, y: vel.y - ODM_GRAVITY * dt, z: vel.z };
   if (anchor) {
     const d = { x: anchor.x - pos.x, y: anchor.y - pos.y, z: anchor.z - pos.z };
     const len = Math.hypot(d.x, d.y, d.z);
+    const pull = input.pull ?? true;
     if (len > ODM_MIN_ROPE) {
-      const a = (input.reel ? ODM_PULL_FAST : ODM_PULL) * dt / len;
-      v.x += d.x * a;
-      v.y += d.y * a + ODM_GRAVITY * dt * 0.5; // 拉著時重力只算一半，比較好飛
-      v.z += d.z * a;
-    } else {
+      if (pull || input.swing) v.y += ODM_GRAVITY * dt * 0.5; // 拉著或側擺時重力只算一半，比較好飛
+      if (pull) {
+        const a = (input.reel ? ODM_PULL_FAST : ODM_PULL) * dt / len;
+        v.x += d.x * a;
+        v.y += d.y * a;
+        v.z += d.z * a;
+      }
+      const s = input.swing;
+      if (s) {
+        const k = (s.x * d.x + s.y * d.y + s.z * d.z) / (len * len);
+        const t = { x: s.x - d.x * k, y: s.y - d.y * k, z: s.z - d.z * k };
+        const tl = Math.hypot(t.x, t.y, t.z);
+        if (tl > 1e-6) {
+          const a = ODM_PULL * dt / tl;
+          v.x += t.x * a;
+          v.y += t.y * a;
+          v.z += t.z * a;
+        }
+      }
+    } else if (pull) {
       v.x *= 0.8; v.y = 0; v.z *= 0.8; // 到了：掛在釘點旁
     }
   }

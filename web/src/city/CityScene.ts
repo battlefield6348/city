@@ -16995,7 +16995,10 @@ export class CityScene {
       // 沒繩子站在地上、頂上不噴氣（Shift 在地上是跑步：落地滑行時按著 Shift 會一直往前噴、回不到走路，2026-11-27 使用者回報）
       const gas = (this.keys.has('ShiftLeft') || this.keys.has('ShiftRight')) && !standing ? look : null;
       gasOn = !!gas || (!!o.anchor && this.keys.has('Space'));
-      const r = stepOdm({ x: pos.x, y: feet, z: pos.z }, o.vel, o.anchor && { x: o.anchor.x, y: o.anchor.y - EYE_HEIGHT, z: o.anchor.z }, o.rope, { steer, reel: !!o.anchor && this.keys.has('Space'), gas }, dt);
+      // 定錨後（2026-12-07 使用者）：W（或空白鍵）往釘點拉、A／D 繞釘點往左／右擺、都不按就單擺；WASD 不再當空中微調
+      const reel = !!o.anchor && this.keys.has('Space');
+      const swing = o.anchor && st ? { ...moveDir(look, 0, st), y: 0 } : null;
+      const r = stepOdm({ x: pos.x, y: feet, z: pos.z }, o.vel, o.anchor && { x: o.anchor.x, y: o.anchor.y - EYE_HEIGHT, z: o.anchor.z }, o.rope, { steer: o.anchor ? null : steer, reel, pull: fw > 0 || reel, swing, gas }, dt);
       o.rope = r.rope;
       o.vel.set(r.vel.x, r.vel.y, r.vel.z);
       // 立體碰撞（2026-11-25 使用者：會穿過巨人與所有建築）：x、z、y 分開試，擋住的那個方向不動、速度歸零＝沿表面滑；
@@ -21652,7 +21655,9 @@ export class CityScene {
     }
     // 按住不放時系統會連發 keydown：切換類的鍵只認第一下，不然 F 會上車下車一直切
     if (e.repeat && ['KeyQ', 'KeyV', 'KeyF', 'KeyR', 'KeyI', 'KeyP'].includes(e.code)) return;
-    if (e.code === 'KeyQ') { this.exitPilotUfo(); this.exitWalk(); }
+    // 立體機動裝置（2026-12-07 使用者）：Q 射繩、定錨中再按一下收繩；這時 Q 不回俯瞰
+    if (e.code === 'KeyQ' && this.odmGear() && this.dead === null) { if (this.odm?.anchor) this.releaseHook(); else this.fireHook(); }
+    else if (e.code === 'KeyQ') { this.exitPilotUfo(); this.exitWalk(); }
     // 死掉期間只能 Q 回俯瞰
     else if (this.dead !== null) return;
     // 飛行中不切：飛行目的地是起飛時照視角算好的，落地會跳一下

@@ -58,6 +58,25 @@ describe('鉤索（S188）', () => {
   });
 });
 
+describe('定錨後的動作（2026-12-07）', () => {
+  const anchor = { x: 0, y: 20, z: 0 };
+  const at = { x: 0, y: 10, z: 10 }; // 釘點在 -z 方向上方
+  const zero = { x: 0, y: 0, z: 0 };
+  it('不按 W：不往釘點拉，只剩單擺；按 W 往釘點拉', () => {
+    const idle = stepOdm(at, zero, anchor, 15, { steer: null, reel: false, pull: false }, 0.1);
+    const pull = stepOdm(at, zero, anchor, 15, { steer: null, reel: false, pull: true }, 0.1);
+    expect(idle.vel.z).toBeCloseTo(0, 6);
+    expect(pull.vel.z).toBeLessThan(-0.5);
+  });
+  it('A／D：沿跟繩子垂直的方向往左／右擺，繩長不變長', () => {
+    const r = stepOdm(at, zero, anchor, 15, { steer: null, reel: false, pull: false, swing: { x: 1, y: 0, z: 0 } }, 0.1);
+    const l = stepOdm(at, zero, anchor, 15, { steer: null, reel: false, pull: false, swing: { x: -1, y: 0, z: 0 } }, 0.1);
+    expect(r.vel.x).toBeGreaterThan(0.5);
+    expect(l.vel.x).toBeLessThan(-0.5);
+    expect(dist(r.pos, anchor)).toBeLessThanOrEqual(15 + 1e-6);
+  });
+});
+
 describe('napeInReach', () => {
   it('近距離哪個方向都砍得到，放寬的範圍只有背後才算', () => {
     expect(napeInReach(2.9, false)).toBe(true);
