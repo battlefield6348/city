@@ -5046,22 +5046,7 @@ export class CityScene {
     this.addStreets(layout);
     if (this.decorKit && !THEME.neon) this.addTrees(this.decorKit, layout); // AI 城畫全息樹（cyberpunkModel.ts）
     if (this.carKit) this.addCars(this.carKit, layout);
-    const shown = this.rebuildHide.size ? layout.buildings.filter((b) => !this.rebuildHide.has(b.key)) : layout.buildings;
-    const downtown = this.downtownKit && this.models ? downtownSample({ buildings: shown, districts: layout.districts }) : undefined;
-    this.downtownBuilding = downtown && !this.activeRebuild(downtown) ? downtown : undefined;
-    // AI 城八系列模組（S227）：代表街廓（?future=all 整城）的完工建築；擺盪重蓋過的照重蓋的畫
-    this.futureSet = THEME.neon ? futureBuildings({ buildings: shown, districts: layout.districts }, FUTURE_SCOPE, this.downtownBuilding?.key) : new Map();
-    for (const b of shown) if (this.futureSet.has(b.key) && this.activeRebuild(b)) this.futureSet.delete(b.key);
-    this.addBuildings(shown, layout.districts);
-    this.paint();
-    // 賽博龐克（S225）：霓虹、招牌、全息看板、飛行車。shortcut: 不跟著倒塌、不進 layers（點不到、打不到、篩選不變淡），2D 不畫；要互動再併進建築
-    this.cyber?.dispose();
-    // 纜線照全部大樓拉（S227 系列大樓占地是地塊九成、高度照樓層；shortcut: 不看系列的退縮，高樓上段可能懸空一點）
-    const seriesFoot = (b: Building) => (this.futureSet.has(b.key) ? { hx: b.size * 0.45, hz: b.size * 0.45, roof: b.builtFloors * FLOOR_HEIGHT } : null);
-    this.cyber = THEME.neon
-      ? makeCyberCity({ ...layout, buildings: shown.filter((b) => b !== this.downtownBuilding && !this.futureSet.has(b.key)) }, this.cyberKit, PLATE_TOP, { ...layout, buildings: shown }, seriesFoot)
-      : null;
-    if (this.cyber) this.scene.add(this.cyber.root);
+    this.buildCityBuildings(layout);
 
     this.buildingBoxes = blockers(layout);
     // 路燈桿、紅綠燈桿、樹、花台也擋（S33）；buildingBoxes 只給鏡頭拉近用，細的東西不拉
@@ -24881,6 +24866,25 @@ export class CityScene {
   // 模型的每個網格各一組 InstancedMesh（材質照模型自己的貼圖與顏色）
   private addKit(meshes: KitMesh[], items: Decor[], castShadow = true) {
     for (const km of meshes) this.addDecor(km.geo.clone(), new THREE.MeshLambertMaterial({ map: km.map, color: km.color }), items, castShadow);
+  }
+
+  private buildCityBuildings(layout: CityLayout) {
+    const shown = this.rebuildHide.size ? layout.buildings.filter((b) => !this.rebuildHide.has(b.key)) : layout.buildings;
+    const downtown = this.downtownKit && this.models ? downtownSample({ buildings: shown, districts: layout.districts }) : undefined;
+    this.downtownBuilding = downtown && !this.activeRebuild(downtown) ? downtown : undefined;
+    // AI 城八系列模組（S227）：代表街廓（?future=all 整城）的完工建築；擺盪重蓋過的照重蓋的畫
+    this.futureSet = THEME.neon ? futureBuildings({ buildings: shown, districts: layout.districts }, FUTURE_SCOPE, this.downtownBuilding?.key) : new Map();
+    for (const b of shown) if (this.futureSet.has(b.key) && this.activeRebuild(b)) this.futureSet.delete(b.key);
+    this.addBuildings(shown, layout.districts);
+    this.paint();
+    // 賽博龐克（S225）：霓虹、招牌、全息看板、飛行車。shortcut: 不跟著倒塌、不進 layers（點不到、打不到、篩選不變淡），2D 不畫；要互動再併進建築
+    this.cyber?.dispose();
+    // 纜線照全部大樓拉（S227 系列大樓占地是地塊九成、高度照樓層；shortcut: 不看系列的退縮，高樓上段可能懸空一點）
+    const seriesFoot = (b: Building) => (this.futureSet.has(b.key) ? { hx: b.size * 0.45, hz: b.size * 0.45, roof: b.builtFloors * FLOOR_HEIGHT } : null);
+    this.cyber = THEME.neon
+      ? makeCyberCity({ ...layout, buildings: shown.filter((b) => b !== this.downtownBuilding && !this.futureSet.has(b.key)) }, this.cyberKit, PLATE_TOP, { ...layout, buildings: shown }, seriesFoot)
+      : null;
+    if (this.cyber) this.scene.add(this.cyber.root);
   }
 
   private addBuildings(list: Building[], districts: District[]) {
