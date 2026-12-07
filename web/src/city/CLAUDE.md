@@ -1,5 +1,7 @@
 # web/src/city/
 
+- 野生 UFO 由 `citySkyUfo.ts` 組合玩家、居民、豬圈與機場資料，管理 `skyUfo.ts` 的模型與狀態。每幀在豬群之後、鳥群更新之前執行。場景負責套用吸取姿勢、補居民與小豬及轉場。離開城市時一併釋放 UFO，模型若還在載入，回來後直接釋放。駕駛 UFO 與玩家的多人封包由原有駕駛流程處理。
+
 - AI 城纜線回歸：`cyberpunk.test.ts` 從工單配置出街廓，執行場景重建使用的 `CityScene.buildCityBuildings`，再核對 `makeCyberCity` 生成的纜線兩端貼在同街區相鄰完工系列大樓的外牆，且低於兩棟屋頂。加裝飾的建築清單會排除系列大樓，生成纜線時仍須傳入完整的可見街廓與系列外框。
 
 - S226 漆面與改裝畫面改版：`carFinish.ts`（`addFinish` 給車身零件的 InstancedMesh 加 `instanceFinish` 屬性與著色器，環境反射照半球光、高光照第一盞平行光；`setFinish`；`FINISH_CODE` 0 是不動）、`carMod.ts` 的 `finish`／`FINISHES`；`CityCarMod.vue` 照賽車遊戲改版（右側類別圖示格、底部選項卡片、改裝清單、光線切換 `light` 事件、鏡頭 `focus` 事件）；場景 `setShowroomFocus(tab, auto)`（`SHOW_FOCUS` 各類別鏡頭；面板開著轉盤停住，`auto` 才轉）、`clockFixed`。S226 後續：`livery`／`paint2`／`wrap`（`instanceFinish` vec4、`instanceColor2`、`uBoxMin`／`uBoxSize`），機車 `bakeBike`／NSR 的 `paintMask` 頂點屬性（材質 define `PAINT_MASK`，烤漆只上車殼、直接取代頂點色）。改車身材質的著色器要接在 `addFinish` 之後的補丁（天氣 `patchWeather`）會串在後面，不要直接覆寫 `onBeforeCompile`。細節見設計文件 S226。我的機車：`myVehicle.ts` 的 `moto`／`MY_CARS`／`MY_MOTOS`／`isMoto`／`loadMyMoto`（`iini.city.moto`），`CityGarageApp.vue` 分兩區（emit `pickMoto`），C 輪盤 `moto` 格叫 `CityScene.myMoto`（`setMyMoto`），`modFor` 兩款都套、`saveCarMod` 兩輪的換我的機車；同時只留一台照舊。台灣常見車款 `TAIWAN_CARS`（`VEHICLES` 最後，`TAIWAN_FILES` 指 Kenney 的兩款在 `car-kit/`），小綿羊是兩輪：`drive.ts` 的 `SCOOTER125_VARIANT` 寫死編號、模組載入時檢查跟 `VEHICLES` 對得上，**在它前面加車款要一起改**

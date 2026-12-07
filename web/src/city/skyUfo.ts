@@ -89,6 +89,23 @@ interface TrailParticle {
 type UfoPhase = 'idle' | 'enter' | 'hover' | 'abduct' | 'abduct_pig' | 'abduct_player' | 'airport_land' | 'airport_wait' | 'airport_takeoff' | 'exit';
 type UfoMission = 'hover' | 'abduct' | 'abduct_pig' | 'abduct_player' | 'airport';
 
+function disposeUfoMeshes(root: THREE.Object3D) {
+  const geometries = new Set<THREE.BufferGeometry>();
+  const materials = new Set<THREE.Material>();
+  const textures = new Set<THREE.Texture>();
+  root.traverse((node) => {
+    if (!(node instanceof THREE.Mesh)) return;
+    geometries.add(node.geometry);
+    for (const material of [node.material].flat() as THREE.Material[]) materials.add(material);
+  });
+  for (const material of materials) {
+    for (const value of Object.values(material)) if (value instanceof THREE.Texture) textures.add(value);
+    material.dispose();
+  }
+  for (const geometry of geometries) geometry.dispose();
+  for (const texture of textures) texture.dispose();
+}
+
 export function createSkyUfo(): SkyUfoController {
   // root 包含飛碟本體（craft）與世界座標尾跡粒子群（fxGroup）
   const root = new THREE.Group();
@@ -280,11 +297,16 @@ export function createSkyUfo(): SkyUfoController {
   }
 
   // 5) 載入 Poly Pizza UFO GLB，保留原始配色，只加上柔和自體微光
+  let disposed = false;
   const loader = new GLTFLoader();
   loader.load(
     `${import.meta.env.BASE_URL}${UFO_MODEL_URL}`,
     (gltf) => {
       const model = gltf.scene;
+      if (disposed) {
+        disposeUfoMeshes(model);
+        return;
+      }
       const box = new THREE.Box3().setFromObject(model);
       const sz = box.getSize(new THREE.Vector3());
       const maxDim = Math.max(sz.x, sz.y, sz.z, 1e-4);
@@ -484,6 +506,7 @@ export function createSkyUfo(): SkyUfoController {
     },
     isNpcAbducted,
     update(dt: number, ctx: UfoUpdateContext) {
+      if (playerAbduction?.stage === 'done') playerAbduction = null;
       const step = Math.max(0, Math.min(0.1, dt));
       simClock += step;
 
@@ -657,8 +680,9 @@ export function createSkyUfo(): SkyUfoController {
               stage: 'lifting',
             };
           } else {
-            playerAbduction = { x: posX, y: posY - 0.4, z: posZ, stage: 'done' };
             startExit();
+            // 離場會清除光束姿勢，完成事件留給同一格的場景轉場。
+            playerAbduction = { x: posX, y: posY - 0.4, z: posZ, stage: 'done' };
           }
         }
       } else if (phase === 'hover') {
@@ -840,14 +864,10 @@ export function createSkyUfo(): SkyUfoController {
       }
     },
     dispose() {
+      if (disposed) return;
+      disposed = true;
       root.parent?.remove(root);
-      root.traverse((c) => {
-        const mesh = c as THREE.Mesh;
-        if (!mesh.isMesh) return;
-        mesh.geometry?.dispose();
-        if (Array.isArray(mesh.material)) mesh.material.forEach((m) => m.dispose());
-        else mesh.material?.dispose();
-      });
+      disposeUfoMeshes(root);
     },
   };
 }

@@ -190,7 +190,7 @@ import { drawBeach, WATER_Y, type BeachView, type SeaSun } from './beachModel';
 import { BlobShadows, type Blob } from './blobShadows';
 import { flowDir, flowField, navGrid, type NavGrid } from './navGrid';
 import { beachLat, beachWorld, nearLounger, sandAt, shoreAt } from './beach';
-import { createSkyUfo, type SkyUfoController } from './skyUfo';
+import { CitySkyUfo } from './citySkyUfo';
 import { createPilotUfo, createRemoteUfoView, type PilotUfoController, type PilotUfoTarget, type RemoteUfoView } from './pilotUfo';
 import { LIFE as FIREWORK_LIFE, PATTERNS, shellEvents, shellsAt, type Shell } from './fireworks';
 import { FireworksView, shellBurst, type FireworksAt } from './fireworksModel';
@@ -2877,15 +2877,13 @@ export class CityScene {
   private wildlife: WildlifeWorld = createWildlifeWorld();
   private wildlifeRoot = new THREE.Group();
   private wildlifeViews = new Map<number, AnimalView>();
-  private skyUfo: SkyUfoController | null = null;
+  private skyUfo = new CitySkyUfo();
   private pilotUfo: PilotUfoController | null = null;
   private pilotUfoWarpSent = false;
   private pilotUfoBaseFov = 55;
   private pilotAbductedNpcUntil = new Map<number, number>();
   private pilotAbductedPeerUntil = new Map<number, number>();
   private pilotAbductedCarUntil = new WeakMap<Car, number>();
-  private ufoAbductWarned = false;
-  private ufoAbductTriggered = false;
   private visitorView: AnimalView | null = null;
   private visitorViewId = -1;
   private remoteWildlife: ParsedWildlife | null = null;
@@ -14196,7 +14194,7 @@ export class CityScene {
       const badWeather = this.weather.rain > 0.12 || this.weather.snow > 0.12;
       stepHomePigPen(this.homePigPen, dt, badWeather);
       const pilotPigAbduct = this.pilotUfo?.abductPose();
-      const pigAbduct = this.skyUfo?.pigAbductionPose() ?? (pilotPigAbduct?.kind === 'pig' ? { pigId: pilotPigAbduct.id, x: pilotPigAbduct.x, y: pilotPigAbduct.y, z: pilotPigAbduct.z, spin: pilotPigAbduct.spin, scale: pilotPigAbduct.scale } : null);
+      const pigAbduct = this.skyUfo.poses?.pigAbductionPose() ?? (pilotPigAbduct?.kind === 'pig' ? { pigId: pilotPigAbduct.id, x: pilotPigAbduct.x, y: pilotPigAbduct.y, z: pilotPigAbduct.z, spin: pilotPigAbduct.spin, scale: pilotPigAbduct.scale } : null);
       const cam = this.camera.position;
       this.homePigPenView.update(this.homePigPen, dt, pigAbduct, Math.hypot(cam.x - this.homePigPen.center.x, cam.z - this.homePigPen.center.z) < PIG_LEGS_NEAR);
     }
@@ -19692,33 +19690,7 @@ export class CityScene {
     return { birdRoofs, birdOpenSpots, alleySpots, flightObstacles };
   }
 
-  private updateWildlife(dt: number) {
-    if (!this.wildlifeRoot.parent) this.scene.add(this.wildlifeRoot);
-    if (!this.skyUfo) {
-      this.skyUfo = createSkyUfo();
-      this.scene.add(this.skyUfo.root);
-    }
-    const ufoCityPoints = this.layout
-      ? this.layout.districts.map((d) => ({ x: d.x + d.width * 0.5, z: d.z + d.depth * 0.5 }))
-      : [];
-    const ap = this.highway?.airport;
-    const airportSpot = ap
-      ? (() => {
-          const p = ap.stand ?? { x: (ap.runway.a.x + ap.runway.b.x) * 0.5, z: (ap.runway.a.z + ap.runway.b.z) * 0.5 };
-          return { x: p.x, z: p.z, y: this.groundAt(p, 0) };
-        })()
-      : null;
-    const ground = (p: Point) => this.groundAt(p, 0);
-    const ufoNpcs = (this.residents?.list ?? [])
-      .filter((p) => p.state !== 'down' && !this.pigInfected.has(p.id))
-      .map((p) => ({ id: p.id, x: p.x, z: p.z, get y() { return ground(p); } })); // 高度用到才算（飛碟挑目標、跟著目標時），每格每人查地面很貴
-    const ufoPigs = this.homePigPen
-      ? this.homePigPen.pigs.map((p) => {
-          const wx = this.homePigPen!.center.x + p.x;
-          const wz = this.homePigPen!.center.z + p.z;
-          return { id: p.id, x: wx, z: wz, get y() { return ground({ x: wx, z: wz }) + 0.03; } };
-        })
-      : [];
+  private updateSkyUfo(dt: number) {
     const canAbductPlayer =
       this.mode === 'walk' &&
       this.dead === null &&
@@ -19729,72 +19701,64 @@ export class CityScene {
       !this.pilotUfo &&
       !this.voidJunkyard.active &&
       !this.laborFactory?.inmateMode;
-    this.skyUfo.update(dt, {
-      anchor: { x: this.eye.x, z: this.eye.z },
-      cityPoints: ufoCityPoints,
-      airportSpot,
-      npcs: ufoNpcs,
-      pigs: ufoPigs,
+    this.skyUfo.update(this.scene, dt, {
+      districts: this.layout?.districts ?? [],
+      airport: this.highway?.airport ?? null,
+      residents: this.residents?.list ?? [],
+      infected: this.pigInfected,
+      pigPen: this.homePigPen,
+      playerPos: { x: this.eye.x, y: this.feet(), z: this.eye.z },
       onlinePlayers: 1 + this.peers.size,
       canAbductPlayer,
-      playerPos: { x: this.eye.x, y: this.feet(), z: this.eye.z },
-    });
-    const abductedPigId = this.skyUfo.consumeAbductedPig();
-    if (abductedPigId !== null && this.homePigPen) {
-      if (Math.random() < VOID_UFO_CHANCE) addJunkToVoid(this.voidJunkyard, 'pig');
-      replenishPigInShelter(this.homePigPen, abductedPigId);
-      if (this.home && Math.hypot(this.eye.x - this.home.center.x, this.eye.z - this.home.center.z) < 28) {
-        this.events.pigReact?.('flee', '🛸 一隻家豬被 UFO 吸走了！豬圈屋裡立刻又補出一隻新小豬維持 6 隻 🐷');
-      }
-    }
-    const abductedNpcId = this.skyUfo.consumeAbductedNpc();
-    if (abductedNpcId !== null && this.residents && ufoCityPoints.length > 0) {
-      if (Math.random() < VOID_UFO_CHANCE) addJunkToVoid(this.voidJunkyard, 'npc');
-      const npc = this.residents.list.find((p) => p.id === abductedNpcId);
-      if (npc) {
-        // 立刻在地圖他處補回一位 NPC，確保全城 NPC 數量永遠補滿
-        const farPts = ufoCityPoints.filter((pt) => Math.hypot(pt.x - npc.x, pt.z - npc.z) > 18);
-        const pool = farPts.length ? farPts : ufoCityPoints;
-        const dst = pool[Math.floor(Math.random() * pool.length)]!;
-        const sp = this.walkArea ? landingSpot({ x: dst.x + (Math.random() - 0.5) * 8, z: dst.z + (Math.random() - 0.5) * 8 }, this.buildingBoxes, this.walkArea) : dst;
-        npc.x = sp.x;
-        npc.z = sp.z;
-        const rig = this.resRigs.get(npc.id);
-        if (rig) {
-          rig.shown.x = sp.x;
-          rig.shown.z = sp.z;
-          rig.root.scale.setScalar(rig.root.userData.scale as number);
-          rig.root.rotation.z = 0;
-        }
-      }
-    }
-    const pAbduct = this.skyUfo.playerAbductionPose();
-    if (pAbduct) {
-      if (!this.ufoAbductWarned) {
-        this.ufoAbductWarned = true;
-        this.events.pigReact?.('flee', '🛸 你被野生 UFO 的強力光束鎖定了！正在被吸往未知空間…');
-      }
-      if (pAbduct.stage === 'lifting') {
-        this.eye.set(pAbduct.x, pAbduct.y + EYE_HEIGHT, pAbduct.z);
+      groundAt: (p) => this.groundAt(p, 0),
+      pigAbducted: (id) => this.finishSkyUfoPig(id),
+      npcAbducted: (id, points) => this.finishSkyUfoNpc(id, points),
+      playerLocked: () => this.events.pigReact?.('flee', '🛸 你被野生 UFO 的強力光束鎖定了！正在被吸往未知空間…'),
+      liftPlayer: (pose) => {
+        this.eye.set(pose.x, pose.y + EYE_HEIGHT, pose.z);
         this.jumpY = 0;
         this.jumpV = 0;
-      } else if (pAbduct.stage === 'done' && !this.ufoAbductTriggered) {
-        this.ufoAbductTriggered = true;
-        // 電腦控制 UFO 同樣支援三種隨機去處：25% 太空垃圾場蟲洞、45% AI 城勞改集中營、30% 送往另一座城市
-        const r = Math.random();
-        if (r < VOID_UFO_CHANCE) {
-          this.enterVoidMode(true);
-        } else if (r < 0.7) {
-          if (THEME.neon && this.laborFactory) this.enterLaborFactory(true);
-          else this.events.ufoAbductToAiCity?.('labor');
-        } else {
-          this.events.ufoAbductToAiCity?.('city');
-        }
+      },
+      playerAbducted: (destination) => {
+        if (destination === 'void') this.enterVoidMode(true);
+        else if (destination === 'labor' && THEME.neon && this.laborFactory) this.enterLaborFactory(true);
+        else this.events.ufoAbductToAiCity?.(destination);
       }
-    } else {
-      this.ufoAbductWarned = false;
-      this.ufoAbductTriggered = false;
+    });
+  }
+
+  private finishSkyUfoPig(id: number) {
+    if (!this.homePigPen) return;
+    if (Math.random() < VOID_UFO_CHANCE) addJunkToVoid(this.voidJunkyard, 'pig');
+    replenishPigInShelter(this.homePigPen, id);
+    if (this.home && Math.hypot(this.eye.x - this.home.center.x, this.eye.z - this.home.center.z) < 28) {
+      this.events.pigReact?.('flee', '🛸 一隻家豬被 UFO 吸走了！豬圈屋裡立刻又補出一隻新小豬維持 6 隻 🐷');
     }
+  }
+
+  private finishSkyUfoNpc(id: number, ufoCityPoints: readonly Point[]) {
+    if (!this.residents || !ufoCityPoints.length) return;
+    if (Math.random() < VOID_UFO_CHANCE) addJunkToVoid(this.voidJunkyard, 'npc');
+    const npc = this.residents.list.find((p) => p.id === id);
+    if (npc) {
+      // 立刻在地圖他處補回一位 NPC，確保全城 NPC 數量永遠補滿
+      const farPts = ufoCityPoints.filter((pt) => Math.hypot(pt.x - npc.x, pt.z - npc.z) > 18);
+      const pool = farPts.length ? farPts : ufoCityPoints;
+      const dst = pool[Math.floor(Math.random() * pool.length)]!;
+      const sp = this.walkArea ? landingSpot({ x: dst.x + (Math.random() - 0.5) * 8, z: dst.z + (Math.random() - 0.5) * 8 }, this.buildingBoxes, this.walkArea) : dst;
+      npc.x = sp.x;
+      npc.z = sp.z;
+      const rig = this.resRigs.get(npc.id);
+      if (rig) {
+        rig.shown.x = sp.x;
+        rig.shown.z = sp.z;
+        rig.root.scale.setScalar(rig.root.userData.scale as number);
+        rig.root.rotation.z = 0;
+      }
+    }
+  }
+
+  private updateWildlife(dt: number) {
     const homeCenter = this.home ? this.home.center : null;
     let animals: { id: number; species: AnimalSpecies; x: number; y: number; z: number; heading: number; state: 'roam' | 'sit' | 'follow' | 'fly' | 'leave' }[];
     let visitor: { id: number; species: AnimalSpecies; inside: boolean; x: number; y: number; z: number; heading: number; state: 'roam' | 'sit' | 'follow' | 'fly' | 'leave' } | null;
@@ -23092,10 +23056,10 @@ export class CityScene {
         this.resRigs.set(p.id, rig);
       }
       const pilotNpcAbduct = this.pilotUfo?.abductPose();
-      const ufoAbduct = this.skyUfo?.abductionPose() ?? (pilotNpcAbduct?.kind === 'npc' ? { npcId: pilotNpcAbduct.id, x: pilotNpcAbduct.x, y: pilotNpcAbduct.y, z: pilotNpcAbduct.z, spin: pilotNpcAbduct.spin, scale: pilotNpcAbduct.scale } : null);
+      const ufoAbduct = this.skyUfo.poses?.abductionPose() ?? (pilotNpcAbduct?.kind === 'npc' ? { npcId: pilotNpcAbduct.id, x: pilotNpcAbduct.x, y: pilotNpcAbduct.y, z: pilotNpcAbduct.z, spin: pilotNpcAbduct.spin, scale: pilotNpcAbduct.scale } : null);
       const isBeingAbducted = !!ufoAbduct && ufoAbduct.npcId === p.id;
       const pilotHid = (this.pilotAbductedNpcUntil.get(p.id) ?? 0) > performance.now() / 1000;
-      rig.root.visible = !this.pigInfected.has(p.id) && !(this.skyUfo?.isNpcAbducted(p.id) ?? false) && !pilotHid; // 被病毒豬感染或被 UFO 吸走的徹底隱藏
+      rig.root.visible = !this.pigInfected.has(p.id) && !(this.skyUfo.poses?.isNpcAbducted(p.id) ?? false) && !pilotHid; // 被病毒豬感染或被 UFO 吸走的徹底隱藏
       if (!rig.root.visible) continue;
       if (isBeingAbducted && ufoAbduct) {
         // 鎖定居民邏輯與顯示位置跟著光柱往上升，真正被吸進 UFO 裡不會留在原地
@@ -23218,8 +23182,7 @@ export class CityScene {
     this.laborFactoryView?.dispose();
     this.laborFactoryView = null;
     this.laborFactory = null;
-    this.skyUfo?.dispose();
-    this.skyUfo = null;
+    this.skyUfo.dispose();
     this.pilotUfo?.dispose();
     this.pilotUfo = null;
     this.homeSofaBuddyView?.dispose();
@@ -27475,6 +27438,8 @@ export class CityScene {
     this.sweepPlanes();
     this.updateResidents(world);
     this.updatePigHorde(dt);
+    if (!this.wildlifeRoot.parent) this.scene.add(this.wildlifeRoot);
+    this.updateSkyUfo(dt);
     this.updateWildlife(dt);
     this.updateStrollers(world);
     this.updateNpcs(world);
