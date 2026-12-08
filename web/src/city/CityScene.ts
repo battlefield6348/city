@@ -294,6 +294,8 @@ const TITAN_GONE_MS = 1500; // 巨人變身的音樂（S188）：別人的巨人
 import { inPolygon, roadDist, siteToWorld, underLowDeck } from './suburbs';
 import { FOREST_DEPTH, nearCoach, titanWallFor, WALL_GAP, wallBoxes as titanWallBoxes, type TitanWall } from './titanWall';
 import { makeTitanWall } from './titanWallModel';
+import { giantTrees, treeBoxes as trunkBoxes, type GiantTree } from './giantForest';
+import { makeGiantForest } from './giantForestModel';
 import { CAR_GAP as TRAIN_GAP, CAR_LEN as TRAIN_CAR, CARS as TRAIN_CARS, atRailExit, doorsOpen, FLOOR, PLAT_IN, PLAT_OUT, PLATFORM_LEN, mountainBranch, nextRailStop, railArrival, railFor, railPose, RAIL_Y, type Rail, STAIR_OUT, type Station, stationFloor, suspendedBranch, TRAIN_LEN as TRAIN_LEN_ALL, trainOver, trainsAt, TRANSFER_GAP, UNDER_Y } from './rail';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import { SACRED_SPOTS, spotPath } from './sacredSpots';
@@ -1626,6 +1628,7 @@ export class CityScene {
   private hallMeshes: THREE.Object3D[] = []; // 市政大樓與夜店的網格（子彈、飛彈打得到）
   private titanWall: TitanWall | null = null; // S229 巨人城的城牆（擋人車、子彈、鉤索打得到）
   private wallMeshes: THREE.Object3D[] = [];
+  private giantTrees: GiantTree[] = []; // S229 牆外巨木（樹幹擋人車，樹幹與樹冠鉤索釘得上）
   private home: Home | null = null; // 市區住家（S160）
   private homeView: HomeView | null = null;
   private arcadeCamera: {
@@ -3993,8 +3996,16 @@ export class CityScene {
       const view = makeTitanWall(tw, this.palette === NIGHT);
       this.city.add(view);
       this.wallMeshes = [];
+      // 牆外到外環的巨木森林（S229-4）
+      const trees = (this.giantTrees = giantTrees(tw, suburbs, 229));
+      this.propBoxes.push(...trunkBoxes(trees, PLAYER_RADIUS));
+      this.driveBoxes.push(...trunkBoxes(trees, 0));
+      for (const t of trees) this.hallSolids.push({ box: trunkBoxes([t], 0)[0]!, top: t.h });
+      const forest = makeGiantForest(trees, { bark: this.tone('#6b5443', 'ground'), leaf: this.tone('#4f7d3f', 'conifer'), leafDark: this.tone('#3c6533', 'conifer') });
+      this.city.add(forest);
       view.traverse((m) => m instanceof THREE.Mesh && !m.userData.decor && this.wallMeshes.push(m));
-    }
+      forest.traverse((m) => m instanceof THREE.Mesh && !m.userData.decor && this.wallMeshes.push(m));
+    } else this.giantTrees = [];
     if (!this.highway) {
       this.leisure = cityRuntime.theme.attractions ? leisureFor(suburbs.bounds, suburbs.plazas.find(p => p.kind === 'shrine'), undefined, suburbs) : null;
       if (this.leisure) {
@@ -15787,6 +15798,11 @@ export class CityScene {
     }
     for (const [key, lm] of this.landmarks) if (!this.collapses.has(key)) out.push({ box: grow([lm.box], { x: r, z: r })[0]!, bottom: -Infinity, top: lm.y + lm.top });
     for (const p of this.titanWall?.pieces ?? []) out.push({ box: grow([p.box], { x: r, z: r })[0]!, bottom: p.bottom ? p.bottom : -Infinity, top: p.top });
+    for (const t of this.giantTrees) {
+      out.push({ box: trunkBoxes([t], r)[0]!, bottom: -Infinity, top: t.crownY }); // 樹幹
+      const c = t.crown * 0.8; // 樹冠（往裡縮一點，碰到葉子邊緣不卡）
+      out.push({ box: { minX: t.x - c - r, maxX: t.x + c + r, minZ: t.z - c - r, maxZ: t.z + c + r }, bottom: t.crownY, top: t.h });
+    }
     return out;
   }
 
