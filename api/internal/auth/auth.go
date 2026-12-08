@@ -204,7 +204,7 @@ func RevokeSessions(tx *gorm.DB, userID int64) error {
 	return tx.Where("user_id = ?", userID).Delete(&APIToken{}).Error
 }
 
-// Register 掛上 /auth/login（不需登入）與 /auth/logout、/me、/me/password、/me/avatar、/me/color、/me/age-gate、/tokens（需登入）。
+// Register 掛上 /auth/login（不需登入）與 /auth/logout、/me、/me/password、/me/avatar、/me/color、/me/age-gate、/me/titan-slain、/me/scout-uniform、/tokens（需登入）。
 // 除了 /me，都只接受登入 session，不接受 API token。
 func Register(api *gin.RouterGroup, db *gorm.DB) {
 	api.POST("/auth/login", login(db))
@@ -217,6 +217,7 @@ func Register(api *gin.RouterGroup, db *gorm.DB) {
 	authed.PUT("/me/color", sessionOnly, changeColor(db))
 	authed.PUT("/me/age-gate", sessionOnly, changeAgeGate(db))
 	authed.POST("/me/titan-slain", sessionOnly, titanSlain(db))
+	authed.PUT("/me/scout-uniform", sessionOnly, changeScoutUniform(db))
 
 	// 檢視者也能建 token（只能唯讀），所以不掛 RequireWriter
 	tokens := authed.Group("/tokens", sessionOnly)
@@ -383,6 +384,31 @@ func titanSlain(db *gorm.DB) gin.HandlerFunc {
 		id := user.Current(c).ID
 		var u user.User
 		if err := db.Model(&user.User{}).Where("id = ?", id).Update("titan_slayer", true).Error; err != nil ||
+			db.First(&u, id).Error != nil {
+			abort(c, http.StatusInternalServerError, "儲存失敗")
+			return
+		}
+		c.JSON(http.StatusOK, u)
+	}
+}
+
+// changeScoutUniform 調查兵團制服開關（S235）：砍倒過巨人（TitanSlayer）才能打開，關掉不用；欄位要明確送，沒送回 400。
+func changeScoutUniform(db *gorm.DB) gin.HandlerFunc {
+	return func(c *gin.Context) {
+		var req struct {
+			ScoutUniform *bool `json:"scout_uniform"`
+		}
+		if err := c.ShouldBindJSON(&req); err != nil || req.ScoutUniform == nil {
+			abort(c, http.StatusBadRequest, "scout_uniform 要是 true 或 false")
+			return
+		}
+		if *req.ScoutUniform && !user.Current(c).TitanSlayer {
+			abort(c, http.StatusForbidden, "要先在城市裡砍倒一隻巨人才能穿調查兵團制服")
+			return
+		}
+		id := user.Current(c).ID
+		var u user.User
+		if err := db.Model(&user.User{}).Where("id = ?", id).Update("scout_uniform", *req.ScoutUniform).Error; err != nil ||
 			db.First(&u, id).Error != nil {
 			abort(c, http.StatusInternalServerError, "儲存失敗")
 			return

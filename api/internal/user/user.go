@@ -74,6 +74,8 @@ type User struct {
 	AgeGate *string `json:"age_gate,omitempty"`
 	// 城市裡砍倒過巨人（S197 獎勵）：true 才能選調查兵團角色 ScoutAvatar
 	TitanSlayer bool `json:"titan_slayer"`
+	// 調查兵團制服開關（S235）：TitanSlayer 才能打開；打開後選任何角色都套上制服（ScoutAvatar 本來就穿）
+	ScoutUniform bool `json:"scout_uniform"`
 	// 所屬團隊（S225，一人一隊）；nil＝沒有團隊，他的工單蓋在預設城市
 	TeamID *int64 `json:"team_id"`
 	// 移除時間；移除的帳號不出現在成員管理，但單、留言仍指向它（不用 gorm.DeletedAt，查詢要自己過濾）

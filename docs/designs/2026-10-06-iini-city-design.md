@@ -310,6 +310,7 @@
 | S232 | 巨人隨機攻城 | DONE | S229、S231 | 兩個瀏覽器看到同一批巨人從森林走向城門；城門耐久歸零就破、巨人進城拆樓，3 分鐘後城門修好；砍後頸打倒巨人、算進調查兵團獎勵 | `8dc53ac..8bcaf9a` |
 | S233 | 攻城巨人攻擊玩家 | DONE | S232 | 巨人靠近玩家時蓄力後蒸氣爆發、伸手拍打、走路踩人，蓄力有預警；拆樓也冒蒸氣傷到旁邊的人；被打扣血、會死，兩個瀏覽器都看得到攻擊並各自判斷自己有沒有被打到 | `a2bbae9..5a929d4` |
 | S234 | 城門平常關著、森林裡的小巨人 | DONE | S233 | 城門擋人擋馬，門口按 E 開門、幾秒後自己關，攻城巨人在外面時開不了；森林裡一直有 4～6 隻約一半大的小巨人亂晃、不進城，看到玩家會追、拍、踩，砍後頸倒下、過一陣子別處補；定時攻城照舊；兩個瀏覽器看到同一批小巨人 | `7cdb6ad..c837076` |
+| S235 | 解鎖調查兵團後任何角色都能選穿制服 | IN_PROGRESS | S197 | 砍倒過巨人的人在選角色視窗打開「穿調查兵團制服」，原本的角色套上制服與披風，別人也看得到；沒解鎖的 PUT 回 403；調查兵團角色照舊可選 | `eb73e57..` |
 
 ## 段落與小任務
 
@@ -3501,3 +3502,13 @@ headless（SwiftShader）基準：3D 城中心 4.5 FPS（每格 209 ms，其中 
 
 - `titanRaid.test.ts`：小巨人數量維持在範圍內、一直在牆外、倒了會補、看到玩家會追、不蒸氣爆發、城門按 E 開了會自己關、攻城巨人在門外時開不了、小巨人與開著的門打包往返、舊格式照收
 
+#### S235 解鎖調查兵團後任何角色都能選穿制服（2026-12-08）
+
+使用者：解鎖調查兵團後，其他角色也能選要不要穿制服；調查兵團角色保留。
+
+- **S235-1** 後端：`users.scout_uniform`（migration，預設 false）、`user.User.ScoutUniform`、`PUT /me/scout-uniform`（`{scout_uniform: bool}`，沒解鎖送 true 回 403、沒送欄位回 400、只接受登入 session）；`docs/api.md` 若列了 /me 端點一起補。驗證：`auth_test.go` 先寫失敗的測試，`go test ./internal/auth/...`，curl 打一次。commit：`feat: 存調查兵團制服開關（S235-1）`
+- **S235-2** 前端：`User.scout_uniform`、`auth.setScoutUniform`、`AvatarModal` 解鎖後多「穿調查兵團制服」開關（選調查兵團角色時本來就穿，開關停用）、`CityView` 照 `isScout || scout_uniform` 給 `scene.setScoutUniform`（別人照現有的 `sc` 看得到）。驗證：`npm test && npm run build`，playwright 開關後城裡自己的角色換上制服。commit：`feat: 選角色時可以穿調查兵團制服（S235-2）`
+
+#### S235 要新增的測試
+
+- `api/internal/auth/auth_test.go`：沒砍過巨人 PUT true 回 403、false 回 200；砍過之後 true 回 200、/me 帶 `scout_uniform: true`；沒送欄位 400。
