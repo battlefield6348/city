@@ -3460,7 +3460,7 @@ headless（SwiftShader）基準：3D 城中心 4.5 FPS（每格 209 ms，其中 
 
 #### S231 只留鉤索、刀、馬
 
-- **S231-1** 武器與叫車：`combat.ts` 的 `wheelSlots`、`summonWheel.ts` 的 `summonSlots` 照主題只留立體機動裝置與馬；`odmGear()` 在巨人城一直成立；巨人城一直穿調查兵團制服（`wearOutfit`）。驗證：先寫失敗的測試（巨人主題只有鉤索與馬，其他主題不變），`npm test -- combat summonWheel`；Chromium 開武器盤、輪盤截圖。commit `feat: 巨人城只留鉤索刀與馬（S231-1）`
+- **S231-1** 武器與叫車：`combat.ts` 的 `wheelSlots`、`summonWheel.ts` 的 `summonSlots` 照主題只留立體機動裝置與馬；`odmGear()` 在巨人城一直成立；巨人城一直穿調查兵團制服（`wearOutfit`；2026-12-08 使用者改回只有解鎖並選了調查兵團角色的人穿）。驗證：先寫失敗的測試（巨人主題只有鉤索與馬，其他主題不變），`npm test -- combat summonWheel`；Chromium 開武器盤、輪盤截圖。commit `feat: 巨人城只留鉤索刀與馬（S231-1）`
 - **S231-2** 關掉車流、警察、軍隊、通緝：場景照主題旗標不生車流、不派警察與軍隊、不累積星數；基地與停機坪的載具不放。驗證：build＋Chromium 在巨人城開槍以外的行為（撞人、闖基地）不會有星數，截圖空街；預設城市照舊有車流（行為零改動的那半靠既有測試）。commit `feat: 巨人城關掉車流警察與軍隊（S231-2）`
 
 #### S232 巨人隨機攻城

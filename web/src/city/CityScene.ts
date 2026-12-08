@@ -15437,7 +15437,7 @@ export class CityScene {
     if (sw && (this.peers.get(sw.id)?.state.kaijuHp ?? 1) <= 0) { this.slayWatch = null; this.events.titanSlain?.(); }
     else if (sw && performance.now() > sw.until) this.slayWatch = null;
     const titans = PLAY && this.resKit && this.mode === 'walk' && !this.pixelOn ? this.titanFrames() : [];
-    this.updateUniforms(titans.length > 0 || cityRuntime.theme.walled); // 巨人城（S231）人人一直穿調查兵團制服
+    this.updateUniforms(titans.length > 0 && !cityRuntime.theme.walled); // 巨人城只有解鎖並選了調查兵團角色的人穿制服（2026-12-08 使用者；S231 原本人人一直穿），立體機動裝置照樣人人有
     const live = new Set(titans.map(([key]) => key));
     for (const key of [...this.squads.keys()]) if (!live.has(key)) this.dropSquad(key);
     for (const [key, t] of titans) {
