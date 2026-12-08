@@ -294,7 +294,7 @@ const TRACK_CARS = 2; // 賽道入口停車場（S134）：前兩格停跑車（
 const TITAN_GONE_MS = 1500; // 巨人變身的音樂（S188）：別人的巨人一時沒收到狀態多久才算消失（毫秒）
 import { inPolygon, roadDist, siteToWorld, underLowDeck } from './suburbs';
 import { FOREST_DEPTH, nearCoach, titanWallFor, WALL_GAP, wallBoxes as titanWallBoxes, type TitanWall } from './titanWall';
-import { makeTitanWall, setGateState } from './titanWallModel';
+import { makeTitanWall, setGateState, type GateState } from './titanWallModel';
 import { createRaid, GATE_HP, packRaid, parseRaid, raidFromView, raidOfPeer, raidPeerId, raidSpawns, hitRaidTitan, stepRaid, type Raid, type RaidView, type RaidWire } from './titanRaid';
 import { giantTrees, treeBoxes as trunkBoxes, type GiantTree } from './giantForest';
 import { makeGiantForest } from './giantForestModel';
@@ -15550,6 +15550,7 @@ export class CityScene {
   private raidShown = new Set<number>(); // 現在放在 peers 裡的巨人（raidPeerId）
   private raidGateHp: number[] = [];
   private raidLastId: number | null = null; // 看過的最大巨人編號；第一次收到不敲鐘（晚進城的人看到的是已經在的巨人）
+  private raidSpawnPoints: { x: number; z: number }[] | null = null;
   private wallView: THREE.Group | null = null;
   setScoutUniform(on: boolean) {
     this.scoutUniform = on;
@@ -16118,22 +16119,24 @@ export class CityScene {
   private updateRaid(dt: number) {
     const tw = this.titanWall!;
     if (this.trafficHost) {
-      this.raid ??= this.raidView ? raidFromView(this.raidView, Date.now() | 0) : createRaid(Date.now() | 0, tw.gates.length);
+      this.raid ??= this.raidView ? raidFromView(this.raidView, Date.now() | 0, tw, this.raidLastId ?? 0) : createRaid(Date.now() | 0, tw.gates.length);
       const targets = this.layout!.buildings.filter((b) => b.builtFloors > 0 && !this.collapses.has(b.key)).map((b) => ({ key: b.key, x: b.x, z: b.z }));
       this.raidSpawnPoints ??= raidSpawns(tw, FOREST_DEPTH * 0.6);
       for (const e of stepRaid(this.raid, dt, { wall: tw, spawns: this.raidSpawnPoints, targets })) {
         if (e.kind !== 'smash') continue;
         const b = this.layout!.buildings.find((q) => q.key === e.key);
-        if (b) this.titanBlast(new THREE.Vector3(b.x, this.groundAt(b, 0), b.z), RAID_SMASH_R, true);
+        if (!b) continue;
+        const calm = this.shake;
+        this.titanBlast(new THREE.Vector3(b.x, this.groundAt(b, 0), b.z), RAID_SMASH_R, true);
+        if (Math.hypot(this.eye.x - b.x, this.eye.z - b.z) > GATE_SHAKE_RANGE) this.shake = calm; // titanBlast 一律震，主機離得遠不該震
       }
-      this.raidView = parseRaid(packRaid(this.raid), tw.gates.length);
+      this.refreshRaidView(this.raid);
     } else if (this.raid) this.raid = null; // 不是主機了：之後照主機送的畫
     if ((this.raidTick += dt) >= SEND_EVERY) {
       this.raidTick = 0;
       this.showRaid();
     }
   }
-  private raidSpawnPoints: { x: number; z: number }[] | null = null;
 
   // 照 raidView 放假巨人、換城門樣子；城門被打（耐久變少）而且人在附近就震一下
   private showRaid() {
@@ -16163,7 +16166,9 @@ export class CityScene {
     const alive = v?.titans.some((t) => t.phase !== 'down') ?? false;
     tw.gates.forEach((g, i) => {
       const hp = v?.gates[i] ?? GATE_HP;
-      setGateState(this.wallView!, i, hp <= 0 ? 'broken' : alive ? 'shut' : 'open');
+      let state: GateState = alive ? 'shut' : 'open';
+      if (hp <= 0) state = 'broken';
+      setGateState(this.wallView!, i, state);
       const before = this.raidGateHp[i];
       if (before !== undefined && hp < before && Math.hypot(this.eye.x - g.at.x, this.eye.z - g.at.z) < GATE_SHAKE_RANGE) this.shake = Math.max(this.shake, hp <= 0 ? SHAKE : SHAKE / 4);
       this.raidGateHp[i] = hp;
@@ -16184,14 +16189,19 @@ export class CityScene {
 
   /** 現在攻城巨人在 peers 裡的編號（CityView 收打擊用） */
   raidPeerIds(): number[] {
-    return [...this.raidShown];
+    return this.raid ? [...this.raidShown] : []; // 只有主機算打擊；不是主機不收（也不累積 allowHit 的額度）
   }
 
   /** 攻城的巨人被打（S232）：只有主機算、只有刀砍得倒（同 S188 巨人，砍後頸距離由砍的人量） */
   hitRaidTitan(peer: number, w: Weapon) {
     const id = raidOfPeer(peer);
     if (!this.raid || id === null || w !== 'knife') return;
-    if (hitRaidTitan(this.raid, id)) this.raidView = parseRaid(packRaid(this.raid), this.raid.gates.length);
+    if (hitRaidTitan(this.raid, id)) this.refreshRaidView(this.raid);
+  }
+
+  // 主機自己也照線上格式畫（跟別人看到的一樣）
+  private refreshRaidView(raid: Raid) {
+    this.raidView = parseRaid(packRaid(raid), raid.gates.length);
   }
 
   // ── 電腦控制的怪獸（S129，使用者要求：反過來的秘技叫出一隻，無差別隨機攻擊建築、行人、軍隊、玩家）──
@@ -21089,7 +21099,7 @@ export class CityScene {
 
   private updatePolice(dt: number) {
     const target = this.policeTarget();
-    const stars = cityRuntime.theme.walled ? 0 : this.kaiju ? (this.kaiju.titan ? 0 : MAX_STARS) : this.wanted.stars; // 巨人城（S231）不派警察 // 變身怪獸（S126）：全部警力（警車、警察、直升機）都來打你；巨人一個都不派（S197，變身前的星數也不追）
+    const stars = cityRuntime.theme.walled ? 0 : this.kaiju ? (this.kaiju.titan ? 0 : MAX_STARS) : this.wanted.stars; // 巨人城（S231）不派警察；變身怪獸（S126）：全部警力（警車、警察、直升機）都來打你；巨人一個都不派（S197，變身前的星數也不追）
     if (!stars || !target || !this.walkArea) {
       if (this.police.cruisers.length || this.police.cops.length) this.clearPolice();
       this.policeSeen = false; // 不然警方戰鬥機（S179）設過一次 true 就一直留著、通緝不退（審查抓到：飛到海上時）

@@ -136,8 +136,19 @@ describe('巨人攻城（S232）', () => {
 
   it('換主機照收到的樣子接著算：破的城門照樣會修好、編號接著用', () => {
     const v = { gates: [0, 60, 30, 60], titans: [{ id: 5, x: 0, z: 0, heading: 0, phase: 'inside' as const }] };
-    const r = raidFromView(v, 1);
+    const r = raidFromView(v, 1, wall);
     expect(r.nextId).toBe(6);
     expect(run(r, GATE_REPAIR + 1).some((e) => e.kind === 'gateRepaired' && e.gate === 0)).toBe(true);
+  });
+
+  it('換主機：城外的巨人照最近的城門接著打、編號不比看過的小', () => {
+    const r0 = createRaid(3, wall.gates.length);
+    r0.nextWave = 0;
+    run(r0, 60);
+    const at = r0.titans.find((t) => t.phase === 'siege' || t.phase === 'march');
+    expect(at).toBeDefined();
+    const r = raidFromView(parseRaid(packRaid(r0), wall.gates.length)!, 1, wall);
+    expect(r.titans.find((t) => t.id === at!.id)!.gate).toBe(at!.gate);
+    expect(raidFromView({ gates: [60, 60, 60, 60], titans: [] }, 1, wall, 7).nextId).toBe(8);
   });
 });

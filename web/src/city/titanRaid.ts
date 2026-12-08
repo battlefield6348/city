@@ -102,6 +102,11 @@ function nearestGate(w: TitanWall, p: Point) {
   return best;
 }
 
+/** 城門 g 往外 depth（負的是往城裡）、沿門左右 off 的那一點（off 照 out 轉 90 度） */
+function gateSpot(g: TitanWall['gates'][number], depth: number, off: number): Point {
+  return { x: g.at.x + g.out.x * depth - g.out.z * off, z: g.at.z + g.out.z * depth + g.out.x * off };
+}
+
 /** 往 to 走一步，回傳到了沒 */
 function walk(t: RaidTitan, to: Point, dt: number): boolean {
   const dx = to.x - t.x;
@@ -158,11 +163,10 @@ export function stepRaid(r: Raid, dt: number, w: RaidWorld): RaidEvent[] {
     }
     const g = w.wall.gates[t.gate]!;
     const gate = r.gates[t.gate]!;
-    const off = ((t.id % 3) - 1) * SPREAD; // 沿門的左右（out 轉 90 度）
-    const front = { x: g.at.x + g.out.x * SIEGE_STAND - g.out.z * off, z: g.at.z + g.out.z * SIEGE_STAND + g.out.x * off };
+    const off = ((t.id % 3) - 1) * SPREAD; // 沿門的左右
     switch (t.phase) {
       case 'march':
-        if (walk(t, front, dt)) t.phase = 'siege';
+        if (walk(t, gateSpot(g, SIEGE_STAND, off), dt)) t.phase = 'siege';
         break;
       case 'siege':
         if (gate.broken !== null) {
@@ -182,7 +186,7 @@ export function stepRaid(r: Raid, dt: number, w: RaidWorld): RaidEvent[] {
         }
         break;
       case 'enter':
-        if (walk(t, { x: g.at.x - g.out.x * ENTER_DEPTH - g.out.z * off, z: g.at.z - g.out.z * ENTER_DEPTH + g.out.x * off }, dt)) t.phase = 'inside';
+        if (walk(t, gateSpot(g, -ENTER_DEPTH, off), dt)) t.phase = 'inside';
         break;
       case 'inside': {
         if (t.target && !w.targets.some((b) => b.key === t.target)) t.target = null;
@@ -204,7 +208,7 @@ export function stepRaid(r: Raid, dt: number, w: RaidWorld): RaidEvent[] {
       case 'leave':
         if (!t.outside) {
           if (walk(t, g.at, dt)) t.outside = true;
-        } else if (walk(t, { x: g.at.x + g.out.x * LEAVE_OUT, z: g.at.z + g.out.z * LEAVE_OUT }, dt)) gone.add(t.id);
+        } else if (walk(t, gateSpot(g, LEAVE_OUT, 0), dt)) gone.add(t.id);
         break;
     }
   }
@@ -254,19 +258,20 @@ export function parseRaid(data: unknown, gates: number): RaidView | null {
   for (const t of d.s) {
     if (!Array.isArray(t) || t.length !== 5 || !t.every((n) => typeof n === 'number' && Number.isFinite(n))) return null;
     const [id, x, z, heading, ph] = t as number[];
-    if (!Number.isInteger(id) || id! <= 0 || ids.has(id!) || Math.abs(x!) > 5000 || Math.abs(z!) > 5000 || !Number.isInteger(ph) || ph! < 0 || ph! >= RAID_PHASES.length) return null;
+    if (!Number.isInteger(id) || id! <= 0 || id! > 1e9 || ids.has(id!) || Math.abs(x!) > 5000 || Math.abs(z!) > 5000 || !Number.isInteger(ph) || ph! < 0 || ph! >= RAID_PHASES.length) return null;
     ids.add(id!);
     titans.push({ id: id!, x: x!, z: z!, heading: heading!, phase: RAID_PHASES[ph!]! });
   }
   return { titans, gates: d.g as number[] };
 }
 
-/** 換主機時新主機照最後收到的樣子接著算（目標、拆過哪些、登場多久不知道：當成剛到這個階段） */
-export function raidFromView(v: RaidView, seed: number): Raid {
+/** 換主機時新主機照最後收到的樣子接著算（目標、拆過哪些、登場多久不知道：當成剛到這個階段；走哪座門照最近的重找）。
+ *  minId 是自己看過的最大編號：城外剛好沒巨人時編號才不會從 1 重來（別人照編號判斷新一波、敲鐘） */
+export function raidFromView(v: RaidView, seed: number, wall: TitanWall, minId = 0): Raid {
   const r = createRaid(seed, v.gates.length);
   r.gates = v.gates.map((hp) => (hp <= 0 ? { hp: 0, broken: 0 } : { hp, broken: null }));
-  r.titans = v.titans.map((t) => ({ ...t, gate: 0, target: null, smashed: [], age: t.phase === 'leave' ? TITAN_LIFE : 0, cd: 0, downFor: 0, outside: false }));
-  r.nextId = Math.max(0, ...v.titans.map((t) => t.id)) + 1;
+  r.titans = v.titans.map((t) => ({ ...t, gate: nearestGate(wall, t), target: null, smashed: [], age: t.phase === 'leave' ? TITAN_LIFE : 0, cd: 0, downFor: 0, outside: t.phase === 'leave' && !insideWall(wall, t) }));
+  r.nextId = Math.max(minId, ...v.titans.map((t) => t.id)) + 1;
   return r;
 }
 

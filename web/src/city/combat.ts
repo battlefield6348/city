@@ -245,7 +245,10 @@ export const WHEEL_SLOTS: Weapon[] = ['punch', 'knife', 'pistol', 'rifle', 'mini
 export type WheelPick = Weapon | 'odm';
 export const ODM_LABEL = '立體機動裝置';
 /** 這次選盤有哪幾格：調查兵團角色多一格立體機動裝置（排在最後）；巨人城（S231，`titan`）只有立體機動裝置。 */
-export const wheelSlots = (odm: boolean, titan = false): WheelPick[] => (titan ? ['odm'] : odm ? [...WHEEL_SLOTS, 'odm'] : WHEEL_SLOTS);
+export const wheelSlots = (odm: boolean, titan = false): WheelPick[] => {
+  if (titan) return ['odm'];
+  return odm ? [...WHEEL_SLOTS, 'odm'] : WHEEL_SLOTS;
+};
 
 /** 第 i 格在選盤上的角度（弧度，0 正上方、順時針為正），n 是總格數。 */
 export const wheelAngle = (i: number, n = WHEEL_SLOTS.length) => (i * 2 * Math.PI) / n;

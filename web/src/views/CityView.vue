@@ -1959,6 +1959,7 @@ function publishPresence() {
     sh?: ShotWire[];
     rv?: unknown; // 自己的搶購賽事件（用道具、搶、推人）
     hl?: [number, number, number, number, 0 | 1];
+    rd?: ReturnType<typeof sc.raidSnapshot>;
     sn?: ReturnType<typeof sc.snackState>;
     rs?: ReturnType<typeof sc.residentSnapshot>;
     gc?: ReturnType<typeof sc.gossipSnapshot>;
@@ -2037,7 +2038,7 @@ function publishPresence() {
     const hl = sc.heliSync();
     if (hl) state.hl = hl;
     const rd = sc.raidSnapshot(); // 巨人攻城（S232）
-    if (rd) (state as { rd?: unknown }).rd = rd;
+    if (rd) state.rd = rd;
   }
   // PS5 搶購賽（S180）：主機另外一則、每 0.2 秒送整份（約 4 KB；跟車流擠同一則可能超過後端 32 KB 上限）
   rushTick = !rushTick;
