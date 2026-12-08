@@ -6,6 +6,7 @@ import IsoScene from './IsoScene.vue';
 import CycleScene from './CycleScene.vue';
 import TableScene from './TableScene.vue';
 import UrlScene from './UrlScene.vue';
+import AiExplorerScene from './aiExplorer/AiExplorerScene.vue';
 import LabPractice from './LabPractice.vue';
 import { rich } from './practice';
 import { isIso } from './iso';
@@ -21,7 +22,8 @@ const index = computed(() => Math.max(0, Math.min(props.step, lesson.value.steps
 const step = computed(() => lesson.value.steps[index.value]); // 準備中是 undefined，模板只在 ready 時用
 const chapter = computed(() => chapterOf(lesson.value.id));
 const chapterNo = computed(() => String(COURSE.indexOf(chapter.value!) + 1).padStart(2, '0'));
-const lessonNo = computed(() => (chapter.value?.lessons.indexOf(lesson.value) ?? 0) + 1);
+const group = computed(() => chapter.value?.groups?.find((g) => g.lessons.includes(lesson.value)) ?? null); // 第六章：這課在哪個主題
+const lessonNo = computed(() => ((group.value ?? chapter.value)?.lessons.indexOf(lesson.value) ?? 0) + 1);
 const last = computed(() => index.value === lesson.value.steps.length - 1);
 const nextLesson = computed(() => nextReady(lesson.value)); // 跳過準備中的課
 const pad = (n: number) => String(n).padStart(2, '0');
@@ -43,6 +45,9 @@ watch([() => lesson.value.id, last], ([id, end]) => {
 const doneIn = (c: (typeof COURSE)[number]) => c.lessons.filter((l) => done.value.has(l.id)).length;
 const open = ref(new Set(COURSE.map((c) => c.id)));
 const toggle = (id: string) => { const s = new Set(open.value); if (s.has(id)) s.delete(id); else s.add(id); open.value = s; };
+// 章底下的主題（第六章）預設收起來，只打開現在這課所在的主題
+const groupKey = (c: { id: string }, g: { id: string }) => `${c.id}:${g.id}`;
+watch(group, (g) => { if (g && chapter.value && !open.value.has(groupKey(chapter.value, g))) toggle(groupKey(chapter.value, g)); }, { immediate: true });
 
 const go = (i: number) => emit('go', lesson.value.id, Math.min(Math.max(0, i), lesson.value.steps.length - 1));
 function next() {
@@ -66,22 +71,31 @@ const hl = computed(() => new Set(step.value?.hl ?? []));
 </script>
 
 <template>
-  <div class="lab" data-testid="lab-course">
+  <div class="lab" :class="{ 'wide-ai': chapter?.plain }" data-testid="lab-course">
     <aside class="lab-tree" aria-label="課程目錄">
       <div class="tree-head"><span>課程</span><span class="muted">{{ LESSONS.length }} 課</span></div>
       <div v-for="(c, ci) in COURSE" :key="c.id" class="tree-chapter">
         <button type="button" class="tree-row chapter" :aria-expanded="open.has(c.id)" @click="toggle(c.id)">
           <span class="caret" :class="{ open: open.has(c.id) }">›</span>
-          <span class="grow">{{ String(ci + 1).padStart(2, '0') }}. {{ c.title }}</span>
-          <span class="muted">{{ doneIn(c) }}/{{ c.lessons.length }}</span>
+          <span class="grow">{{ c.plain ? '' : `${String(ci + 1).padStart(2, '0')}. ` }}{{ c.title }}</span>
+          <span class="muted">{{ c.plain ? `${c.lessons.length} 課` : `${doneIn(c)}/${c.lessons.length}` }}</span>
         </button>
         <template v-if="open.has(c.id)">
-          <button v-for="l in c.lessons" :key="l.id" type="button" class="tree-row lesson" :class="{ active: l.id === lesson.id }" :aria-current="l.id === lesson.id ? 'page' : undefined" @click="emit('go', l.id, 0)">
-            <span class="no">{{ pad(l.no) }}</span>
-            <span class="grow">{{ l.title }}</span>
-            <span v-if="!isReady(l)" class="soon">準備中</span>
-            <span v-else-if="done.has(l.id)" class="check" aria-label="看完了">✓</span>
-          </button>
+          <template v-for="g in c.groups ?? [{ id: '', title: '', lessons: c.lessons }]" :key="g.id">
+            <button v-if="g.id" type="button" class="tree-row group" :aria-expanded="open.has(groupKey(c, g))" @click="toggle(groupKey(c, g))">
+              <span class="caret" :class="{ open: open.has(groupKey(c, g)) }">›</span>
+              <span class="grow">{{ g.title }}</span>
+              <span class="muted">{{ g.lessons.length }} 課</span>
+            </button>
+            <template v-if="!g.id || open.has(groupKey(c, g))">
+              <button v-for="l in g.lessons" :key="l.id" type="button" class="tree-row lesson" :class="{ active: l.id === lesson.id, deep: !!g.id }" :aria-current="l.id === lesson.id ? 'page' : undefined" @click="emit('go', l.id, 0)">
+                <span v-if="!c.plain" class="no">{{ pad(l.no) }}</span>
+                <span class="grow">{{ l.title }}</span>
+                <span v-if="!isReady(l)" class="soon">準備中</span>
+                <span v-else-if="done.has(l.id) && !c.plain" class="check" aria-label="看完了">✓</span>
+              </button>
+            </template>
+          </template>
         </template>
       </div>
     </aside>
@@ -91,12 +105,12 @@ const hl = computed(() => new Set(step.value?.hl ?? []));
       <header class="lesson-head">
         <div>
           <h1>{{ lesson.title }}</h1>
-          <p class="muted"><span class="side">{{ lesson.side }}</span> 分享 {{ pad(lesson.no) }} · {{ lesson.summary }}</p>
+          <p class="muted"><span v-if="!chapter?.plain" class="side">{{ lesson.side }}</span><span v-if="lesson.tag" class="side tag" :class="{ team: lesson.tagTeam }">{{ lesson.tag }}</span> <template v-if="!chapter?.plain">分享 {{ pad(lesson.no) }} · </template>{{ lesson.summary }}</p>
         </div>
         <button v-if="hasPractice" type="button" class="btn practice-btn" @click="practicing = true">動手練習</button>
         <div class="badge">
-          <span><b>{{ chapterNo }}</b> {{ chapter?.title }}</span>
-          <small>第 {{ lessonNo }} 課，共 {{ chapter?.lessons.length }} 課</small>
+          <span><b v-if="!chapter?.plain">{{ chapterNo }}</b> {{ chapter?.title }}</span>
+          <small>{{ group ? `${group.title} · ` : '' }}第 {{ lessonNo }} 課，共 {{ (group ?? chapter)?.lessons.length }} 課</small>
         </div>
       </header>
       <div v-if="!ready || !step" class="stage soon-card" data-testid="lab-soon">
@@ -112,10 +126,11 @@ const hl = computed(() => new Set(step.value?.hl ?? []));
         <IsoScene v-if="isIso(step.scene)" :scene="step.scene" />
         <UrlScene v-else-if="step.scene.kind === 'url'" :scene="step.scene" />
         <CycleScene v-else-if="step.scene.kind === 'cycle'" :scene="step.scene" />
+        <AiExplorerScene v-else-if="step.scene.kind === 'ai'" :scene="step.scene" @go="(id, s) => emit('go', id, s)" />
         <TableScene v-else :scene="step.scene" />
       </div>
       <nav class="dots" aria-label="這一課的步驟">
-        <span class="dots-head"><b>這一課</b><span class="muted">第 {{ index + 1 }} 步，共 {{ lesson.steps.length }} 步</span></span>
+        <span class="dots-head"><b v-if="!chapter?.plain">這一課</b><span v-else /><span class="muted">第 {{ index + 1 }} 步，共 {{ lesson.steps.length }} 步</span></span>
         <div class="dots-row">
           <button type="button" class="dot-nav" aria-label="上一步" :disabled="index === 0" @click="back">‹</button>
           <template v-for="(s, i) in lesson.steps" :key="i">
@@ -130,7 +145,7 @@ const hl = computed(() => new Set(step.value?.hl ?? []));
 
     <section v-if="ready && step && !practicing" class="lab-side">
       <article class="card step-card" aria-live="polite">
-        <div class="step-meta"><span>STEP {{ index + 1 }} / {{ lesson.steps.length }}</span><span class="kind" :class="step.kind">{{ STEP_KIND_LABEL[step.kind] }}</span></div>
+        <div v-if="!chapter?.plain" class="step-meta"><span>STEP {{ index + 1 }} / {{ lesson.steps.length }}</span><span v-if="step.kind" class="kind" :class="step.kind">{{ STEP_KIND_LABEL[step.kind] }}</span></div>
         <h3 class="step-title">{{ step.title }}</h3>
         <!-- eslint-disable-next-line vue/no-v-html -- rich() 先跳脫，內容是寫死的課程文字 -->
         <p v-for="(t, i) in step.text" :key="i" v-html="rich(t)" />
@@ -139,7 +154,7 @@ const hl = computed(() => new Set(step.value?.hl ?? []));
           <button type="button" class="btn primary" :disabled="last && !nextLesson && !hasPractice" @click="next">{{ nextLabel }} →</button>
         </div>
       </article>
-      <article class="card code-card">
+      <article v-if="lesson.code.length" class="card code-card">
         <h4>{{ lesson.codeTitle }}</h4>
         <pre><code><span v-for="(line, i) in lesson.code" :key="i" class="code-line" :class="{ hl: hl.has(i + 1), dim: hl.size && !hl.has(i + 1) }"><span class="ln">{{ i + 1 }}</span>{{ line || ' ' }}
 </span></code></pre>
@@ -170,12 +185,16 @@ button { font: inherit; color: inherit; }
 .caret { display: inline-block; transition: transform 0.2s; color: var(--lab-muted); }
 .caret.open { transform: rotate(90deg); }
 .lesson { padding-left: 28px; font-size: 14px; color: var(--lab-muted); }
+.group { padding-left: 20px; font-size: 14px; font-weight: 600; }
+.lesson.deep { padding-left: 44px; }
 .lesson.active { background: var(--lab-accent-soft); color: var(--lab-ink); font-weight: 600; }
 .check { color: var(--lab-accent); font-weight: 700; }
 
 .lab-main { display: flex; flex-direction: column; gap: 12px; min-width: 0; }
 .lab-main.wide { grid-column: span 2; }
 .no { color: var(--lab-muted); font-variant-numeric: tabular-nums; font-size: 12px; }
+.side.tag.team { color: #0f7b7a; background: #dcf1ef; } /* 第六章原教材：團隊專案的標籤用青色 */
+:root[data-theme='dark'] .side.tag.team { color: #3fb8b3; background: #163533; }
 .soon { font-size: 11px; color: var(--lab-muted); border: 1px dashed var(--lab-line); border-radius: 4px; padding: 0 5px; white-space: nowrap; }
 .side { display: inline-block; font-size: 11px; font-weight: 600; color: var(--lab-accent); background: var(--lab-accent-soft); border-radius: 4px; padding: 0 6px; margin-right: 4px; }
 .soon-card { text-align: center; }
@@ -231,7 +250,20 @@ pre { margin: 0; background: var(--lab-code); color: #e9e2da; font-size: 12.5px;
 .stat { display: flex; justify-content: space-between; align-items: center; padding: 6px 0; font-size: 14px; }
 .stat b { background: var(--lab-zone); border: 1px solid var(--lab-line); border-radius: 6px; padding: 1px 8px; font-size: 13px; }
 
+/* 第六章 AI技術（原教材畫布，S238）：原教材的圖是照約 1100px 寬畫的，放在中間欄（約 690px）字會被縮到 7～9px；
+   這一章把步驟卡移到畫布下面（跟原教材底部說明列同一個位置），畫布用滿右邊兩欄 */
+.lab.wide-ai { grid-template-columns: 280px minmax(0, 1fr); grid-template-rows: auto 1fr; align-items: start; }
+.lab.wide-ai .lab-tree { grid-row: span 2; }
+.lab.wide-ai .lab-side { grid-column: 2; }
+.lab.wide-ai .step-card { min-height: 0; }
+.lab.wide-ai .lesson-head { order: -2; } /* 步驟列放在課名下面、畫布上面（使用者 2026-12-08） */
+.lab.wide-ai .dots { order: -1; }
+.lab.wide-ai .stage { height: clamp(380px, calc(100vh - 400px), 720px); }
+
 @media (max-width: 1180px) {
+  .lab.wide-ai { grid-template-columns: minmax(0, 1fr); grid-template-rows: none; }
+  .lab.wide-ai .lab-tree { grid-row: auto; }
+  .lab.wide-ai .lab-side { grid-column: auto; }
   .lab-main.wide { grid-column: auto; }
   .lab { grid-template-columns: minmax(0, 1fr); }
   .lab-tree { border-right: 0; border-bottom: 1px solid var(--lab-line); padding: 0 0 8px; max-height: 220px; }

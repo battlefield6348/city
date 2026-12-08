@@ -104,5 +104,8 @@ export interface TableScene { kind: 'table'; name: string; columns: { key: strin
 export type CycleStop = 'plan' | 'daily' | 'review' | 'retro';
 export interface CycleScene { kind: 'cycle'; hot?: CycleStop; tags?: Partial<Record<CycleStop, string>>; carry?: string }
 
-export type AnyScene = Scene | UrlScene | TableScene | CycleScene;
+/** 第六章 AI 技術（S238）：原教材「以醫療案例認識AI技術_探索式解說」第 lesson 課的畫布、第 step 步（AiExplorerScene 照原本的方式畫）。 */
+export interface AiScene { kind: 'ai'; lesson: number; step: number }
+
+export type AnyScene = Scene | UrlScene | TableScene | CycleScene | AiScene;
 export const isIso = (s: AnyScene): s is Scene => !('kind' in s);
