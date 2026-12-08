@@ -1,0 +1,445 @@
+// 魔法學院城的畫法（S229 第 3 項）：零件是 Kenney Castle Kit 與 Graveyard Kit（CC0，web/public/models/castle-kit、graveyard-kit）。
+// 位置在 magic.ts 算；這裡載模型、每種零件一組 InstancedMesh、浮空燈籠每格上下飄，市政廣場的學院城堡也用同一包零件組起來。
+// 場景照 S225 賽博龐克的做法掛在 scene（不在 city 群組）：buildCityBuildings 重建、loop 每格 update、dispose 釋放。
+// shortcut：屋頂零件不跟著倒塌、點不到、打不到、篩選不變淡、2D 不畫（同賽博龐克的裝飾）。
+import * as THREE from 'three';
+import type { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
+import type { CityLayout } from './layout';
+import type { Box } from './walk';
+import { candleBob, candlesAt, lanternBob, lanternsAt, magicDecor, owlAt, OWL_COUNT, type Lantern, type MagicItem, type MagicPiece, type RoofPiece } from './magic';
+import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
+import { lampPosts } from './layout';
+
+const BASE = `${import.meta.env.BASE_URL}models/`;
+/** 城堡地標用到的零件（castle-kit），加上 magic.ts 的屋頂零件與燈籠 */
+type CastlePart = 'towerRound' | 'towerRoundRoof' | 'hexBase' | 'hexMid' | 'squareBase' | 'squareMid' | 'squareWindows' | 'squareDoor' | 'squareTopRoof' | 'wall' | 'pillar' | 'gate' | 'pennant';
+export type MagicPart = MagicPiece | CastlePart | 'candle';
+
+export const MAGIC_FILES: Record<MagicPart, string> = {
+  spire: 'castle-kit/tower-square-roof',
+  turret: 'castle-kit/tower-hexagon-mid',
+  turretRoof: 'castle-kit/tower-hexagon-roof',
+  banner: 'castle-kit/flag-banner-long',
+  flag: 'castle-kit/flag',
+  pennant: 'castle-kit/flag-pennant',
+  towerRound: 'castle-kit/tower-base',
+  towerRoundRoof: 'castle-kit/tower-slant-roof',
+  hexBase: 'castle-kit/tower-hexagon-base',
+  hexMid: 'castle-kit/tower-hexagon-mid',
+  squareBase: 'castle-kit/tower-square-base',
+  squareMid: 'castle-kit/tower-square-mid',
+  squareWindows: 'castle-kit/tower-square-mid-windows',
+  squareDoor: 'castle-kit/tower-square-mid-door',
+  squareTopRoof: 'castle-kit/tower-square-top-roof-high-windows',
+  wall: 'castle-kit/wall',
+  pillar: 'castle-kit/wall-pillar',
+  gate: 'castle-kit/gate',
+  lantern: 'graveyard-kit/lantern-glass',
+  candle: 'graveyard-kit/candle' // 浮空蠟燭（外觀第二輪）
+};
+
+/** 飛過的貓頭鷹（外觀第二輪）：Poly Pizza「Flying Owl」by Google Data Arts Team（CC-BY 3.0），內建 owl_flyA 拍翅（變形目標動畫） */
+const OWL_FILE = 'magic-town/owl-flying';
+const OWL_SPAN = 0.9; // 翼展（世界單位，約 3.4 公尺，魔法城的大貓頭鷹；照實際大小在夜空裡從街上看不到）；原始翼展約 113
+const CANDLE_SCALE = 1.3; // 蠟燭原始高 0.2
+
+export interface MagicPartMesh { geo: THREE.BufferGeometry; map: THREE.Texture | null }
+/** parts：Kenney 零件（每個 glb 一個網格）；owl：貓頭鷹原件與拍翅動畫（載入失敗是 null，只是沒有貓頭鷹） */
+export interface MagicKit { parts: Map<MagicPart, MagicPartMesh>; owl: { scene: THREE.Object3D; clip: THREE.AnimationClip | null } | null }
+
+/** 載整組零件：每個 glb 只有一個網格，節點位移烘進幾何；同一包的色票只留一張 */
+export async function loadMagicKit(loader: GLTFLoader): Promise<MagicKit> {
+  const kit: MagicKit = { parts: new Map(), owl: null };
+  const maps = new Map<string, THREE.Texture>();
+  const parts = Object.entries(MAGIC_FILES) as [MagicPart, string][];
+  const owlLoad = loader.loadAsync(`${BASE}${OWL_FILE}.glb`).catch((err) => (console.error('貓頭鷹模型載入失敗', err), null));
+  const loaded = await Promise.all(parts.map(([, file]) => loader.loadAsync(`${BASE}${file}.glb`)));
+  const owl = await owlLoad;
+  if (owl) {
+    // 頂點色的羽毛在夜裡幾乎全黑：加一點暖色自發光，像被底下的燭光照亮
+    owl.scene.traverse((o) => {
+      if (o instanceof THREE.Mesh && o.material instanceof THREE.MeshStandardMaterial) o.material.emissive.set('#4a3a2c');
+    });
+    kit.owl = { scene: owl.scene, clip: owl.animations[0] ?? null };
+  }
+  loaded.forEach((gltf, i) => {
+    const [part, file] = parts[i]!;
+    const pack = file.slice(0, file.indexOf('/'));
+    gltf.scene.updateMatrixWorld(true);
+    const geos: THREE.BufferGeometry[] = [];
+    let map: THREE.Texture | null = null;
+    gltf.scene.traverse((o) => {
+      if (!(o instanceof THREE.Mesh)) return;
+      const src = o.material as THREE.MeshStandardMaterial;
+      geos.push(o.geometry.clone().applyMatrix4(o.matrixWorld));
+      o.geometry.dispose();
+      if (src.map) {
+        if (!maps.has(pack)) maps.set(pack, src.map);
+        else if (maps.get(pack) !== src.map) src.map.dispose();
+      }
+      map = maps.get(pack) ?? null;
+      src.dispose();
+    });
+    const geo = geos[0];
+    if (!geo) return;
+    for (const g of geos.slice(1)) g.dispose(); // Kenney 這兩包每個檔都只有一個網格
+    kit.parts.set(part, { geo, map });
+  });
+  return kit;
+}
+
+export function disposeMagicKit(kit: MagicKit) {
+  const maps = new Set<THREE.Texture>();
+  for (const p of kit.parts.values()) {
+    p.geo.dispose();
+    if (p.map) maps.add(p.map);
+  }
+  for (const m of maps) m.dispose();
+  kit.owl?.scene.traverse((o) => {
+    if (!(o instanceof THREE.Mesh)) return;
+    o.geometry.dispose();
+    for (const m of [o.material].flat()) m.dispose();
+  });
+}
+
+export interface MagicCity {
+  root: THREE.Group;
+  /** 每格：燈籠上下飄（t 是秒） */
+  update(t: number): void;
+  dispose(): void;
+}
+
+const m4 = new THREE.Matrix4();
+const q = new THREE.Quaternion();
+const up = new THREE.Vector3(0, 1, 0);
+const pos = new THREE.Vector3();
+const scl = new THREE.Vector3();
+
+/** 燈籠的光暈貼圖（中心亮、往外淡）；測試環境沒有 document 就不畫光暈 */
+function haloTexture(): THREE.Texture | null {
+  if (typeof document === 'undefined') return null;
+  const c = document.createElement('canvas');
+  c.width = c.height = 64;
+  const ctx = c.getContext('2d');
+  if (!ctx) return null;
+  const g = ctx.createRadialGradient(32, 32, 0, 32, 32, 32);
+  g.addColorStop(0, 'rgba(255,255,255,1)');
+  g.addColorStop(0.35, 'rgba(255,255,255,0.45)');
+  g.addColorStop(1, 'rgba(255,255,255,0)');
+  ctx.fillStyle = g;
+  ctx.fillRect(0, 0, 64, 64);
+  return new THREE.CanvasTexture(c);
+}
+
+/** 整座城的屋頂零件與浮空燈籠。plate 是街區面高度（PLATE_TOP）。 */
+export function makeMagicCity(layout: CityLayout, kit: MagicKit, plate: number): MagicCity {
+  const root = new THREE.Group();
+  root.name = 'magic';
+  const owned: { dispose(): void }[] = [];
+  const instanced = (part: MagicPart, items: MagicItem[], material?: THREE.Material) => {
+    const src = kit.parts.get(part);
+    if (!src || !items.length) return null;
+    const mat = material ?? new THREE.MeshLambertMaterial({ map: src.map });
+    const mesh = new THREE.InstancedMesh(src.geo, mat, items.length);
+    owned.push(mat, mesh);
+    items.forEach((it, i) => mesh.setMatrixAt(i, m4.compose(pos.set(it.x, it.y + plate, it.z), q.setFromAxisAngle(up, it.ry), scl.set(it.sx, it.sy, it.sz))));
+    mesh.castShadow = true;
+    mesh.receiveShadow = true;
+    mesh.computeBoundingSphere();
+    root.add(mesh);
+    return mesh;
+  };
+  const decor = magicDecor(layout);
+  for (const part of Object.keys(decor) as RoofPiece[]) instanced(part, decor[part]);
+
+  // 浮空燈籠：燈籠本身照色票、自己發暖光（emissiveMap 用同一張色票，玻璃與燭火最亮），外面一圈疊加的光暈
+  const lanterns: Lantern[] = lanternsAt(lampPosts(layout));
+  const lanternSrc = kit.parts.get('lantern');
+  const LANTERN_SCALE = 1.8;
+  // 色票的燈籠框是綠的，拿色票當發光貼圖會發綠光；整顆照燭火色自己發光（像點著的魔法燈）
+  const lanternMat = new THREE.MeshLambertMaterial({ map: lanternSrc?.map ?? null, emissive: new THREE.Color('#ff9a3c'), emissiveIntensity: 0.85 });
+  const items = lanterns.map((l) => ({ x: l.x, y: l.y, z: l.z, ry: l.phase, sx: LANTERN_SCALE, sy: LANTERN_SCALE, sz: LANTERN_SCALE }));
+  const lanternMesh = instanced('lantern', items, lanternMat);
+  if (lanternMesh) {
+    lanternMesh.castShadow = false;
+    lanternMesh.frustumCulled = false; // 每格改矩陣，包圍球只算第一次
+  } else lanternMat.dispose();
+  const halo = haloTexture();
+  let haloPos: THREE.BufferAttribute | null = null;
+  if (halo && lanterns.length) {
+    const geo = new THREE.BufferGeometry();
+    haloPos = new THREE.BufferAttribute(new Float32Array(lanterns.length * 3), 3);
+    geo.setAttribute('position', haloPos);
+    const mat = new THREE.PointsMaterial({ map: halo, color: '#ffae55', size: 1.8, transparent: true, opacity: 0.75, depthWrite: false, blending: THREE.AdditiveBlending });
+    const points = new THREE.Points(geo, mat);
+    points.frustumCulled = false;
+    owned.push(geo, mat);
+    root.add(points);
+  }
+  if (halo) owned.push(halo); // 燈籠與蠟燭共用
+  const LANTERN_MID = 0.39 * LANTERN_SCALE * 0.5; // 燈籠原始高 0.39，光暈在中間
+
+  // 浮空蠟燭（外觀第二輪）：城堡四周與街道上空，整根照燭光色自己發光、頂上一團暖光暈，上下浮、光暈微微閃
+  const candles = candlesAt(layout);
+  const candleMat = new THREE.MeshLambertMaterial({ map: kit.parts.get('candle')?.map ?? null, emissive: new THREE.Color('#ffc477'), emissiveIntensity: 0.6 });
+  const candleMesh = instanced('candle', candles.map((c) => ({ x: c.x, y: c.y, z: c.z, ry: c.phase, sx: CANDLE_SCALE, sy: CANDLE_SCALE, sz: CANDLE_SCALE })), candleMat);
+  if (candleMesh) {
+    candleMesh.castShadow = false;
+    candleMesh.frustumCulled = false;
+  } else candleMat.dispose();
+  let candleHalo: { pos: THREE.BufferAttribute; mat: THREE.PointsMaterial } | null = null;
+  if (halo && candles.length) {
+    const geo = new THREE.BufferGeometry();
+    const pos = new THREE.BufferAttribute(new Float32Array(candles.length * 3), 3);
+    geo.setAttribute('position', pos);
+    const mat = new THREE.PointsMaterial({ map: halo, color: '#ffb866', size: 1.1, transparent: true, opacity: 0.8, depthWrite: false, blending: THREE.AdditiveBlending });
+    const points = new THREE.Points(geo, mat);
+    points.frustumCulled = false;
+    owned.push(geo, mat);
+    root.add(points);
+    candleHalo = { pos, mat };
+  }
+  const CANDLE_TOP = 0.2 * CANDLE_SCALE; // 光暈在燭芯
+
+  // 飛過的貓頭鷹（外觀第二輪）：每隻複製一份（變形目標權重各自的）、各自一個 AnimationMixer 拍翅；軌跡照電腦時間（magic.ts 的 owlAt）
+  const owls: { obj: THREE.Object3D; mixer: THREE.AnimationMixer | null }[] = [];
+  if (kit.owl) {
+    kit.owl.scene.updateMatrixWorld(true); // 節點本身有縮放，不先更新的話量到的是原始幾何大小
+    const box = new THREE.Box3().setFromObject(kit.owl.scene);
+    const span = Math.max(1e-6, box.max.x - box.min.x);
+    for (let i = 0; i < OWL_COUNT; i++) {
+      const body = kit.owl.scene.clone(true);
+      body.scale.setScalar(OWL_SPAN / span);
+      const obj = new THREE.Group();
+      obj.add(body);
+      obj.name = 'owl';
+      let mixer: THREE.AnimationMixer | null = null;
+      if (kit.owl.clip) {
+        mixer = new THREE.AnimationMixer(body);
+        mixer.clipAction(kit.owl.clip).play();
+        mixer.setTime(i * 0.17); // 拍翅錯開
+      }
+      obj.traverse((o) => (o.frustumCulled = false));
+      root.add(obj);
+      owls.push({ obj, mixer });
+    }
+  }
+  let lastT: number | null = null;
+
+  const update = (t: number) => {
+    lanterns.forEach((l, i) => {
+      const y = lanternBob(l, t) + plate;
+      if (lanternMesh) lanternMesh.setMatrixAt(i, m4.compose(pos.set(l.x, y, l.z), q.setFromAxisAngle(up, l.phase + t * 0.15), scl.set(LANTERN_SCALE, LANTERN_SCALE, LANTERN_SCALE)));
+      haloPos?.setXYZ(i, l.x, y + LANTERN_MID, l.z);
+    });
+    if (lanternMesh) lanternMesh.instanceMatrix.needsUpdate = true;
+    if (haloPos) haloPos.needsUpdate = true;
+    candles.forEach((c, i) => {
+      const y = candleBob(c, t) + plate;
+      if (candleMesh) candleMesh.setMatrixAt(i, m4.compose(pos.set(c.x, y, c.z), q.setFromAxisAngle(up, c.phase), scl.set(CANDLE_SCALE, CANDLE_SCALE, CANDLE_SCALE)));
+      candleHalo?.pos.setXYZ(i, c.x, y + CANDLE_TOP, c.z);
+    });
+    if (candleMesh) candleMesh.instanceMatrix.needsUpdate = true;
+    if (candleHalo) {
+      candleHalo.pos.needsUpdate = true;
+      candleHalo.mat.opacity = 0.72 + Math.sin(t * 7.3) * 0.05 + Math.sin(t * 11.1) * 0.04; // 燭火微微閃
+    }
+    if (owls.length) {
+      const now = Date.now() / 1000; // 貓頭鷹照電腦時間飛（不同步也可以，時間差不多位置就差不多）
+      const dt = lastT === null ? 0 : Math.min(0.1, Math.max(0, t - lastT));
+      owls.forEach((o, i) => {
+        const p = owlAt(i, now, layout);
+        o.obj.position.set(p.x, p.y + plate, p.z);
+        o.obj.rotation.set(0, p.yaw, p.bank, 'YXZ');
+        o.mixer?.update(dt);
+      });
+    }
+    lastT = t;
+  };
+  update(0);
+  return {
+    root,
+    update,
+    dispose() {
+      root.removeFromParent();
+      for (const o of owned) o.dispose();
+      for (const o of owls) o.mixer?.stopAllAction(); // 複製的貓頭鷹共用原件的幾何材質，由 disposeMagicKit 放
+    }
+  };
+}
+
+// ── 石板路（S229 外觀第二輪，主題 paving）：路面、人行道鋪 ambientCG 的石板貼圖，UV 照世界座標（相鄰的面接得起來） ──
+
+const pavingTextures = new Map<string, THREE.Texture>();
+/** 石板貼圖（相對 web/public/）：整個頁面共用一張、不釋放（兩張 512 小圖）；可重複鋪 */
+export function pavingTexture(file: string): THREE.Texture {
+  let tex = pavingTextures.get(file);
+  if (!tex) {
+    tex = new THREE.TextureLoader().load(`${import.meta.env.BASE_URL}${file}`);
+    tex.wrapS = tex.wrapT = THREE.RepeatWrapping;
+    tex.colorSpace = THREE.SRGBColorSpace;
+    tex.anisotropy = 4;
+    pavingTextures.set(file, tex);
+  }
+  return tex;
+}
+
+/** 幾何（已在世界座標）的 UV 改成世界 x、z ÷ tile：一張貼圖鋪 tile 那麼大，不同塊接在一起花紋連續 */
+export function worldUv(geo: THREE.BufferGeometry, tile: number): THREE.BufferGeometry {
+  const p = geo.getAttribute('position');
+  const uv = new Float32Array(p.count * 2);
+  for (let i = 0; i < p.count; i++) {
+    uv[i * 2] = p.getX(i) / tile;
+    uv[i * 2 + 1] = -p.getZ(i) / tile;
+  }
+  geo.setAttribute('uv', new THREE.BufferAttribute(uv, 2));
+  return geo;
+}
+
+/** 一片水平的石板地面（世界座標、朝上、y 0），給整片道路底用 */
+export function pavedPlane(minX: number, maxX: number, minZ: number, maxZ: number, tile: number): THREE.BufferGeometry {
+  const geo = new THREE.PlaneGeometry(maxX - minX, maxZ - minZ).rotateX(-Math.PI / 2).translate((minX + maxX) / 2, 0, (minZ + maxZ) / 2);
+  return worldUv(geo, tile);
+}
+
+/** 一串方塊（人行道緣）合成一塊、頂面鋪石板：位置大小同 addDecor 的 Decor（沒有旋轉） */
+export function pavedBoxes(items: { x: number; y: number; z: number; sx?: number; sy?: number; sz?: number }[], tile: number): THREE.BufferGeometry | null {
+  if (!items.length) return null;
+  const geos = items.map((it) => new THREE.BoxGeometry(it.sx ?? 1, it.sy ?? 1, it.sz ?? 1).translate(it.x, it.y, it.z));
+  const merged = mergeGeometries(geos);
+  for (const g of geos) g.dispose();
+  return merged ? worldUv(merged, tile) : null;
+}
+
+/**
+ * 市政廣場的學院城堡（原點在廣場中心、y 0 是街區面、正面朝 +z），占地照 cityHallBodies：
+ * [0] 主樓那塊放主塔（方塔加高窗尖頂、上面再疊一座六角尖塔）、四角圓塔加巫師帽尖頂、兩翼六角塔、四周城牆；
+ * [1] 柱廊與大台階那塊放兩座門樓夾著城門；[2] 後方（原本夜店那塊）放一座藏書塔。
+ * 每件都是 Castle Kit 零件拉伸後擺上去（同材質，場景會 mergeStatic 合成一塊）。
+ */
+export function makeMagicCastle(kit: MagicKit, bodies: Box[]): THREE.Group {
+  const g = new THREE.Group();
+  g.name = 'magic-castle';
+  const any = kit.parts.values().next().value as MagicPartMesh | undefined;
+  const mat = new THREE.MeshLambertMaterial({ map: any?.map ?? null });
+  const put = (part: MagicPart, x: number, y: number, z: number, sx: number, sy: number, sz: number, ry = 0) => {
+    const src = kit.parts.get(part);
+    if (!src) return 0;
+    const mesh = new THREE.Mesh(src.geo.clone(), mat);
+    mesh.position.set(x, y, z);
+    mesh.scale.set(sx, sy, sz);
+    mesh.rotation.y = ry;
+    mesh.castShadow = true;
+    mesh.receiveShadow = true;
+    g.add(mesh);
+    src.geo.computeBoundingBox();
+    return src.geo.boundingBox!.max.y * sy; // 這件的高度，往上疊用
+  };
+  // 往上疊一座塔：段落依序擺，回塔頂高度
+  const stack = (x: number, z: number, parts: [MagicPart, number, number, number][], ry = 0) => {
+    let y = 0;
+    for (const [part, sx, sy, sz] of parts) y += put(part, x, y, z, sx, sy, sz, ry);
+    return y;
+  };
+  const [main, front, back] = bodies;
+  if (main) {
+    const cx = (main.minX + main.maxX) / 2;
+    const cz = (main.minZ + main.maxZ) / 2;
+    const w = main.maxX - main.minX;
+    const d = main.maxZ - main.minZ;
+    // 主塔：方塔三節加高窗尖頂，頂上再疊一座細高的六角尖塔
+    const kw = Math.min(4.2, w * 0.32);
+    const kd = Math.min(3.4, d * 0.72);
+    const top = stack(cx, cz, [['squareBase', kw, 1.4, kd], ['squareWindows', kw, 1.3, kd], ['squareWindows', kw, 1.3, kd], ['squareTopRoof', kw * 1.04, 1.5, kd * 1.04]]);
+    const sw = kw * 0.42;
+    let y = top - 0.6;
+    for (let k = 0; k < 3; k++) y += put('hexMid', cx, y, cz, sw, 1.6, sw);
+    y += put('turretRoof', cx, y, cz, sw * 1.1, 2.2, sw * 1.1);
+    put('flag', cx, y - 0.1, cz, 1.1, 1.1, 1.1);
+    // 四角圓塔：塔身兩節、巫師帽尖頂、頂上小三角旗
+    const tr = Math.min(1.7, d * 0.36);
+    const corners: [number, number][] = [[main.minX + tr / 2, main.minZ + tr / 2], [main.maxX - tr / 2, main.minZ + tr / 2], [main.minX + tr / 2, main.maxZ - tr / 2], [main.maxX - tr / 2, main.maxZ - tr / 2]];
+    for (const [x, z] of corners) {
+      const h = stack(x, z, [['towerRound', tr, 1.6, tr], ['towerRound', tr * 0.92, 1.4, tr * 0.92], ['towerRoundRoof', tr * 0.95, 1.35, tr * 0.95]]);
+      put('pennant', x, h - 0.15, z, 0.8, 0.8, 0.8);
+    }
+    // 兩翼：主塔與角塔中間各一座六角塔
+    const wingX = (kw / 2 + (w / 2 - tr)) / 2;
+    for (const side of [-1, 1]) {
+      const hw = Math.min(1.5, d * 0.32);
+      stack(cx + side * wingX, cz - d * 0.15, [['hexBase', hw, 1.2, hw], ['hexMid', hw, 2, hw], ['hexMid', hw, 2, hw], ['turretRoof', hw * 1.05, 1.8, hw * 1.05]]);
+    }
+    // 城牆：主樓那塊四邊，角塔之間每段約 1.6 一節（牆原始 1 × 1.31 × 1，厚度壓成 0.45）
+    const wallH = 1.25;
+    const runs: [number, number, number, number][] = [
+      [main.minX + tr, main.maxX - tr, main.maxZ - 0.25, 0], // 南
+      [main.minX + tr, main.maxX - tr, main.minZ + 0.25, 0], // 北
+      [main.minZ + tr, main.maxZ - tr, main.minX + 0.25, 1], // 西
+      [main.minZ + tr, main.maxZ - tr, main.maxX - 0.25, 1] // 東
+    ];
+    for (const [a, b, at, vertical] of runs) {
+      const n = Math.max(1, Math.round((b - a) / 1.6));
+      const seg = (b - a) / n;
+      for (let i = 0; i < n; i++) {
+        const mid = a + seg * (i + 0.5);
+        if (vertical) put('wall', at, 0, mid, 0.45, wallH, seg);
+        else put('wall', mid, 0, at, seg, wallH, 0.45);
+      }
+    }
+  }
+  if (front) {
+    // 城門：兩座方門樓夾著城門，門樓頂是尖塔屋頂
+    const cx = (front.minX + front.maxX) / 2;
+    const cz = (front.minZ + front.maxZ) / 2;
+    const gw = Math.min(1.6, (front.maxZ - front.minZ) * 0.7);
+    const spread = (front.maxX - front.minX) / 2 - gw / 2 - 0.2;
+    for (const side of [-1, 1]) {
+      stack(cx + side * spread, cz, [['squareBase', gw, 1.3, gw], ['squareWindows', gw * 0.95, 1.2, gw * 0.95], ['spire', gw, gw * 1.1, gw]]);
+      put('banner', cx + side * (spread - gw / 2 - 0.02), 0.4, cz + gw / 2 + 0.02, 0.7, 0.75, 0.7, -Math.PI / 2);
+    }
+    put('gate', cx, 0, cz + 0.2, 3, 2.2, spread * 1.4, Math.PI / 2);
+    // 門楣上的牆把兩座門樓連起來
+    put('wall', cx, 2, cz, spread * 2 - gw, 0.55, 0.5);
+  }
+  if (back) {
+    // 藏書塔：後方一座方塔，門朝北
+    const cx = (back.minX + back.maxX) / 2;
+    const cz = (back.minZ + back.maxZ) / 2;
+    const bw = Math.min(back.maxX - back.minX, back.maxZ - back.minZ) * 0.8;
+    stack(cx, cz, [['squareDoor', bw, 1.5, bw], ['squareWindows', bw, 1.4, bw], ['squareMid', bw, 1.2, bw], ['spire', bw * 1.02, bw * 1.1, bw * 1.02]], Math.PI);
+  }
+  return g;
+}
+
+// ── 魔法樹的光球（S229 外觀第二輪，主題 decor 的 glow）：Quaternius「Tree Light」只有一張色票，光球是裡面的亮黃色塊 ──
+
+const glowMasks = new WeakMap<THREE.Texture, THREE.Texture | null>();
+/**
+ * 從色票做發光貼圖：只留偏黃的亮色（光球），其他塗黑，當 emissiveMap 用，樹幹就不會跟著亮。
+ * 色票還沒解碼好、或沒有 2D canvas（測試環境）回 null，呼叫端照沒發光畫。照色票快取。
+ */
+export function glowMask(map: THREE.Texture | null): THREE.Texture | null {
+  if (!map) return null;
+  if (glowMasks.has(map)) return glowMasks.get(map)!;
+  const img = map.image as CanvasImageSource & { width?: number; height?: number } | undefined;
+  if (typeof document === 'undefined' || !img || !img.width || !img.height) return null;
+  const c = document.createElement('canvas');
+  c.width = img.width;
+  c.height = img.height;
+  const ctx = c.getContext('2d');
+  if (!ctx) return null;
+  ctx.drawImage(img, 0, 0);
+  const data = ctx.getImageData(0, 0, c.width, c.height);
+  const d = data.data;
+  for (let i = 0; i < d.length; i += 4) {
+    const r = d[i]!, g = d[i + 1]!, b = d[i + 2]!;
+    const yellow = r > 150 && g > 110 && b < r * 0.7;
+    if (!yellow) d[i] = d[i + 1] = d[i + 2] = 0;
+  }
+  ctx.putImageData(data, 0, 0);
+  const tex = new THREE.CanvasTexture(c);
+  tex.flipY = map.flipY;
+  tex.colorSpace = THREE.SRGBColorSpace;
+  glowMasks.set(map, tex);
+  return tex;
+}

@@ -1,0 +1,29 @@
+# web/src/city/spells/
+
+S229 畫符施法的純函式核心（不碰 Three.js 物件、不碰 DOM），需求見主設計文件 `### S229`。滑鼠（按住右鍵畫）與鏡頭手勢（食指軌跡）都先變成一串螢幕座標點（y 往下），再進同一套辨識與形狀處理。
+
+## 檔案
+
+- `recognizer.ts`：$1 單筆畫辨識（重取樣 64 點、旋轉到指示角、縮放到 250 正方形、平移到原點、±45° 黃金分割搜尋）。**對外合約，其他模組照這個寫，簽名不要改**：
+  - `recognize(points): { shape, score }`，`shape` 是 `SpellShape`（直線、圓、閃電、三角、菱形、∞、螺旋、盾牌、愛心、星）或 `null`，`score` 0～1；低於門檻回 `null`（甲案：照樣飛、只有基本傷害）。
+  - `isTap(points)`：點一下（放基本光彈，不進辨識）。`recognize` 碰到點一下也回 `null`、分數 0。
+  - 直線不走 $1（被拉成正方形會變形）：先重取樣 16 點，頭尾連線夠直、最遠偏移夠小就是 `line`，方向不拘。
+  - 範本：圓（順／逆時針 × 4 個起點）、三角形（3 頂點 × 2 方向）、五角星一筆畫（5 起點 × 2 方向）、閃電（橫 Z 與直立 ⚡ 各 × 左右翻 × 反著畫）。範本產生器（`circleStroke` 等）有 export，測試也拿來產生假軌跡。
+- `strokeShape.ts`：「畫什麼飛什麼」，照原樣保留歪的形狀。
+  - `normalizeStroke`：以重心為中心、外框最大邊長 1，Douglas-Peucker 減到 ≤ 64 點（保留頭尾與轉角），座標仍是螢幕方向。
+  - `toLinePositions(points, size)` 給 `THREE.Line`（連續折線）；`toSegmentPositions` 給 `THREE.LineSegments`。都是 z=0、y 翻成往上，呼叫端再把這個平面轉到朝準心。
+  - 同步：`encodeStroke` 把**正規化後**的點 ×1000 取整數攤平成 `[x0, y0, x1, y1, …]`（誤差 ≤ 0.0005）；`decodeStroke` 丟掉非數字、奇數尾巴，最多收 256 點（別人的封包不可信）。
+- `testStrokes.ts`：只給測試用的假軌跡產生器（頂點抖動、逐點雜訊、旋轉、0.5～2 倍縮放、平移、亂畫）；`shapeMakers` 每種圖形一個產生器，`recognizer.test.ts` 直接用它。
+- `wandSpell.ts`：九格招式表 `SPELLS`（2026-12-08 使用者圖）、`isSelfSpell`（傳送、護盾、治癒、召喚：不發射、在自己身上生效）、冷卻 `COOLDOWN`、範圍 `RADIUS`、同步 `packSpell`／`parseSpells`（`SPELL_KINDS` 是線上索引，只往後加）。場景目前只接了推飛、冰霜、雷電、火焰爆炸、治癒，其他先只有光效（見主設計文件 S229 第 4 項收尾）。
+
+## 門檻怎麼調（都在 `recognizer.ts` 開頭）
+
+- `SCORE_THRESHOLD = 0.8`：$1 分數 = 1 − 平均點距 ÷ 半對角線。調高 → 亂畫更少被誤認、但手抖的圖形更常變 `null`；調低反之。手勢（鏡頭）雜訊比滑鼠大，若實測太常 `null` 先降到 0.75。
+- `LINE_MAX_DEVIATION = 0.12`：直線最遠偏移 ÷ 頭尾距離。弧線被當直線就調低。
+- `LINE_MIN_STRAIGHTNESS = 0.8`（未 export）：排除來回畫同一條線。
+- `TAP_MAX_LENGTH = 24`（像素）、`TAP_MIN_POINTS = 3`：點一下的判定，跟螢幕像素有關；手勢軌跡若是 0～1 正規化座標，呼叫端要先乘上畫面尺寸再進來。
+- 調完跑 `npx vitest run src/city/spells`：每種圖形 60 筆加雜訊辨識率要 ≥ 90%、亂畫 200 筆回 `null` 要 ≥ 80%。新增圖形就加範本產生器、`TEMPLATES` 與 `testStrokes.ts` 的 `shapeMakers`。
+
+## 目前實測（2026-12-08，每種 1000 筆）
+
+一般雜訊：直線、圓、三角 100%，星 99.7%，閃電 99.5%（失敗都是 `null`、沒有互相認錯）。重雜訊（頂點抖 10%、旋轉 ±45°）：星 95.2%、閃電 96.1%，其他 100%。亂畫 96.4% 回 `null`（誤認多是閃電 2.1%）。

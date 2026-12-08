@@ -14,10 +14,11 @@ export const SUMMON_SLOTS = [
 export const HORSE_SLOT = { kind: 'horse', label: '🐎 馬' } as const;
 export type SummonKind = (typeof SUMMON_SLOTS)[number]['kind'] | 'horse';
 type SummonItem = { kind: SummonKind; label: string; note?: string };
-// 巨人城（S233，`titan`）只有馬
-export const summonSlots = (horse: boolean, titan = false): readonly SummonItem[] => {
+// 巨人城（S233，`titan`）只有馬；S229：extras false（魔法城）拿掉 UFO 那格，格數變了角度跟著重排
+export const summonSlots = (horse: boolean, titan = false, extras = true): readonly SummonItem[] => {
   if (titan) return [HORSE_SLOT];
-  return horse ? [...SUMMON_SLOTS, HORSE_SLOT] : SUMMON_SLOTS;
+  const base: readonly SummonItem[] = extras ? SUMMON_SLOTS : SUMMON_SLOTS.filter((s) => s.kind !== 'ufo');
+  return horse ? [...base, HORSE_SLOT] : base;
 };
 
 // 「一般私家車」那格從這幾款隨機挑（名稱同場景的 VEHICLES）；計程車、貨車、警車不是私家車，超跑、AE86、機車不算一般

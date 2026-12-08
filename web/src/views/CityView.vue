@@ -96,6 +96,7 @@ import { layoutCity, type Building } from '@/city/layout';
 import { cityTeamFromQuery, resolveTeamCity, teamIssues } from '@/city/teamCity';
 import { CITY_THEMES, type CityTheme } from '@/city/cityThemes';
 import { CYBER_LABELS } from '@/city/cyberArms';
+import { COOLDOWN, MAX_SPELLS, parseSpells, SPELLS, type SpellKind } from '@/city/spells/wandSpell'; // S229 魔杖施法同步
 import { isGrand, MIN_FLOORS, parseRebuilds, type Offset, type Rebuild } from '@/city/rebuild';
 import { FLASH_SECONDS } from '@/city/rebuildGame';
 import { HIDDEN_STALE_AFTER, IDLE_EVERY, parseChat, parsePeer, parsePing, type Ping, type PingKind, STALE_AFTER, type PeerMode } from '@/city/peers';
@@ -525,6 +526,24 @@ const driveHintShown = ref(false);
 const wanted = ref({ stars: 0, evading: false }); // 通緝（S56）
 const combinerView = ref<{ names: (string | null)[]; left: number | null; running: boolean } | null>(null); // 合體出擊報到名單（S207）
 const COMBINER_SLOTS = ['頭胸・噴射機', '手・裝甲車', '腳・鑽頭戰車'];
+const skyCarDestination = ref<Parameters<CityScene['skyCarTelemetry']>[0]>('');
+const skyCarControls = [
+  { id: 'forward', label: '前進' }, { id: 'back', label: '後退' },
+  { id: 'left', label: '左轉' }, { id: 'right', label: '右轉' },
+  { id: 'up', label: '上升' }, { id: 'down', label: '下降' },
+] as const;
+function pressSkyCarControl(event: PointerEvent, control: typeof skyCarControls[number]['id']) {
+  (event.currentTarget as HTMLElement).setPointerCapture(event.pointerId);
+  scene.value?.setSkyCarTouch(event.pointerId, control);
+}
+function releaseSkyCarControl(event: PointerEvent) {
+  scene.value?.setSkyCarTouch(event.pointerId, null);
+}
+const skyCarHud = ref<ReturnType<CityScene['skyCarTelemetry']>>(null);
+const skyCarHudTimer = PLAY ? setInterval(() => {
+  skyCarHud.value = scene.value?.skyCarTelemetry(skyCarDestination.value) ?? null;
+}, 200) : undefined;
+onBeforeUnmount(() => clearInterval(skyCarHudTimer));
 const pilotHud = ref<PilotHud | null>(null); // 合體後駕駛中（S207 第 3 段）
 const PILOT_ROLE_NAMES = { head: '頭胸', arms: '手', legs: '腳' } as const;
 const PILOT_HELP = { legs: 'W／S 前進後退 · A／D 轉身 · Shift 衝刺 · 空白鍵 跺地震波', arms: '左鍵 揮拳（按住蓄力、放開重拳）· 右鍵 左手砲彈', head: '滑鼠 轉頭瞄準（拳頭打向瞄準處）' } as const;
@@ -657,21 +676,38 @@ const pingWheel = ref<PingKind | null | undefined>(undefined); // 標記輪盤�
 const summonWheel = ref<SummonKind | null | undefined>(undefined); // 叫車輪盤（S144）：undefined 是沒開、null 是在中間（放開叫我的車）
 // 調查兵團角色（S197）多一格馬，格數變了角度跟著重排（場景用同一份 summonSlots）
 const SUMMON_ITEMS = computed(() => {
-  const slots = summonSlots(isScout(auth.user), cityTheme.value.walled); // 巨人城（S233）只有馬
+  const slots = summonSlots(isScout(auth.user), cityTheme.value.walled, cityTheme.value.extras); // 巨人城（S233）只有馬
   return slots.map((s, i) => ({ ...s, style: { left: `${50 + 36 * Math.sin(summonAngle(i, slots.length))}%`, top: `${50 - 36 * Math.cos(summonAngle(i, slots.length))}%` } }));
 });
 const scoped = ref(false);
 // 命中標記（S35 射擊回饋）：每次打中加一（換 key 重播），kill 是打倒
 const hitMark = ref({ n: 0, kill: false });
+// S229 魔杖：放出去的招式名（準心下方閃一下）、愛心治癒冷卻到幾點（Date.now 毫秒）
+const spellCast = ref<{ n: number; text: string; cool: boolean } | null>(null);
+const healUntil = ref(0);
+const healLeft = ref(0);
+let healTimer: ReturnType<typeof setInterval> | null = null;
+function onSpell(kind: SpellKind, left: number) {
+  const label = kind === 'tap' ? '' : left > 0 ? `${SPELLS[kind].label}冷卻中 ${left} 秒` : SPELLS[kind].label;
+  if (label) spellCast.value = { n: (spellCast.value?.n ?? 0) + 1, text: label, cool: left > 0 };
+  if (kind === 'heart' && left === 0) healUntil.value = Date.now() + (COOLDOWN.heart ?? 0) * 1000;
+  healLeft.value = Math.max(0, Math.ceil((healUntil.value - Date.now()) / 1000));
+  if (healLeft.value && !healTimer) healTimer = setInterval(() => {
+    healLeft.value = Math.max(0, Math.ceil((healUntil.value - Date.now()) / 1000));
+    if (!healLeft.value && healTimer) (clearInterval(healTimer), (healTimer = null));
+  }, 250);
+}
+onBeforeUnmount(() => healTimer && clearInterval(healTimer));
 // 選盤四格：上拳頭、右手槍、下步槍、左狙擊槍（跟 wheelSlot 一樣）
 // 每格照角度排一圈（跟 wheelSlot 的判斷一樣），離中心 34%
 // S35 起七格：盤放大、格子縮小，相鄰兩格才不會疊在一起
 // 調查兵團角色（S197）多一格立體機動裝置，格數變了角度跟著重排（場景的 wheelSlot 用同一份 wheelSlots）
 const WHEEL_ITEMS = computed(() => {
-  const slots = wheelSlots(isScout(auth.user), cityTheme.value.walled); // 巨人城（S233）只有立體機動裝置
+  const slots = wheelSlots(isScout(auth.user), cityTheme.value.walled, cityTheme.value.wand); // 巨人城（S233）只有立體機動裝置
   return slots.map((w, i) => ({ w, style: { left: `${50 + 36 * Math.sin(wheelAngle(i, slots.length))}%`, top: `${50 - 36 * Math.cos(wheelAngle(i, slots.length))}%` } }));
 });
-const weaponLabels = computed(() => (cityTheme.value.neon ? CYBER_LABELS : WEAPON_LABELS)); // AI 城的武器名（cyberArms.ts）
+const WAND_LABELS = { ...WEAPON_LABELS, pistol: '魔杖' }; // S229 魔法城：內部還是手槍，只換名字
+const weaponLabels = computed(() => (cityTheme.value.neon ? CYBER_LABELS : cityTheme.value.wand ? WAND_LABELS : WEAPON_LABELS)); // AI 城的武器名（cyberArms.ts）
 const weaponName = (w: WheelPick) => (w === 'odm' ? ODM_LABEL : weaponLabels.value[w]);
 // 彈匣 / 備彈（S73 起備彈無限）；火神機砲沒有彈匣（S74）只顯示 ∞
 const ammoText = (g: Gun) => (MAG[g] === Infinity ? '∞' : `${ammo.value[g] ?? 0} / ∞`);
@@ -862,6 +898,7 @@ onMounted(async () => {
     ping: (kind, at) => sendPing(kind, at),
     scope: (on) => (scoped.value = on),
     hitMarker: (kill) => (hitMark.value = { n: hitMark.value.n + 1, kill }),
+    spell: onSpell,
     charge: power => { grenadeCharge.value = power; },
     weapon: (w, a, re) => {
       weapon.value = w;
@@ -1606,6 +1643,21 @@ function openHopIncident(){
   peachSession.locked=false;peachSession.tab='hop';setPhone(true);
   void nextTick(()=>phoneRef.value?.openApp('hop'));
 }
+const mapDestination = ref<string | null>(null);
+watch(layout, (next) => {
+  if (mapDestination.value?.startsWith('building:') && !next.buildings.some((building) => 'building:' + building.key === mapDestination.value)) {
+    mapDestination.value = null;
+  }
+});
+
+async function startSkyCarAssist(target: NonNullable<Parameters<CityScene['startSkyCarAssist']>[0]>) {
+  setMap(false);
+  await nextTick();
+  if (!scene.value?.startSkyCarAssist(target)) {
+    message.warning('請先放開飛行操縱，等車身穩定後再試。');
+  }
+}
+
 function setMap(open: boolean) {
   if (open) phoneOpen.value = false;
   mapOpen.value = open;
@@ -1883,6 +1935,7 @@ function receiveCityEvent(e: CityEvent) {
   // 別人開飛機撞倒的樓（S63）：照樣倒，砸到自己算他的
   for (const k of parseCollapses(e.data, (key) => layout.value.buildings.some((b) => b.key === key) || !!scene.value?.hasLandmark(key))) scene.value?.collapse(k, e.from); // 城外地標（聖地、基地，S128）也收
   for (const s of parseShots(e.data)) scene.value?.ghostShot(s);
+  for (const s of parseSpells(e.data)) scene.value?.ghostSpell(s); // S229 別人的魔法：照他畫的形狀飛
   const tires = parseTires(e.data, connectionId() ?? -1);
   if (tires) scene.value?.flatTires(tires);
   // 別人點的光明燈（S38-2）：主機收下，帳號用連線上的、不信內容
@@ -1911,6 +1964,7 @@ let pendingPoliceHits: PoliceHit[] = []; // 打到別人的警察（2026-11-03�
 let pendingBooms: [number, number, number][] = []; // 自己的火箭爆炸（S35），別人照著畫爆炸動畫
 let pendingCollapses: string[] = []; // 自己開飛機撞倒的樓（S63）
 let pendingShots: ShotWire[] = []; // 自己剛發射的火箭、丟出去的手榴彈（S35），別人照著畫彈道
+let pendingSpells: number[][] = []; // S229 自己放的魔法（packSpell：圖形＋筆畫），別人照著畫
 // 別人（連線編號:武器）上次打中自己的時間，擋太快的
 const lastHits = new Map<string, HitBudget>();
 // 被鎖定警告（2026-11-12 使用者要求，不要聲音）：誰在鎖自己（連線編號 → 等級），照最高的顯示；他的下一則沒帶 lw、離開就解除
@@ -1960,6 +2014,7 @@ function publishPresence() {
     ab?: [number, number, number][]; // 防空砲空爆（2026-11-17）
     cl?: string[];
     sh?: ShotWire[];
+    sp?: number[][]; // S229 魔杖施法（packSpell）
     rv?: unknown; // 自己的搶購賽事件（用道具、搶、推人）
     hl?: [number, number, number, number, 0 | 1];
     rd?: ReturnType<typeof sc.raidSnapshot>;
@@ -2017,6 +2072,8 @@ function publishPresence() {
   if (rv) state.rv = rv; // 一定送（同 ab）：送不出去的這幾個事件就算了
   pendingShots.push(...sc.takeShots());
   if (pendingShots.length) state.sh = pendingShots.slice(0, MAX_HITS);
+  pendingSpells.push(...sc.takeSpells());
+  if (pendingSpells.length) state.sp = pendingSpells.slice(0, MAX_SPELLS);
   if (pendingLamp !== null) state.lp = pendingLamp;
   if (pendingCandle !== null) state.cp = pendingCandle;
   // 燒完的蠟燭收掉（燭台的火跟著少一根）
@@ -2050,7 +2107,7 @@ function publishPresence() {
     if (rush) sendCity({ rush });
   }
   // 有打中人時一定送（兩拳的內容可能一模一樣，照「沒變就不送」會晚一秒才到）
-  if (!traffic && !state.hit && !state.ph && !state.bm && !state.cl && !state.sh && !state.rv && state.lp === undefined && state.cp === undefined && json === lastSent && now - sentAt < IDLE_EVERY * 1000) return;
+  if (!traffic && !state.hit && !state.ph && !state.bm && !state.cl && !state.sh && !state.sp && !state.rv && state.lp === undefined && state.cp === undefined && json === lastSent && now - sentAt < IDLE_EVERY * 1000) return;
   if (!sendCity(traffic ? { ...state, t: traffic } : state)) return;
   pending = pending.slice(MAX_EVENTS);
   pendingHits = pendingHits.slice(MAX_HITS);
@@ -2058,6 +2115,7 @@ function publishPresence() {
   pendingBooms = pendingBooms.slice(MAX_HITS);
   pendingCollapses = pendingCollapses.slice(MAX_COLLAPSES);
   pendingShots = pendingShots.slice(MAX_HITS);
+  pendingSpells = pendingSpells.slice(MAX_SPELLS);
   if (state.lp !== undefined) pendingLamp = null;
   if (state.cp !== undefined) pendingCandle = null;
   lastSent = json;
@@ -2139,6 +2197,8 @@ onBeforeUnmount(offChange);
           <template v-else>
             <template v-if="cookView" /><!-- 料理中按鍵說明在料理 HUD 右側，頂端這條會被訂單票蓋住 -->
             <span v-else-if="view2d || viewRetro || retroLabOn" class="walk-hint">WASD／方向鍵移動 · Shift 跑步 · 滾輪 縮放 · F 上下車 · 按住 C 叫車輪盤 · R 電梯／換彈 · T 手機 · M 地圖 · 左鍵 朝滑鼠攻擊 · 按住 Tab 換武器 · E 開滑鼠指的工單 · Enter 聊天 · 按住 Alt 標記（G 問號 · B 前往這裡）</span>
+            <!-- S229 魔法城：只有魔杖，右鍵是畫符 -->
+            <span v-else-if="cityTheme.wand" class="walk-hint">WASD／方向鍵移動 · Shift 跑步 · 空白鍵 跳 · V 切換視角 · 左鍵 光彈 · 按住右鍵畫符、放開施法（直線推飛 · 圓圈定身 · 閃電落雷 · 三角爆炸 · 星星追蹤） · T 手機 · M 地圖 · E 開對到的工單 · Enter 聊天 · Esc 放開滑鼠</span>
             <span v-else class="walk-hint">WASD／方向鍵移動 · Shift 跑步 · 空白鍵 跳 · V 切換視角 · F 上下車 · 按住 C 叫車輪盤 · R 電梯／換彈 · T 手機 · M 地圖 · 左鍵 攻擊 · 按住 Tab 換武器 · 右鍵 狙擊鏡 · E 開對到的工單 · Enter 聊天 · 按住 Alt 標記（G 問號 · B 前往這裡） · Esc 放開滑鼠</span>
             <n-button v-if="!cookView" :theme-overrides="cityButtonTheme" size="small" data-testid="walk-exit" @click="exitWalk">回到俯瞰（Q）</n-button>
           </template>
@@ -2267,6 +2327,26 @@ onBeforeUnmount(offChange);
         </div>
         <div v-if="lockWarn && cityMode === 'walk' && !dead" :class="['lock-warn', `lock-warn--${lockWarn}`]" role="alert" data-testid="city-lock-warn">{{ LOCK_WARN_TEXT[lockWarn] }}</div>
         <div v-if="lockWarn >= 2 && cityMode === 'walk' && !dead" class="lock-edge" aria-hidden="true" />
+        <div v-if="skyCarHud && cityMode === 'walk' && !dead && !mapOpen && !phoneOpen"
+          class="sky-car-hud" aria-label="飛天車儀表" data-testid="sky-car-hud">
+          <strong>{{ skyCarHud.assisted ? '輔助飛行中 · 操縱即可接管' : skyCarHud.landed ? '已著陸' : '飛行中' }}</strong>
+          <span>地速 {{ skyCarHud.speed }} km/h</span>
+          <span>距下方表面 {{ skyCarHud.clearance }} m</span>
+          <span>升降速度 {{ skyCarHud.verticalSpeed }} m/s</span>
+          <span>航向 {{ skyCarHud.heading }}°</span>
+          <span v-if="skyCarHud.destination" class="sky-car-destination">
+            {{ skyCarHud.destination.label }} · {{ skyCarHud.destination.distance }} m · 方位 {{ skyCarHud.destination.bearing }}°
+          </span>
+          <span>{{ skyCarHud.landed ? '空白鍵起飛 · F 下車' : 'Shift 下降 · 著陸後按 F 下車' }}</span>
+        </div>
+        <div v-if="skyCarHud && cityMode === 'walk' && !dead && !mapOpen && !phoneOpen"
+          class="sky-car-touch" aria-label="飛天車觸控">
+          <button v-for="control in skyCarControls" :key="control.id" type="button"
+            @pointerdown.stop.prevent="pressSkyCarControl($event, control.id)"
+            @pointerup.stop="releaseSkyCarControl" @pointercancel="releaseSkyCarControl"
+            @lostpointercapture="releaseSkyCarControl">{{ control.label }}</button>
+          <button type="button" :disabled="!skyCarHud.landed" @click.stop="scene?.exitSkyCarFromTouch()">下車</button>
+        </div>
         <div v-if="pilotHud && cityMode === 'walk'" class="pilot-hud" role="status" data-testid="city-pilot">
           <div class="pilot-panel">
             <div class="pilot-row"><span class="pilot-label">機體</span><div class="pilot-bar"><div class="pilot-fill pilot-fill--hp" :style="{ width: `${(pilotHud.hp / pilotHud.maxHp) * 100}%` }" /></div><span>{{ pilotHud.hp }}</span></div>
@@ -2297,6 +2377,7 @@ onBeforeUnmount(offChange);
           <div class="hp-bar" :class="{ 'hp-bar--low': hp <= 40 }" :style="{ width: `${(hp / MAX_HP) * 100}%` }" />
         </div>
         <div v-if="hurtFlash" :key="hurtFlash" class="hurt-flash" :class="{ 'hurt-flash--crash': hurtByCrash }" aria-hidden="true" data-testid="city-hurt" />
+        <div v-if="spellCast && cityMode === 'walk'" :key="'sp' + spellCast.n" class="spell-cast" :class="{ 'spell-cast--cool': spellCast.cool }" data-testid="city-spell-cast">{{ spellCast.text }}</div>
         <div v-if="hitMark.n && cityMode === 'walk'" :key="hitMark.n" class="hit-mark" :class="{ 'hit-mark--kill': hitMark.kill }" data-testid="city-hit" />
         <div v-if="healFlash" :key="`heal-${healFlash}`" class="heal-flash" />
         <!-- 狙擊鏡（S35-3）：圓形視野外面塗黑、中間十字 -->
@@ -2311,7 +2392,7 @@ onBeforeUnmount(offChange);
             :class="{ 'wheel-slot--on': wheel === it.w }"
           >
             <div class="wheel-name">{{ weaponName(it.w) }}</div>
-            <div v-if="it.w !== 'odm' && isGun(it.w)" class="wheel-ammo">{{ ammoText(it.w) }} 發</div>
+            <div v-if="it.w !== 'odm' && isGun(it.w) && !cityTheme.wand" class="wheel-ammo">{{ ammoText(it.w) }} 發</div>
             <div v-else-if="it.w === 'odm'" class="wheel-ammo">右鍵射繩・左鍵雙刀</div>
           </div>
         </div>
@@ -2337,7 +2418,7 @@ onBeforeUnmount(offChange);
         <div v-if="cityMode === 'walk' && !rebuildHud && !kaiju?.mine && !dead && !cookView && (!piloting || inCar) && weapon !== 'punch'" class="weapon-label" data-testid="city-weapon">
           <template v-if="sanctuary">聖地裡武器收起來了</template>
           <template v-else-if="inOffice">OFFICE 裡武器收起來了</template>
-          <template v-else>{{ weaponLabels[weapon] }}<template v-if="isGun(weapon)"> · {{ reloading ? (cityTheme.neon ? '散熱中…' : '換彈匣中…') : ammoText(weapon) }}</template></template>
+          <template v-else>{{ weaponLabels[weapon] }}<template v-if="cityTheme.wand"> · {{ healLeft ? `治療 ${healLeft} 秒` : '治療可用' }}</template><template v-if="isGun(weapon) && !cityTheme.wand"> · {{ reloading ? (cityTheme.neon ? '散熱中…' : '換彈匣中…') : ammoText(weapon) }}</template></template>
         </div>
         <div v-if="cityMode === 'walk' && locked && !dead && !sanctuary && (!piloting || inCar) && weapon === 'grenade' && !reloading && wheel === undefined" class="grenade-aim" :class="{ 'grenade-aim--car': inCar, 'grenade-aim--full': grenadeCharge !== null && grenadeCharge >= 1 }">
           <svg v-if="grenadeCharge !== null" viewBox="0 0 48 48" class="charge-ring" data-testid="grenade-charge" role="progressbar" aria-label="手榴彈投擲蓄力" :aria-valuenow="Math.round(grenadeCharge * 100)" :aria-valuemin="0" :aria-valuemax="100">
@@ -2496,7 +2577,7 @@ onBeforeUnmount(offChange);
           </div>
           <transition name="fade">
             <div v-if="(carHint || (promptAlone && promptLabel)) && !dead && !templeOpen && (!piloting || driveHintShown)" class="car-hint" data-testid="car-hint">
-              {{ promptLabel ?? (carHint ? CAR_HINT_TEXT[carHint] : '') }}
+              {{ promptLabel ?? (carHint === 'pilot' && cityTheme.neon ? 'W／S 前後 · A／D 轉向 · 空白鍵 上升 · Shift 下降 · 著陸後按 F 下車' : carHint ? CAR_HINT_TEXT[carHint] : '') }}
             </div>
           </transition>
           <div v-if="cityMode === 'walk' && !rebuildHud && carHint !== 'gunnery' && !locked && !cookView && !view2d && !viewRetro && !retroLabOn && !phoneOpen && !mapOpen && !templeOpen && !gossipOpen && !ps6Open && !workOpen && !arcadeSession && !studyDockOpen && !carModOpen && !quitCalcOpen && !springBoardOpen && !springScanning && !dead" class="walk-resume" data-testid="walk-resume">點一下繼續走 · Q 回到俯瞰</div>
@@ -2537,6 +2618,8 @@ onBeforeUnmount(offChange);
         <city-phone
           ref="phoneRef"
           v-if="phoneOpen"
+          :ar="cityTheme.neon"
+          @map="setMap(true)"
           :minute="peachMinute"
           :game-day="peachDay"
           :connected="peachConnected"
@@ -2580,6 +2663,13 @@ onBeforeUnmount(offChange);
         </city-phone>
         <city-map
           v-if="mapOpen"
+          :neon="cityTheme.neon"
+          :destination="mapDestination"
+          @destination="mapDestination = $event"
+          @ar="setPhone(true)"
+          :air-target="skyCarDestination"
+          @air-target="skyCarDestination = $event"
+          @assist="startSkyCarAssist"
           :scene="scene"
           :layout="layout"
           :dimmed="dimmed"
@@ -2596,7 +2686,7 @@ onBeforeUnmount(offChange);
         <city-speedometer v-if="PLAY" :scene="scene" @visible="(v: boolean) => (speedoShown = v)" />
         <city-chat v-if="PLAY" :bottom="chatBottom" :lines="chatLines" :open="chatOpen" @send="sendChat" @close="chatOpen = false" />
         <city-wanted v-if="PLAY" :stars="wanted.stars" :evading="wanted.evading" />
-        <city-kill-feed v-if="PLAY" :lines="killLines" :neon="cityTheme.neon" />
+        <city-kill-feed v-if="PLAY" :lines="killLines" :neon="cityTheme.neon" :wand="cityTheme.wand" />
 
         <!-- 左上角（S75 城市填滿視窗，標題列拿掉）：俯瞰時篩選與統計，下面接在線名單 -->
         <div class="top-left">
@@ -3728,6 +3818,12 @@ onBeforeUnmount(offChange);
   border-radius: 3px;
   white-space: nowrap;
 }
+/* S229 回血數字（螺旋治療） */
+.city-heal-tag {
+  background: rgba(30, 160, 80, 0.9);
+  font-size: 16px;
+  box-shadow: 0 0 12px rgba(93, 255, 138, 0.8);
+}
 /* 落進樹叢彈出的補血零食（S36-6）：吃到什麼、補了多少 */
 .city-snack-tag {
   background: rgba(46, 125, 50, 0.85);
@@ -4224,5 +4320,46 @@ onBeforeUnmount(offChange);
 }
 .labor-hud-hint {
   color: #94a3b8;
+}
+
+.sky-car-hud {
+  position: absolute;
+  top: 65px;
+  left: 16px;
+  display: grid;
+  grid-template-columns: repeat(2, auto);
+  gap: 4px 14px;
+  padding: 8px 12px;
+  color: #ddfff8;
+  background: #10262bea;
+  border: 1px solid #589f97;
+  font-size: 12px;
+  font-variant-numeric: tabular-nums;
+  pointer-events: none;
+}
+.sky-car-hud .sky-car-destination,
+.sky-car-hud strong,
+.sky-car-hud span:last-child { grid-column: 1 / -1; }
+
+.sky-car-touch { display: none; }
+@media (any-pointer: coarse) {
+  .sky-car-touch {
+    position: absolute;
+    bottom: 18px;
+    right: 18px;
+    display: grid;
+    grid-template-columns: repeat(2, minmax(48px, auto));
+    gap: 6px;
+    z-index: 3;
+  }
+  .sky-car-touch button {
+    min-height: 44px;
+    color: #e4fff9;
+    background: #10262bf0;
+    border: 1px solid #589f97;
+    touch-action: none;
+    user-select: none;
+  }
+  .sky-car-touch button:disabled { opacity: .5; }
 }
 </style>

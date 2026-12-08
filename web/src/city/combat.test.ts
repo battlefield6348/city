@@ -282,4 +282,9 @@ describe('爆炸的死法（2026-11-25）', () => {
     expect(wheelSlot(0, -50, wheelSlots(false, true))).toBe('odm');
     expect(wheelSlots(false, false)).toEqual(wheelSlots(false));
   });
+  it('wheelSlots：魔法城（S229）只有魔杖一格，往哪邊都選到它', () => {
+    const one = wheelSlots(true, false, true);
+    expect(one).toEqual(['pistol']);
+    for (const [dx, dy] of [[0, -50], [50, 0], [0, 50], [-50, 0]] as const) expect(wheelSlot(dx, dy, one)).toBe('pistol');
+  });
 });

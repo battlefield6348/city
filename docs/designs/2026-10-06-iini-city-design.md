@@ -3435,6 +3435,38 @@ headless（SwiftShader）基準：3D 城中心 4.5 FPS（每格 209 ms，其中 
   2. 手勢測試頁：獨立頁面開鏡頭、畫出手指軌跡與辨識結果，確認準度與延遲。
   3. 魔法城外觀：`magic` 主題、拿掉景點與車流、建築與街景換魔法風（找 CC0 模型，不自己拼幾何）。
   4. （1～3 完成後）接進城市：魔杖取代所有武器、右鍵畫符、飛行與命中效果、多人同步、鏡頭輸入開關。
+- 改版需求（使用者 2026-12-08 貼的規格）：原創英式魔法奇幻城市；只保留市區與步行探索；暫時移除所有交通工具與交通功能（保留擴充能力）；重新規劃住宅區、商業區、中央廣場、魔法學院、公共綠地；哥德式、維多利亞式、中世紀奇幻元素（尖塔、鐘樓、石造拱門、彩繪玻璃、歪斜屋頂、復古商店招牌）；懸浮燈籠、魔法水晶、發光植物、符文石磚、魔法粒子；統一比例、材質、色彩、光影。
+- 決策（使用者 2026-12-08）：
+  - **機場換成傳送門**：推翻「只留市區與機場」——機場拿掉，城門口放一座傳送門，按 E 選要去的城市（沿用 S225 換城）。叫車輪盤、我的車、腳踏車與所有載具都關，走 `CityTheme` 參數，之後要加馬車、掃帚再開。
+  - **分區走甲案**：工單建築照舊（一個 Epic 一個街區、一張單一棟），依工單類型或點數決定蓋成哪一區的樣子（小單住宅歪屋頂小屋、大單商店街復古招牌與彩繪玻璃）；中央廣場與學院城堡固定在市中心，外圍加公共綠地。不做固定分區地圖（乙案，要重寫共用的配置邏輯）。
+- 小任務（續）：
+  5. 外觀第二輪：石板路、魔法樹、浮空蠟燭、貓頭鷹。
+  6. 外觀第三輪：傳送門取代機場、關所有載具；依工單分住宅／商店街外觀；中央廣場與外圍綠地；哥德／維多利亞元素、魔法水晶、發光植物、符文石磚、魔法粒子；統一比例材質色彩光影。
+  8. 光束對決（使用者 2026-12-08 要）：兩個玩家同時用直線光束瞄準對方時，光束在半空對撞卡住變成拔河，連點滑鼠把光球推向對方，推到的人被擊飛；多人同步，魔杖第 4 項完成後再做。
+  9. 星形・召喚改「銀光守護獸」（使用者 2026-12-08）：星星炸開衝出銀藍半透明發光的守護獸撞開路上敵人；動物先用貓頭鷹模型（使用者沒指定，之後可換鹿、狼）。
+  7. 待決定：城堡名牌（目前寫「市政廣場」）、冒險者公會入口放哪、城堡要不要能進去。
+- 第 3 項實作紀錄（2026-12-08，魔法城外觀，待使用者驗收）：
+  - 主題 `magic`（前端選單「魔法學院城」、後端 `user.Themes`）：牆乘暖米色石頭（`wallTint`）、窗光燭火橘、固定 20:00、不下雨雪也不落葉、天空往深靛藍 `#1c1a3c` 混；只留市區與機場（`attractions` 關掉之外新加 `base`／`home`／`club` 三個開關，軍事基地、住家、夜店都不放），`traffic` 關掉：沒有車流、摩托車停車點、停車場補車與紅綠燈，只留走路的居民。主題差異一律走 `CityTheme` 欄位。
+  - 外觀：工單大樓頂上加 Kenney Castle Kit 的尖塔屋頂（五層以上四角角樓、九層以上插旗、三層以上門那面兩面長旗；Kenney 住宅本來就是斜屋頂，只插小旗）；路燈換成浮空燈籠（Graveyard Kit `lantern-glass`，照路燈位置浮在半空上下飄、燭火色發光加光暈）；市政大樓換成 Castle Kit 零件組的學院城堡（主塔、四角圓塔巫師帽尖頂、兩翼六角塔、城牆、城門、後方藏書塔）。沒有用任何既有作品的名字、校徽、學院或咒語名。
+  - 模型來源與授權：Kenney Castle Kit 2.0（https://kenney.nl/assets/castle-kit，CC0，從 https://opengameart.org/content/castle-kit 下載，只放用到的 18 檔）、Kenney Graveyard Kit 5.0（https://kenney.nl/assets/graveyard-kit，CC0，從 https://opengameart.org/content/graveyard-kit 下載，只放燈籠兩款與蠟燭）；登記進 `docs/city-asset-registry.json`／`.md`（順手照 JSON 重算授權統計）。
+  - shortcut：屋頂零件同賽博龐克裝飾（不倒塌、點不到、打不到、篩選不變淡、2D 不畫）；看不見的路燈桿、紅綠燈桿照舊擋人；警察追捕沒關（魔杖接進來後再看）；建築本體仍是 Kenney 城市大樓染色加尖塔，不是整棟換成城堡塔樓。下一步：浮空蠟燭（`candle` 已載）、貓頭鷹、整棟換塔樓。
+  - 驗證：`go test ./internal/user/`（加 magic 主題建立）、`gofmt`、`go vet` 通過；`npm test` 1625 過、1 個失敗是平行的手勢 agent 新加的 `public/mediapipe` 還沒登記素材清冊；`VITE_PLAY_MODE=on npm run build` 通過；瀏覽器在 `iini` 開發庫建臨時團隊設 magic、看 `/city?team=<id>` 俯瞰、城堡近拍、走進街景（截圖 `.screenshots/s229-magic-orbit.png`、`s229-magic-castle.png`、`s229-magic-street.png`），確認沒有住家、夜店、軍事基地、景點、車流，時鐘 20:00、天氣全 0；測試團隊與帳號已還原。**沒測**：機場換城、雙人、效能（有 GPU 的機器）。
+  - 指南影響：無需更新。非城市的改動只有成員管理團隊主題下拉多一個選項（只有管理員）與 `/api/teams` 多收一個主題值；`check-guide-impact --base 13bf08d6` 核對 `articles.ts`／`tours.ts`／`operationDemos.ts`／`practiceSession.ts`／`access.ts`，都沒有團隊或城市主題的教學。
+- 第 5 項實作紀錄（2026-12-08，外觀第二輪＋關掉額外玩法，待使用者驗收）：
+  - 石板路（`CityTheme.paving`）：城市地面換石板貼圖（世界座標 UV，`magicModel.ts` 的 `pavedPlane`），人行道緣照石板合成一塊（`pavedBoxes`，flagstone），不鋪 Kenney 道路零件，柏油、白色虛線、斑馬線、停止線都沒有；共用道路配色 `KR` 的柏油與標線換成石色，高架、郊區公路、停車場跟著變石色（只有顏色沒有貼圖）。
+  - 魔法樹（`CityTheme.decor`）：行道樹換 Quaternius「Tree Light」雙球與單球兩款（紫色樹幹加黃色光球），光球靠色票做的發光遮罩（`glowMask`）自己亮；花台照舊。
+  - 浮空蠟燭：`magic.ts` 的 `candlesAt`（城堡四周一圈加每條路中線上空，固定種子，每台電腦一樣）、`candleBob` 上下浮；Graveyard Kit `candle` 用 InstancedMesh 加暖色光暈。
+  - 貓頭鷹：`owlAt` 照電腦時間算軌跡（5 隻：兩隻繞城堡、三隻繞全城），模型自帶拍翅動畫（變形目標），每隻一個 AnimationMixer。
+  - 關掉額外玩法（使用者：魔法城不會有飛碟進來，所有額外玩法跟元素都不加）：`CityTheme.extras`（魔法城 false）——野生 UFO（`updateSkyUfo` 不跑）、可駕駛 UFO（`enterPilotUfo`，含 C 輪盤那格與從別座城開 UFO 過來）、異世界廢車場（`enterVoidMode`，含 P-P-P）、秘技變怪獸／巨人／海怪與叫出電腦怪獸（`startKaiju`／`summonKaiju`）都不會發生；C 輪盤（`summonSlots(horse, extras)`）拿掉 UFO 格。原本就因其他開關而不存在：合體機器人（沒有基地、八卦山就沒有出擊平台）、住家裡的哆啦O夢、寵物豬、貓、街機（`home`）、夜店（`club`）、AI 城勞改營與飛天車（`neon`）、車流與摩托車。留著：貓、烏鴉、小鳥、老鼠等野生動物、居民、機場、販賣機、警察／通緝、魔杖（另一條線處理）。
+  - 模型來源與授權：Quaternius「Tree Light」（https://poly.pizza/m/om4BJAL82T、https://poly.pizza/m/0bVHWZZnNg，CC0）、「Flying Owl」by Google Data Arts Team（https://poly.pizza/m/LxDvGVarJ2，CC-BY 3.0，要標示作者）放 `web/public/models/magic-town/`；石板貼圖 ambientCG PavingStones070（cobblestone）、PavingStones054（flagstone）（CC0，縮成 512×512）放 `web/public/textures/stone-paving/`；各附 `License.txt`，登記進素材清冊。
+  - shortcut：地下道坑道與路口下層照舊是 Kenney 柏油零件；高架只有石色沒有貼圖；跳傘落進樹叢的高度照 Kenney 樹的尺寸算；野生動物照舊會出現海鷗；警車照舊在路上追通緝犯。
+  - 驗證：`npm test`（magic 主題、蠟燭、貓頭鷹測試）；瀏覽器開 `/city?team=3` 截俯瞰、城堡、街景、天空、貓頭鷹（`.screenshots/s229-r2-*.png`）；`VITE_PLAY_MODE=on npm run build` 這時被平行的魔杖線未完成的 `spells/wandSpell.ts` 匯出擋下（與本項無關）。**沒測**：雙人、有 GPU 的效能、貓頭鷹頭的朝向細看。
+- 第 4 項收尾（2026-12-09，魔杖九格招式接通，待使用者遊玩驗收）：
+  - 招式表換成使用者九格圖：點一下光彈、直線推飛、圓光明、閃電雷電、三角火焰、菱形冰霜、∞ 傳送、螺旋旋風、盾牌護盾、愛心治癒、星召喚貓頭鷹（`spells/wandSpell.ts` 的 `SPELLS`）；辨識多菱形、∞、盾牌、愛心四種範本。
+  - 場景接法（使用者選「先接通、效果分批」）：推飛、冰霜定身（原本圓的定身改到菱形）、雷電落雷、火焰爆炸、愛心治癒（原本螺旋的回血改到愛心，冷卻照 `COOLDOWN`）照新圖形對上，多人同步沿用 `sp`；傳送、護盾、召喚貓頭鷹（`isSelfSpell`）先只有腳下光效與聲音、照樣吃冷卻；光明致盲、旋風捲人、火焰地火先只有飛行與命中光效。手勢測試頁補四個新圖形名稱。
+  - shortcut／下一步：上面「先只有光效」的七個效果；光束對決（第 8 項）。
+  - 驗證：`npm test` 1653 過、`VITE_PLAY_MODE=on npm run build` 通過。**沒測**：瀏覽器實際畫符、雙人。
+
 ### S230 CityScene A1 類別外程式碼與渲染設定拆分（2026-12-08，起點 `bb9b88bc`）
 - 按領域拆出手持物、警察／士兵與居民骨架、車輛零件、駕駛艙、季節貼圖與建築材質。HUD 事件移至 `cityEvents.ts`，地圖與圖例共用 `cityMapPalette.ts`。
 - `cityRuntime.ts` 管理當頁主題、畫質及俯瞰／步行光影。槍械素材和窗光 uniform 由各場景持有。`CityScene.ts` 僅匯出場景類別，由 27,702 行減為 26,564 行。

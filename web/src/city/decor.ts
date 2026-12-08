@@ -15,6 +15,17 @@ export const DECOR_MODELS: Record<DecorKind, { file: string; scale: number }> = 
   planter: { file: 'planter.glb', scale: 1.5 }
 };
 
+/** 主題換掉的街景裝飾（S229 魔法學院城）：file 相對 web/public/models/，glow 是會發光那塊（色票裡偏黃的亮色）的發光色 */
+export interface DecorModel { file: string; scale: number; glow?: string }
+
+// S229 魔法學院城的行道樹（2026-12-08 使用者：不要圓錐樹，要魔法風）：Quaternius「Tree Light」（CC0，Poly Pizza），
+// 紫色歪扭樹幹頂著會發光的黃光球；節點縮放 100 烘進去後高約 3.76（雙球）、2.51（單球），縮到約 2.2、1.5（同 Kenney 大小樹）。花台照舊。
+export const MAGIC_DECOR: Record<DecorKind, DecorModel> = {
+  'tree-large': { file: 'magic-town/tree-light-double.glb', scale: 0.585, glow: '#ffcf5a' },
+  'tree-small': { file: 'magic-town/tree-light.glb', scale: 0.6, glow: '#ffcf5a' },
+  planter: { file: 'city-kit-suburban/planter.glb', scale: 1.5 }
+};
+
 // 擺放時當成的半寬：縮放後的樹冠、花台大小（原始半寬 × 縮放，取整一點）
 export const DECOR_RADIUS: Record<DecorKind, number> = { 'tree-large': 0.3, 'tree-small': 0.25, planter: 0.3 };
 

@@ -84,3 +84,5 @@ Vue 3 前端（Vite + TypeScript + naive-ui + pinia + vue-router）。結構與�
 
 - S225：`public/models/cyberpunk-kit/cyberpunk-kit.glb`（Quaternius Cyberpunk Game Kit，CC0，只合併用到的 17 個招牌、冷氣、天線、電視，清單在同層 `License.txt`），賽博龐克城市的外牆裝飾，`src/city/cyberpunkModel.ts` 用
 - S232：`public/models/fantasy-town-kit/`（Kenney Fantasy Town Kit 2.0，CC0，只放用到的 14 個零件 glb 與 `Textures/colormap.png`，清單在同層 `License.txt`），巨人城的工單房子、石塔、市政廳、油燈路燈，`src/city/medievalCity.ts` 列零件、`CityScene` 合併畫
+- S229：`public/models/castle-kit/`（Kenney Castle Kit 2.0，CC0，只放 18 個 glb 與 `Textures/colormap.png`、`License.txt` 照原檔）、`public/models/graveyard-kit/`（Kenney Graveyard Kit 5.0，CC0，只放燈籠兩款與蠟燭），魔法學院城的屋頂尖塔、學院城堡與浮空燈籠，`src/city/magicModel.ts` 用；兩包都從 OpenGameArt 的 Kenney 鏡像下載（kenney.nl 擋自動下載）
+- S229 外觀第二輪：`public/models/magic-town/`（Quaternius「Tree Light」兩款 CC0、Google Data Arts Team「Flying Owl」CC-BY 3.0，作者寫在同層 `License.txt`）是魔法城行道樹與貓頭鷹；`public/textures/stone-paving/`（ambientCG PavingStones070／054，CC0，縮成 512）是石板路貼圖；`graveyard-kit/` 的 `candle` 也拿來當浮空蠟燭。都由 `src/city/magicModel.ts` 用

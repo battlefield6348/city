@@ -1,13 +1,17 @@
 import { HEAT_COOL, OVERHEAT_SECONDS, PLASMA_BLAST, heatUp, seekStep, smartAim } from './cyberArms';
+import { SpellFx, SpellInk } from './spellView'; // S229 魔杖
+import { castOf, COOLDOWN, HEAL_AMOUNT, inkStep, inReach, isSelfSpell, MAX_SPELLS, packSpell, PUSH_SECONDS as SPELL_PUSH, pushDist, pushVector, spellRadius, SPELLS, spellSize, STUN_SECONDS as SPELL_STUN, type SpellKind, type SpellShot } from './spells/wandSpell';
+import { GUARD_BOLT, GUARD_PORTAL_SECONDS, GUARD_SPAWN_EVERY, guardsFor, guardSpawnSpot } from './magicGuards'; // S229 魔法衛兵
+import type { Point as InkPoint } from './spells/recognizer';
 import {IncidentOcclusion} from './hop/incidentOcclusion';
 import {driftTarget,incidentFrame} from './hop/presentation';
 import {hopOptions,type HopTier} from './hop/options';
 import { hopRoofMark } from './hop/mark';
-import { HopService, HOP_CRASH_WAIT, active as hopActive, type Ride as HopRide, type Command as HopCommand, type Member as HopMember, type Destination as HopDestination, type Obstacle as HopObstacle } from './hop/service';
+import { HopService, quote as quoteHopRoute, HOP_CRASH_WAIT, active as hopActive, type Ride as HopRide, type Command as HopCommand, type Member as HopMember, type Destination as HopDestination, type Obstacle as HopObstacle } from './hop/service';
 import { roadGraph } from './hop/world';
 import { towTruck } from './emergencyVehicles';
 import { outsideRoad as outsideHopRoad, nearestStop as nearestHopStop, pointOnRoute as pointOnHopRoute, type Position as HopPosition } from './hop/roads';
-import { walkReachable } from './hop/walking';
+import { walkingPath, walkReachable } from './hop/walking';
 import { parseCommand as parseHopCommand, commandNonce } from './hop/protocol';
 import type { HopView, HopQuote } from './hop/ui';
 import { KitchenAudio } from './homeCookingAudio';
@@ -115,7 +119,7 @@ import {
 import { allied, phaseSpeed, stagePendulums, BELL, BELL_DELAY, HOLD_TO_WIN, holderAt, playerHitHolder, playerZap, penSpot, wallBoxes, applyRush, createRush, GOAL, GRAB_R, ITEM_LABELS, obstacleHit, packRush, packRushEvents, parseRush, parseRushEvents, PEN, playerGrab, playerShove, playerUse, rankOf, RUSH_EVERY, RUSH_MAX, rushBoxes, rushClock, rushPhase, rushWorld, BOOST, START_S, LANE_HW, stepRush, type KnockCause, type RushEvent, type RushPlayer, type RushState } from './ps5Rush';
 import { RushView } from './ps5RushModel';
 import { atLabDoor } from './lab';
-import { fadeOutTitanicTheme, fadeOutTitanTheme, playSacred, playTitanicTheme, playTitanTheme, stopTitanicTheme, stopTitanTheme, titanThemePlaying } from './sacredSound';
+import { fadeOutTitanicTheme, fadeOutTitanTheme, playSacred, playSpellSound, type SpellSound, playTitanicTheme, playTitanTheme, stopTitanicTheme, stopTitanTheme, titanThemePlaying } from './sacredSound';
 import { makeLab } from './labModel';
 import { cabinets, cabinetZ, nearbyCabinet, notesFor } from './arcade/catalog';
 import type { ArcadeAnchor } from './arcade/cabinets';
@@ -131,7 +135,7 @@ import { makeVoidJunkyardView, type VoidJunkyardView } from './voidJunkyardModel
 import { HOME_UPPER_SOFA_LOCAL, makeHomeSofaBuddyView, nearHomeSofaBuddy, nearHomeUpperSofa, type HomeSofaBuddyView } from './homeSofaBuddy';
 import { makePlayerPigView, type PlayerPigView } from './homePigModel';
 import { inCone, swarmStep, type Follower } from './pigHorde';
-import { ANIMAL_ICON, ANIMAL_LABEL, createWildlifeWorld, feedAnimal, isBirdSpecies, packWildlife, parseWildlife, stepWildlife, type AnimalSpecies, type ParsedWildlife, type WildlifeWorld } from './cityWildlife';
+import { ANIMAL_ICON, ANIMAL_LABEL, createWildlifeWorld, feedAnimal, findBirdHit, removeBird, packWildlife, parseWildlife, stepWildlife, type AnimalSpecies, type ParsedWildlife, type WildlifeWorld } from './cityWildlife';
 import { makeAnimalView, type AnimalView } from './cityWildlifeModel';
 type HordePig = Follower & { id: number; view: PlayerPigView; infectedAt: number };
 const HORDE_NPC_TTL_MS = 5 * 60 * 1000; // 感染 NPC 5 分鐘後自動變回來
@@ -226,6 +230,9 @@ import { futureBuildings, keySeed, type FutureScope, type Series } from './futur
 import { FINISHES, glassHook, holoMaterial, ownerDimHook, type Finish } from './futureBuildings';
 import { MEDIEVAL_PARTS, medievalHall, medievalPlan, medievalShape, type MedievalPart, type MedievalPlan, type PartAt } from './medievalCity';
 import { FUTURE_VEHICLES, futureVehicle, PRIVATE_BIKE_ZONES } from './futureVehicles';
+import { airFlightAt, planPadFlight, timeAirFlight, type AirFlightLeg, type AirPad } from './airPads';
+import { makeFutureKatana } from './futureKatana';
+import { disposeMagicKit, glowMask, loadMagicKit, makeMagicCastle, makeMagicCity, pavedBoxes, pavedPlane, pavingTexture, type MagicCity, type MagicKit } from './magicModel';
 import { CYBER_KIT_URL, cyberKit, disposeCyberKit, futureShopFacade, makeFutureCityHall, makeCyberCity, makeDropship, makeSkyCar, type CyberCity, type CyberKit } from './cyberpunkModel';
 import { DOOR_DIR, FLOOR_HEIGHT, MODELS, STACKS, doorSide, pickModel, type Kit as ModelKit, type ModelPlacement, type Side } from './model';
 import { cumulative, isGrand, MIN_FLOORS, relative, type Offset, type Rebuild } from './rebuild';
@@ -245,7 +252,7 @@ import { buildHall, dropHall, type HallView } from './garageHallModel';
 import { randomCar, summonSlot, summonSlots, type SummonKind } from './summonWheel';
 import { blockers, clearDistance, grow, landingSpot, moveWithin, PLAYER_RADIUS, propBlockers, sidewalkSpot, walkBounds, type Box, type Point } from './walk';
 import { cushions, door, DOOR_RANGE, helipadBuilding, landing, leap, roofHeight, stepFall, towerAt, treeBoxes, type Cushion, type Fall } from './parachute';
-import { grounded, HELI_SPEED, LAND_GAP, stepHeli, type HeliState } from './heli';
+import { grounded, HELI_CLIMB, HELI_SPEED, LAND_GAP, MAX_ALT as HELI_MAX_ALT, stepHeli, type HeliState } from './heli';
 import { heliKit, makeHeli, makeHelipad, type HeliKit, type HeliModel } from './heliModel';
 import { disposeParts, ensureGlassIds, fitMatrix, mergeStatic, partsObject, sliceY, type ModelPart } from './kitModel';
 import { boxMinus, inTrench, inUnderNode, trenchBoxes, TRENCH_LEN, UNDER_DEPTH, underpassesFor, underpassHeight, underpassWalls, type Underpass } from './underpass';
@@ -302,7 +309,7 @@ import { CAR_GAP as TRAIN_GAP, CAR_LEN as TRAIN_CAR, CARS as TRAIN_CARS, atRailE
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import { SACRED_SPOTS, spotPath } from './sacredSpots';
 import { npcGreeting, npcPlacement, npcReaction, type NpcEvent } from './npcs';
-import { dressNpc, wearOutfit } from './npcModel';
+import { dressNpc, residentStreetOutfit, wearOutfit } from './npcModel';
 import { makeShrine, type ShrineModel } from './shrineModel';
 import { makePyramid, type PyramidModel } from './pyramidModel';
 import { stepAir, type Air } from './airborne';
@@ -318,7 +325,7 @@ import { MINUTES_PER_DAY, atmosphereAt, gameMinute, nightAt } from './atmosphere
 import { NO_WEATHER, dominantSeason, onlySeason, seasonColor, seasonEnv, seasonWeights, weatherAt, type ColorKind, type Season, type SeasonWeights, type Weather } from './season';
 import { WeatherFx } from './weatherFx';
 import { disposeKit, disposeObject, dropModel, type KitMesh, loadMeshes } from './cityModelAssets';
-import { BARREL_FORWARD, fitGun, GUN_MODELS, type GunKit, gunModel, type Held, HELD_OFFSET, MAG_DROP, makeBlade, placeHeld, RELOAD_RAISE, RELOAD_SHIFT, RELOAD_TILT, STAB_REACH, STAB_SECONDS, STAB_TILT, swapHeld, UP, VIEW_OFFSET, VIEW_SCALE, VIEW_SHRINK } from './cityHeldModel';
+import { BARREL_FORWARD, fitWand, fitGun, GUN_MODELS, type GunKit, gunModel, type Held, HELD_OFFSET, MAG_DROP, makeBlade, placeHeld, RELOAD_RAISE, RELOAD_SHIFT, RELOAD_TILT, STAB_REACH, STAB_SECONDS, STAB_TILT, swapHeld, UP, VIEW_OFFSET, VIEW_SCALE, VIEW_SHRINK } from './cityHeldModel';
 import { makeResRig, RES_POSE, type ResKit, type ResRig } from './cityResidentRig';
 import { COP_AVATARS, type CopClip, type CopKit, type CopRig, makeCopRig, makeCopTemplate, makeSwatTemplate, NAVY, OLIVE, setCopPose, SWAT_AVATARS } from './cityPoliceRig';
 import { BIKE_ACC, bodyRise, camberTilt, CAR_KIT_URL, CAR_LENGTH, CAR_SCALE, CAR_VARIANTS, carLift, carLook, type CarPart, type CarShape, fitAccessory, fitVehicle, hoverCar, hubRise, isHoverCar, KIT_SPOILER_W, KIT_WHEEL_D, KIT_WHEELS, type KitRim, onWheel, SHOWROOM_BODY, SHOWROOM_CARS, showroomCar, splitWheels, TAIWAN_CARS, VEHICLES } from './cityVehicleModel';
@@ -1621,6 +1628,7 @@ const WALK_CULL_MARGIN = 1.5;
  * InstancedMesh 的材質整組共用，沒辦法單棟改透明度，所以篩選掉的建築改成「顏色往天空色混」退到背景。
  */
 export class CityScene {
+  private wandKit: KitMesh[] | null = null;
   private gunKit: GunKit = {};
   private windowNight = { value: 0 }; // 同一場景的建築材質共用
   private renderer: THREE.WebGLRenderer;
@@ -1651,6 +1659,8 @@ export class CityScene {
   private decorKit: DecorKit | null = null;
   // 賽博龐克主題（S225）：套件模型與整城的霓虹、招牌、飛行車（掛 scene 不在 city 群組，自己釋放）
   private cyberKit: CyberKit | null = null;
+  private magicKit: MagicKit | null = null; // S229 魔法學院城的 Castle Kit／Graveyard Kit 零件（主題 castle 才載）
+  private magic: MagicCity | null = null; // S229 魔法學院城的屋頂尖塔、旗幟、浮空燈籠
   private downtownBuilding: Building | undefined;
   private futureSet = new Map<string, Series>(); // AI 城換成系列模組的工單建築（S227）
   private futureMats: Record<Finish, THREE.Material> | null = null;
@@ -1669,6 +1679,8 @@ export class CityScene {
   private titanWall: TitanWall | null = null; // S231 巨人城的城牆（擋人車、子彈、鉤索打得到）
   private wallMeshes: THREE.Object3D[] = [];
   private giantTrees: GiantTree[] = []; // S231 牆外巨木（樹幹擋人車，樹幹與樹冠鉤索釘得上）
+  private homeSkyPad: AirPad | null = null;
+  private roofSkyPad: AirPad | null = null;
   private home: Home | null = null; // 市區住家（S160）
   private homeView: HomeView | null = null;
   private arcadeCamera: {
@@ -2334,6 +2346,16 @@ export class CityScene {
   private pixelHill: PixelHill | null = null; // 山寺那座山的像素地形（2D 第一次看到城外才建，terrainPixel.ts）
   private pointerAt: { x: number; y: number } | null = null;
   private held: Held | null = null;
+  // S229 魔杖：畫符中（按住右鍵，累加滑鼠位移當畫筆）、2D 光痕、飛出去的魔法、自己剛放的（送給別人）、被定身／推飛的 NPC、自己被定身到幾點（performance 秒）
+  private ink: { pts: InkPoint[]; pen: InkPoint; quat: THREE.Quaternion } | null = null;
+  private spellReadyAt: Partial<Record<SpellKind, number>> = {}; // 有冷卻的招式（COOLDOWN）可以再放的時間（performance 秒）
+  private healTags: { tag: CSS2DObject; at: THREE.Vector3; age: number }[] = []; // 回血數字（往上飄）
+  private spellInk: SpellInk | null = null;
+  private spellFx: SpellFx | null = null;
+  private mySpells: number[][] = [];
+  private spellPins: { kind: 'res' | 'cop'; id: number; x: number; z: number; until: number }[] = [];
+  private spellSlides: { kind: 'res' | 'cop'; id: number; vx: number; vz: number; left: number }[] = [];
+  private stunnedUntil = 0;
   // 曳光彈（S206）：從起點飛到終點，飛到時跑 land（扣血、噴碎屑、彈孔）；幾何、材質全部共用
   private tracers: { obj: THREE.Object3D; from: THREE.Vector3; dir: THREE.Vector3; len: number; d: number; land: (() => void) | null; beam: boolean }[] = [];
   private tracerCore = noGlowGain(new THREE.MeshBasicMaterial({ color: cityRuntime.theme.neon ? '#7ff8ff' : '#ffc980', transparent: true, opacity: 0.5, depthWrite: false, blending: THREE.AdditiveBlending }));
@@ -2362,6 +2384,8 @@ export class CityScene {
   // wreck：被擊落後剩幾秒換新的一台（null 是好的）；parked：上一格是不是停著（變了才重算擋人的方框）
   private heli: (HeliModel & { state: HeliState; spin: number; wreck: number | null; parked: boolean; smashed?: boolean }) | null = null; // smashed：殘骸落地炸成碎片了
   private piloting = false;
+  private skyCarAssist: { legs: AirFlightLeg[]; elapsed: number; heading: number } | null = null;
+  private skyCarTouch = new Map<number, 'forward' | 'back' | 'left' | 'right' | 'up' | 'down'>();
   private heliRocketAt = -Infinity; // 上次發射直升機火箭（秒）
   // 秘技變身怪獸（S126）：模板、自己變身中的那隻（until 是 Date.now 毫秒）、秘技輸入到第幾個鍵
   private kaijuKit: KaijuKit | null = null;
@@ -2788,7 +2812,9 @@ export class CityScene {
         this.useKit({ meshes, accents }, disposeModels, (m) => (this.models = m));
       })
       .catch((err) => console.error('建築模型載入失敗，改畫方塊', err)));
-    this.track(Promise.all(kinds.map((k) => loadMeshes(loader, DECOR_URL + DECOR_MODELS[k].file)))
+    // S229：主題換了行道樹（`cityRuntime.theme.decor`，路徑相對 models/）就載那套
+    const decorFile = (k: DecorKind) => (cityRuntime.theme.decor ? `${import.meta.env.BASE_URL}models/${cityRuntime.theme.decor[k].file}` : DECOR_URL + DECOR_MODELS[k].file);
+    this.track(Promise.all(kinds.map((k) => loadMeshes(loader, decorFile(k))))
       .then((decor) => this.useKit(Object.fromEntries(kinds.map((k, i) => [k, decor[i]!])) as DecorKit, disposeKit, (k) => (this.decorKit = k)))
       .catch((err) => console.error('街景裝飾模型載入失敗，不畫樹', err)));
     const tiles = Object.keys(ROAD_TILES) as (keyof RoadKit)[];
@@ -2820,6 +2846,11 @@ export class CityScene {
       this.track(loadMeshes(loader, CYBER_KIT_URL)
         .then((m) => this.useKit(cyberKit(m), disposeCyberKit, (k) => (this.cyberKit = k)))
         .catch((err) => console.error('賽博龐克套件載入失敗，只畫霓虹', err)));
+    }
+    if (cityRuntime.theme.castle) {
+      this.track(loadMagicKit(loader)
+        .then((k) => this.useKit(k, disposeMagicKit, (kit) => (this.magicKit = kit)))
+        .catch((err) => console.error('魔法學院城零件載入失敗，照一般城市畫', err)));
     }
     // 遊玩模式關閉（S52）：城市只畫靜態街景，車、飛機、零食、販賣機的模型都不載（沒有 carKit 就不建車流）
     if (!PLAY) return;
@@ -2899,7 +2930,11 @@ export class CityScene {
       .catch((err) => console.error('飛機模型載入失敗，照舊用基本幾何拼的', err)));
     // 武器模型：載好後重建（武器店櫃台的槍跟著換），手上的槍下一格 swapHeld 換成模型；失敗照舊用方塊
     const guns = Object.keys(GUN_MODELS) as HeldKind[];
-    if (!cityRuntime.theme.neon) this.track(Promise.all(guns.map((g) => loadMeshes(loader, `${POLY_URL}${GUN_MODELS[g]!.file}.glb`).then((m) => fitGun(g, m))))
+    // S229 魔法城只有魔杖：不載槍、改載魔杖模型（失敗手上就是空的）
+    if (cityRuntime.theme.wand) this.track(loadMeshes(loader, `${POLY_URL}wand-staff.glb`).then(fitWand)
+      .then((k) => this.useKit(k, (x) => disposeKit({ wand: x }), (x) => (this.wandKit = x)))
+      .catch((err) => console.error('魔杖模型載入失敗', err)));
+    if (!cityRuntime.theme.neon && !cityRuntime.theme.wand) this.track(Promise.all(guns.map((g) => loadMeshes(loader, `${POLY_URL}${GUN_MODELS[g]!.file}.glb`).then((m) => fitGun(g, m))))
       .then((all) => this.useKit(Object.fromEntries(guns.map((g, i) => [g, all[i]!])), disposeKit, (k) => (this.gunKit = k)))
       .catch((err) => console.error('武器模型載入失敗，照舊用方塊', err))); // AI 城不載：槍是程序化的賽博龐克造型（cyberGun）
     // S126 的模型不常用：等上面全部載完（載入畫面消失）才開始載，不拖慢進城市；載好前變身沒反應、軍隊畫方塊
@@ -3526,7 +3561,7 @@ export class CityScene {
         // 遠端玩家駕駛 UFO：隱藏人形、顯示 3D 發光飛碟與即時白藍／PPP 紫光柱，並直接結束本輪避免名牌被蓋掉
         if (p.rig) p.rig.root.visible = false;
         if (p.pigView) p.pigView.root.visible = false;
-        if (p.held) p.held = swapHeld(this.scene, p.held, null, cityRuntime.theme.neon, this.gunKit);
+        if (p.held) p.held = swapHeld(this.scene, p.held, null, cityRuntime.theme.neon, this.gunKit, cityRuntime.theme.wand ? { kit: this.wandKit } : undefined);
         if (!p.ufoView) {
           p.ufoView = createRemoteUfoView();
           this.scene.add(p.ufoView.root);
@@ -3632,7 +3667,7 @@ export class CityScene {
       if (helm) p.tag.visible = false;
       // 別人手上的槍（S35-3）
       const gun = p.rig && p.state.mode === 'walk' && p.state.pose !== 'die' && !helm && !peerPig ? p.state.gun : null;
-      p.held = swapHeld(this.scene, p.held, gun, cityRuntime.theme.neon, this.gunKit);
+      p.held = swapHeld(this.scene, p.held, gun, cityRuntime.theme.neon, this.gunKit, cityRuntime.theme.wand ? { kit: this.wandKit } : undefined);
       if (p.held && p.rig) placeHeld(p.held.obj, p.rig.root);
       if (p.car) {
         const moto = isMotorcycle(p.car.variant);
@@ -3854,7 +3889,7 @@ export class CityScene {
     this.weatherPatchAt = 0;
     this.layout = layout;
     this.rebakePixel();
-    const nextHome = homeAt(layout.districts);
+    const nextHome = cityRuntime.theme.home ? homeAt(layout.districts) : null; // S229 魔法城沒有住家
     const retained = PLAY && nextHome && nextHome.center.x === this.home?.center.x && nextHome.center.z === this.home?.center.z ? this.homeView?.arcades : undefined;
     retained?.detach();
     this.clearCity(!!retained);
@@ -3862,11 +3897,15 @@ export class CityScene {
     // 地面整片是道路，街區是墊高的人行道；車行地下道（S35）的坑道挖掉（一片片拼起來，不然坑道的路面被地面蓋住）
     const gw = (layout.width + CITY_GROUND_PAD) / 2;
     const gd = (layout.depth + CITY_GROUND_PAD) / 2;
-    const groundMat = new THREE.MeshLambertMaterial({ color: this.palette.road });
+    // S229 石板路（主題 paving）：整片路面鋪石板貼圖，UV 照世界座標
+    const paving = cityRuntime.theme.paving;
+    const groundMat = paving ? new THREE.MeshLambertMaterial({ color: paving.tint, map: pavingTexture(paving.road) }) : new THREE.MeshLambertMaterial({ color: this.palette.road });
     for (const b of boxMinus({ minX: -gw, maxX: gw, minZ: -gd, maxZ: gd }, underpassesFor(layout).flatMap(trenchBoxes))) {
-      const ground = new THREE.Mesh(new THREE.PlaneGeometry(b.maxX - b.minX, b.maxZ - b.minZ), groundMat.clone());
-      ground.rotation.x = -Math.PI / 2;
-      ground.position.set((b.minX + b.maxX) / 2, 0, (b.minZ + b.maxZ) / 2);
+      const ground = new THREE.Mesh(paving ? pavedPlane(b.minX, b.maxX, b.minZ, b.maxZ, paving.roadTile) : new THREE.PlaneGeometry(b.maxX - b.minX, b.maxZ - b.minZ), groundMat.clone());
+      if (!paving) {
+        ground.rotation.x = -Math.PI / 2;
+        ground.position.set((b.minX + b.maxX) / 2, 0, (b.minZ + b.maxZ) / 2);
+      }
       ground.receiveShadow = true;
       this.city.add(ground);
     }
@@ -3954,7 +3993,7 @@ export class CityScene {
       this.highway.pillars = this.highway.pillars.filter((p) => !p.city || !(inTrench(this.unders, p) || inUnderNode(this.unders, p)));
       // 環狀線要避開郊區公路，所以郊區在這裡先算（遊玩模式才有高架）；草地要挖掉引道，addHighway 前就要有
       const hw = this.highway;
-      const sub = (this.suburbs = suburbsFor(layout, hw, !cityRuntime.theme.attractions));
+      const sub = (this.suburbs = suburbsFor(layout, hw, !cityRuntime.theme.attractions, undefined, cityRuntime.theme.base));
       const onBlock = (p: Point) => !!hw.airport?.blocks.some(({ box: q }) => p.x > q.minX - 0.5 && p.x < q.maxX + 0.5 && p.z > q.minZ - 0.5 && p.z < q.maxZ + 0.5);
       // 八卦山（S122）：接外環的平面道路併進郊區公路（畫法、路面高度、能不能下車都照郊區），要在其他郊區查詢之前
       // 景點（八卦山、海邊）照城市主題（S225 賽博龐克沒有）
@@ -4022,7 +4061,7 @@ export class CityScene {
     }
     if (!this.highway) {
       // 巨人城（S231）：外環推到城牆加森林外面
-      this.suburbs = suburbsFor(layout, null, !cityRuntime.theme.attractions, cityRuntime.theme.walled ? WALL_GAP + FOREST_DEPTH : undefined);
+      this.suburbs = suburbsFor(layout, null, !cityRuntime.theme.attractions, cityRuntime.theme.walled ? WALL_GAP + FOREST_DEPTH : undefined, cityRuntime.theme.base);
       this.rail = null;
       this.branch = null;
       this.branchTrains = [];
@@ -4140,6 +4179,7 @@ export class CityScene {
     ]);
     this.placeShotProps(layout);
     this.placeHeli(layout);
+    this.placeHomeSkyPad();
     this.placePlane();
     this.placeVends();
     this.placeOffice(layout);
@@ -4376,6 +4416,7 @@ export class CityScene {
       this.weather = weatherAt(w, this.gameDay(), minute);
       if (cityRuntime.theme.rain) this.weather = { ...this.weather, rain: Math.max(this.weather.rain, cityRuntime.theme.rain), snow: 0 };
       if (cityRuntime.theme.clear) this.weather = { ...this.weather, rain: 0, snow: 0 };
+      if (cityRuntime.theme.noWeather) this.weather = { ...this.weather, rain: cityRuntime.theme.rain, snow: 0, leaves: 0 }; // S229 魔法城：不下雨雪
       const overcast = Math.max(this.weather.rain, this.weather.snow * 0.6);
       const a = (this.atm = atmosphereAt(key / 4, { ...seasonEnv(w), overcast, sunsetToward: sea }));
       this.atmColors.sky.set(a.sky);
@@ -4849,6 +4890,8 @@ export class CityScene {
   setPaused(paused: boolean) {
     this.paused = paused;
     if (!paused) return;
+    this.skyCarTouch.clear();
+    this.skyCarAssist = null;
     this.keys.clear();
     this.stopAiming();
     this.look.unlock();
@@ -5744,7 +5787,7 @@ export class CityScene {
     if (!this.wheel && !this.pingWheel) this.look.enabled = true;
     this.events.summonWheel?.(false, null);
     if (!choose) return;
-    const kind = summonSlot(sw.dx, sw.dy, summonSlots(this.scoutKit, cityRuntime.theme.walled));
+    const kind = summonSlot(sw.dx, sw.dy, summonSlots(this.scoutKit, cityRuntime.theme.walled, cityRuntime.theme.extras));
     if (!kind) return this.summonCar(cityRuntime.theme.walled ? HORSE_VARIANT : this.myVehicle); // 巨人城（S233）只有馬
     if (kind === 'moto') return this.summonCar(this.myMoto); // S226 我的機車
     if (kind === 'horse') return this.summonCar(HORSE_VARIANT); // 調查兵團（S197）：叫一匹馬到身旁，F 騎上去
@@ -5908,7 +5951,7 @@ export class CityScene {
 
   /** 進入異世界無重力垃圾場（預設第三人稱，可隨時按 V 切換第一／三人稱）。 */
   enterVoidMode(withFlash = false) {
-    if (this.voidJunkyard.active) return;
+    if (this.voidJunkyard.active || !cityRuntime.theme.extras) return; // S229 魔法城沒有異世界廢車場
     if (withFlash) {
       this.voidFlashTimer = 0.85;
       this.events.voidMode?.({
@@ -6076,6 +6119,7 @@ export class CityScene {
 
   /** 召喚並上機駕駛 UFO（entrySwoop=true 用於躍遷抵達 AI 城市後自動無縫銜接在空中開 UFO）。 */
   enterPilotUfo(entrySwoop = false) {
+    if (!cityRuntime.theme.extras) return; // S229 魔法城沒有可駕駛 UFO
     if (this.mode !== 'walk') {
       this.enterWalk({ x: 0, z: 0 });
       // enterWalk 會啟動俯衝 flight 動畫，直接取消並套用步行視角，避免 stateWire 被判定成 orbit 導致別人看不到 UFO
@@ -7562,7 +7606,7 @@ export class CityScene {
     // 彈匣全部補滿、手上換回拳頭（S73 起七種武器一直都有、子彈無限；原本死掉槍全沒了要去武器店買）
     this.ammo = fullMags();
     this.reloading = null;
-    this.weapon = 'punch';
+    this.weapon = cityRuntime.theme.wand ? 'pistol' : 'punch'; // S229 魔法城：魔杖一直在手上
     this.emitWeapon();
     this.stopAiming();
     this.keys.clear();
@@ -7625,16 +7669,53 @@ export class CityScene {
   // 停機坪（S35）：屋頂最高那棟的屋頂中央畫停機坪（在 city 群組，重建時一起清）；直升機第一次才放上去，之後停在哪就在哪
   private placeHeli(layout: CityLayout) {
     if (cityRuntime.theme.walled) return; // 巨人城（S233）沒有直升機
+    this.skyCarAssist = null;
+    this.roofSkyPad = null;
     const pad = helipadBuilding(layout);
     if (!pad) return;
     const top = this.roofTop(pad);
-    const deck = makeHelipad(Math.min(pad.size * 0.85, 2.2));
+    const size = Math.min(pad.size * 0.85, 2.2);
+    if (cityRuntime.theme.neon) this.roofSkyPad = { id: 'city-roof', label: '市區屋頂起降坪', x: pad.x, y: top, z: pad.z, size };
+    const deck = makeHelipad(size);
     deck.position.set(pad.x, top, pad.z);
     this.city.add(deck);
     if (!this.heli) return this.spawnHeli(pad);
     // 重建後腳下變高（建築長高）就抬上去
     const s = this.heli.state;
     s.y = Math.max(s.y, this.heliFloor(s));
+  }
+
+  /** 住宅屋頂以下有兩層生活空間；先用可從地面前往的替代坪。 */
+  private placeHomeSkyPad() {
+    this.homeSkyPad = null;
+    const home = this.home;
+    const area = this.walkArea;
+    if (!cityRuntime.theme.neon || !home || !area) return;
+    const half = 1.1;
+    const candidates = [
+      { x: home.box.maxX + 2.5, z: home.center.z },
+      { x: home.box.maxX + 2.5, z: home.box.maxZ + 1.2 },
+    ];
+    for (const point of candidates) {
+      const y = this.groundAt(point, 0);
+      const clear = [-half, 0, half].every((dx) => [-half, 0, half].every((dz) => {
+        const sample = { x: point.x + dx, z: point.z + dz, y };
+        return inBox(sample, area, 0) &&
+          !this.propBoxes.some((box) => inBox(sample, box, 0.2)) &&
+          Math.abs(this.heliFloor(sample) - y) < 0.02 &&
+          !this.heliBlocked(sample, y + 0.03, 0);
+      }));
+      if (!clear) continue;
+      const pad = makeHelipad(half * 2);
+      pad.position.set(point.x, y, point.z);
+      this.city.add(pad);
+      this.homeSkyPad = { ...point, y, size: half * 2, id: 'home-ground', label: '住宅起降坪' };
+      break;
+    }
+  }
+
+  airPads(): readonly AirPad[] {
+    return [this.roofSkyPad, this.homeSkyPad].filter((pad): pad is AirPad => pad !== null);
   }
 
   // 飛機模型載好時，把已經放上去的直升機、小飛機換成模型（位置、姿態每格照 state 擺，殘骸照樣燒黑）。
@@ -7745,16 +7826,67 @@ export class CityScene {
     this.tower = null;
     this.sync = null;
     this.piloting = true;
+    this.skyCarTouch.clear();
+    this.skyCarAssist = null;
     this.heliLook = { yaw: 0, pitch: 0 };
     this.keys.clear();
     this.jumpY = this.jumpV = 0;
     if (this.hovered !== null) this.setHovered(null);
   }
 
+  setSkyCarTouch(pointer: number, control: 'forward' | 'back' | 'left' | 'right' | 'up' | 'down' | null) {
+    if (!control) this.skyCarTouch.delete(pointer);
+    else if (cityRuntime.theme.neon && this.piloting && !this.paused) this.skyCarTouch.set(pointer, control);
+  }
+
+  exitSkyCarFromTouch() {
+    if (cityRuntime.theme.neon && this.piloting && !this.paused) this.leaveHeli();
+  }
+
+  startSkyCarAssist(target: AirPad['id']): boolean {
+    const state = this.heli?.state;
+    if (!state || this.paused || Math.hypot(state.vx, state.vz, state.vy) > 0.6) return false;
+    const path = this.mapSkyCarRoute(target);
+    if (!path) return false;
+    const end = path[path.length - 1]!;
+    const heading = Math.atan2(end.x - state.x, end.z - state.z);
+    if (this.heliBlocked(state, state.y, heading)) return false;
+    const legs = timeAirFlight(path, HELI_SPEED * 0.65, HELI_CLIMB * 0.6);
+    if (!legs.length) return false;
+    this.skyCarAssist = { legs, elapsed: 0, heading };
+    return true;
+  }
+
+  skyCarTelemetry(target?: AirPad['id'] | '') {
+    if (!cityRuntime.theme.neon || !this.piloting || !this.heli) return null;
+    const state = this.heli.state;
+    const compass = (heading: number) => (Math.round(180 - heading * 180 / Math.PI) % 360 + 360) % 360;
+    const pad = target ? this.airPads().find((point) => point.id === target) : undefined;
+    const destination = pad ? {
+      label: pad.label,
+      distance: Math.round(Math.hypot(pad.x - state.x, pad.z - state.z) * 3.75),
+      bearing: compass(Math.atan2(pad.x - state.x, pad.z - state.z)),
+    } : null;
+    return {
+      destination,
+      assisted: this.skyCarAssist !== null,
+      speed: Math.round(Math.hypot(state.vx, state.vz) * 3.75 * 3.6),
+      clearance: Math.max(0, Math.round((state.y - this.heliFloor(state)) * 3.75)),
+      verticalSpeed: Math.round(state.vy * 3.75 * 10) / 10,
+      heading: compass(state.heading),
+      landed: grounded(state, this.heliFloor),
+    };
+  }
+
   // 下機（要著陸才行）：站到機身左邊；停在屋頂上就是站在那棟頂樓（可以搭電梯下樓），地上被擋就推出去
   private leaveHeli() {
+    this.skyCarTouch.clear();
+    this.skyCarAssist = null;
     const s = this.heli!.state;
-    if (!grounded(s, this.heliFloor)) return this.bailOut(s);
+    if (!grounded(s, this.heliFloor)) {
+      if (!cityRuntime.theme.neon) this.bailOut(s);
+      return;
+    }
     this.piloting = false;
     this.standBesideHeli(s);
   }
@@ -9333,7 +9465,7 @@ export class CityScene {
     if (this.officeSign) dropOfficeObject(this.scene, this.officeSign);
     this.officeSign = null;
     const prevSite = this.officeAt;
-    this.officeAt = officeSite(layout);
+    this.officeAt = cityRuntime.theme.club ? officeSite(layout) : null; // S229 魔法城沒有夜店
     const same = prevSite && this.officeAt && prevSite.at.x === this.officeAt.at.x && prevSite.at.z === this.officeAt.at.z;
     if (!same) this.dropBouncers();
     if (!this.officeAt) return;
@@ -9356,6 +9488,7 @@ export class CityScene {
 
   /** 喝醉走路不穩（S185）：方向鍵照醉的程度忽左忽右偏。 */
   private stagger(input: [number, number]): [number, number] {
+    if (performance.now() / 1000 < this.stunnedUntil) return [0, 0]; // S229 被別人的圓圈魔法定身
     const now = performance.now() / 1000;
     return stagger(input, drunkAt(this.drunk, now), now);
   }
@@ -10565,7 +10698,29 @@ export class CityScene {
     const h = this.heli!;
     const [fw, st] = moveInput(this.keys);
     const lift = (this.keys.has('Space') ? 1 : 0) - (this.keys.has('ShiftLeft') || this.keys.has('ShiftRight') ? 1 : 0);
-    const step = stepHeli(h.state, { throttle: Math.sign(fw), yaw: -Math.sign(st), lift }, dt, this.heliFloor, this.heliBlocked, this.walkArea!);
+    const touches = new Set(this.skyCarTouch.values());
+    const throttle = Math.sign(fw + Number(touches.has('forward')) - Number(touches.has('back')));
+    const yaw = Math.sign(-st + Number(touches.has('left')) - Number(touches.has('right')));
+    const vertical = Math.sign(lift + Number(touches.has('up')) - Number(touches.has('down')));
+    const assist = this.skyCarAssist;
+    if (assist && !throttle && !yaw && !vertical) {
+      const pose = airFlightAt(assist.legs, assist.elapsed + dt);
+      if (pose && !this.heliBlocked(pose, pose.y, assist.heading)) {
+        assist.elapsed += dt;
+        const previous = h.state;
+        const moving = pose.phase !== 'landed' && dt > 0;
+        h.state = { ...previous, x: pose.x, y: pose.y, z: pose.z, heading: assist.heading,
+          vx: moving ? (pose.x - previous.x) / dt : 0,
+          vy: moving ? (pose.y - previous.y) / dt : 0,
+          vz: moving ? (pose.z - previous.z) / dt : 0,
+          roll: 0, spin: 0 };
+        if (!moving) this.skyCarAssist = null;
+        this.followHeli(h.state, dt);
+        return;
+      }
+    }
+    this.skyCarAssist = null;
+    const step = stepHeli(h.state, { throttle, yaw, lift: vertical }, dt, this.heliFloor, this.heliBlocked, this.walkArea!);
     h.state = step.state;
     const s = h.state;
     if (step.hit > 0.5) this.heliImpact(step.hit);
@@ -11261,7 +11416,7 @@ export class CityScene {
   private giveStarter() {
     if (Object.keys(this.ammo).length) return;
     this.ammo = fullMags();
-    this.weapon = 'rifle';
+    this.weapon = cityRuntime.theme.wand ? 'pistol' : 'rifle'; // S229 魔法城：魔杖
     this.emitWeapon();
   }
 
@@ -11411,6 +11566,7 @@ export class CityScene {
   // 換武器（選盤、1～4）：身上沒有的槍不理
   private equip(w: Weapon) {
     if (!this.canShoot() || this.odmGear()) return; // 有巨人時只有刀（S188）
+    if (cityRuntime.theme.wand && w !== 'pistol') return; // S229 魔法城只有魔杖
     if (this.rushFists() && !this.rushWeaponOk(w)) return; // PS5 搶購賽（S180）：比賽中只能用拳頭，拿著 PS5 的人多了步槍、手榴彈、火箭筒
     if (w !== this.weapon) { this.cancelGrenade(); this.reloading = null; }
     this.weapon = w;
@@ -11421,7 +11577,7 @@ export class CityScene {
   /** 進住家、OFFICE 預設收起武器（換回拳頭，2026-11-24 使用者）；之後要用再自己換。 */
   private holster() {
     this.stopAiming();
-    if (this.weapon === 'punch') return;
+    if (this.weapon === 'punch' || cityRuntime.theme.wand) return; // S229 魔法城沒有住家、夜店，魔杖不收
     this.reloading = null;
     this.weapon = 'punch';
     this.emitWeapon();
@@ -11442,10 +11598,11 @@ export class CityScene {
   }
 
   // 開槍（S35-3）：沿準心（鏡頭中央）射，被建築擋住就打不到；打中記進 hits（扣血由對方算）；彈匣、備彈都打完那把就沒了
-  private shoot(gun: Gun, power = 0) {
+  private shoot(gun: Gun, power = 0, spell?: { kind: SpellKind; stroke: InkPoint[]; power: number; start: THREE.Vector3 | null }) {
     const now = performance.now() / 1000;
     const left = this.ammo[gun] ?? 0;
-    if (!this.canShoot() || left <= 0 || this.reloading || now - this.attackAt < WEAPONS[gun].cooldown) return;
+    const wand = cityRuntime.theme.wand && gun === 'pistol'; // S229 魔杖：不用子彈、判定照手槍，飛出去的是魔法
+    if (!this.canShoot() || (left <= 0 && !wand) || this.reloading || now - this.attackAt < WEAPONS[gun].cooldown) return;
     this.attackAt = now;
     if (this.avatar?.pose === 'shoot') this.avatar.actions.shoot.reset().play();
     if (gun === 'grenade') {
@@ -11616,7 +11773,7 @@ export class CityScene {
     consider(flyerDist, 'metal');
     const seaDist = this.seaLife?.ray(origin,dir,Math.min(range,wall)) ?? null;
     consider(seaDist,'metal');
-    const birdHit = this.rayBird(origin, dir, Math.min(range, wall));
+    const birdHit = findBirdHit(this.wildlife.animals, origin, dir, Math.min(range, wall), (point) => this.groundAt(point, 0));
     if (birdHit) consider(birdHit.dist, 'ground');
     // 住家二樓的哆啦O夢：打到哪個部位就照那個部位抖（只有自己看得到）
     this.raycaster.set(origin, dir);
@@ -11653,12 +11810,13 @@ export class CityScene {
     this.flash.position.copy(this.muzzle());
     this.flash.visible = true;
     this.flashAge = 0;
-    if (gun !== 'rocket') {
+    if (wand) this.castSpell(spell ?? { kind: 'tap', stroke: [], power: 0, start: null }, this.muzzle(), end, dir, () => land.forEach((f) => f())); // S229 畫什麼飛什麼
+    else if (gun !== 'rocket') {
       const from = this.muzzle();
       this.addTracer(from, end, () => land.forEach((f) => f()), cityRuntime.theme.neon && (gun === 'pistol' || gun === 'sniper')); // AI 城的雷射手槍、磁軌砲是光束
       this.myShots.push([3, ...r2v(from), ...r2v(end)]); // 別人也看得到曳光彈（S206）
     }
-    this.spend(gun, left);
+    if (!wand) this.spend(gun, left);
     // 電漿加特林會過熱（AI 城）：過熱照換彈匣那套鎖 OVERHEAT_SECONDS（HUD 顯示冷卻中）
     if (cityRuntime.theme.neon && gun === 'minigun') {
       const r = heatUp(Math.max(0, this.heat.v - HEAT_COOL * (now - this.heat.at)));
@@ -11676,29 +11834,8 @@ export class CityScene {
     return [...people, ...this.residentTargets(), ...this.copTargets(), ...this.peerCopTargets()];
   }
 
-  private rayBird(origin: THREE.Vector3, dir: THREE.Vector3, maxDist: number): { id: number; dist: number } | null {
-    let best: { id: number; dist: number } | null = null;
-    for (const a of this.wildlife.animals) {
-      if (!isBirdSpecies(a.species)) continue;
-      const by = this.groundAt({ x: a.x, z: a.z }, 0) + a.y + (a.state === 'fly' ? 0.05 : 0.1);
-      const rx = a.x - origin.x;
-      const ry = by - origin.y;
-      const rz = a.z - origin.z;
-      const proj = rx * dir.x + ry * dir.y + rz * dir.z;
-      if (proj <= 0 || proj >= maxDist) continue;
-      const d2 = rx * rx + ry * ry + rz * rz - proj * proj;
-      const rad = a.state === 'fly' ? 0.68 : 0.42;
-      if (d2 <= rad * rad && (!best || proj < best.dist)) {
-        best = { id: a.id, dist: proj };
-      }
-    }
-    return best;
-  }
-
   private killBird(id: number) {
-    const idx = this.wildlife.animals.findIndex((a) => a.id === id && isBirdSpecies(a.species));
-    if (idx < 0) return;
-    this.wildlife.animals.splice(idx, 1);
+    if (!removeBird(this.wildlife, id)) return;
     const view = this.wildlifeViews.get(id);
     if (view) {
       view.dispose();
@@ -11772,6 +11909,267 @@ export class CityScene {
     const s = capShots(this.myShots); // 一則最多 MAX_HITS 個：火箭手榴彈優先、子彈用剩下的（S206）
     this.myShots = [];
     return s;
+  }
+
+  // ---- S229 魔杖（規則在 spells/wandSpell.ts、畫面在 spellView.ts）----
+
+  // 能畫符：魔法城、手上是魔杖、能出手、3D 鎖著游標（2D、Retro 沒有畫符）
+  private wandReady() {
+    return cityRuntime.theme.wand && this.weapon === 'pistol' && this.canShoot() && this.look.isLocked && !this.pixelOn && !this.walkRetro;
+  }
+
+  // 按下右鍵：鏡頭停住（WASD 照走），畫筆從準心（畫面中央）開始
+  private startInk() {
+    const ink = (this.spellInk ??= new SpellInk(this.container));
+    const { w, h } = ink.size();
+    this.ink = { pts: [{ x: w / 2, y: h / 2 }], pen: { x: w / 2, y: h / 2 }, quat: this.camera.quaternion.clone() }; // 按下當下的準心方向（命中、飛行都照它）
+    this.look.enabled = false;
+    ink.show(true);
+    ink.draw(this.ink.pts);
+  }
+
+  // 放開右鍵：點一下當光彈、不然辨識（認不出來照樣飛）；cast false 是被打斷（失焦、死掉、放開游標），收掉不放
+  private endInk(cast = true) {
+    const ink = this.ink;
+    if (!ink) return;
+    this.ink = null;
+    this.spellInk?.show(false);
+    if (!this.wheel && !this.summonWheel && !this.pingWheel) this.look.enabled = true;
+    if (!cast || !this.wandReady()) return;
+    const { w, h } = this.spellInk!.size();
+    const c = castOf(ink.pts, h);
+    if (isSelfSpell(c.kind)) return this.castSelf(c.kind, c.power); // 治癒、傳送、護盾、召喚：不發射，在自己身上生效
+    // 命中與飛行方向一律照按下右鍵當下的準心（畫面中央）：鏡頭畫的時候本來就停住，這裡再對回去一次保險
+    this.camera.quaternion.copy(ink.quat);
+    // 形狀從它畫在畫面上的位置出發（筆劃重心往前 1.6），飛向準心打到的點
+    let cx = 0, cy = 0;
+    for (const p of ink.pts) [cx, cy] = [cx + p.x, cy + p.y];
+    const ndc = new THREE.Vector2(((cx / ink.pts.length) / w) * 2 - 1, -((cy / ink.pts.length) / h) * 2 + 1);
+    this.raycaster.setFromCamera(ndc, this.camera);
+    const start = c.kind === 'tap' ? null : this.raycaster.ray.at(1.6, new THREE.Vector3());
+    this.attackAt = -Infinity; // 畫符本身就要時間，不吃光彈的冷卻
+    this.shoot('pistol', 0, { ...c, start });
+    this.events.spell?.(c.kind, 0);
+  }
+
+  // 在自己身上生效的招式（S229 九格圖）：愛心＝腳下治療光環（範圍照畫的大小，只補玩家：自己與範圍內的別人，別人由他自己收到 sp 時補）；
+  // 傳送、護盾、召喚貓頭鷹的效果還沒做，先只有光效與聲音（shortcut）。冷卻照 COOLDOWN，冷卻中冒一點小光、不生效
+  private castSelf(kind: SpellKind, power: number) {
+    const fx = (this.spellFx ??= new SpellFx(this.scene, this.glowMap));
+    const now = performance.now() / 1000;
+    const at = new THREE.Vector3(this.eye.x, this.feet(), this.eye.z);
+    const ready = this.spellReadyAt[kind] ?? 0;
+    if (now < ready) {
+      fx.spark(at.clone().setY(at.y + 0.3), SPELLS[kind].color, 12, 1.2);
+      this.events.spell?.(kind, Math.ceil(ready - now));
+      return;
+    }
+    const cool = COOLDOWN[kind];
+    if (cool) this.spellReadyAt[kind] = now + cool;
+    this.mySpells.push(packSpell(kind, at, at, [], power));
+    if (kind === 'heart') {
+      const r = spellRadius('heart', power);
+      this.healFx(at, r);
+      this.healMe();
+      for (const [, p] of this.fighters()) {
+        const q = new THREE.Vector3(p.shown.x, this.groundAt(p.shown, p.state.level ?? undefined), p.shown.z);
+        if (inReach(at, q, r)) this.healNumber(q, HEAL_AMOUNT);
+      }
+    } else this.selfFx(kind, at);
+    this.events.spell?.(kind, 0);
+  }
+
+  // 傳送、護盾、召喚還沒做效果時的光效（自己與別人的）：腳下一圈擴散環加粒子
+  private selfFx(kind: SpellKind, at: THREE.Vector3) {
+    const fx = (this.spellFx ??= new SpellFx(this.scene, this.glowMap));
+    const color = SPELLS[kind].color;
+    fx.shock(at, 1.2, color);
+    fx.spark(at.clone().setY(at.y + 0.3), color, 30, 2);
+    playSpellSound(kind === 'infinity' ? 'portal' : kind === 'star' ? 'star' : 'stun', this.spellGain(at));
+  }
+
+  // 治療光環的畫面（自己與別人的）：綠光柱、地上擴散環、上飄的綠光粒子、聲音
+  private healFx(at: THREE.Vector3, r: number) {
+    const fx = (this.spellFx ??= new SpellFx(this.scene, this.glowMap));
+    fx.heal(at, r);
+    playSpellSound('stun', this.spellGain(at));
+  }
+
+  private healMe() {
+    if (this.dead !== null) return;
+    const before = this.hp;
+    this.hp = Math.min(MAX_HP, this.hp + HEAL_AMOUNT);
+    if (this.hp !== before) this.events.hp(this.hp, false);
+    this.healNumber(new THREE.Vector3(this.eye.x, this.feet(), this.eye.z), this.hp - before || HEAL_AMOUNT);
+  }
+
+  // 回血數字：頭上冒「+N」往上飄 1.2 秒
+  private healNumber(at: THREE.Vector3, n: number) {
+    const el = document.createElement('div');
+    el.className = 'city-snack-tag city-heal-tag';
+    el.textContent = `+${n}`;
+    const tag = new CSS2DObject(el);
+    const p = at.clone().setY(at.y + 0.55);
+    tag.position.copy(p);
+    this.scene.add(tag);
+    this.healTags.push({ tag, at: p, age: 0 });
+  }
+
+  // 聲音、鏡頭震動照離自己多遠（範圍 8 外聽不到）
+  private spellGain(at: THREE.Vector3) {
+    return Math.max(0, 1 - Math.hypot(at.x - this.eye.x, at.z - this.eye.z) / 8);
+  }
+
+  // 放出一發：判定在 shoot 已做好（land），飛到才扣血並做招式效果；送給別人照畫同一個形狀與大小
+  private castSpell(spell: { kind: SpellKind; stroke: InkPoint[]; power: number; start: THREE.Vector3 | null }, muzzle: THREE.Vector3, end: THREE.Vector3, dir: THREE.Vector3, land: () => void) {
+    const fx = (this.spellFx ??= new SpellFx(this.scene, this.glowMap));
+    const from = spell.start ?? muzzle;
+    this.mySpells.push(packSpell(spell.kind, from, end, spell.stroke, spell.power));
+    const d = end.clone().sub(from).normalize();
+    playSpellSound(spell.kind === 'tap' ? 'zap' : 'cast', 0.8);
+    fx.cast(spell.kind, spell.stroke, from, end, () => {
+      land();
+      this.spellEffect(spell.kind, end, d.lengthSq() ? d : dir, spell.power);
+    }, SPELLS[spell.kind].color, spell.kind === 'tap' ? SPELLS.tap.size : spellSize(spell.kind, spell.power) / 2);
+  }
+
+  // 招式效果的畫面（自己與別人的都畫）：命中閃光、地上照範圍半徑的擴散環、粒子、聲音、近的鏡頭震；閃電落雷、圓圈光環
+  // 爆炸由 explode／別人的 bm 畫
+  private spellVisual(kind: SpellKind, at: THREE.Vector3, power: number) {
+    const fx = this.spellFx!;
+    const r = spellRadius(kind, power);
+    const color = SPELLS[kind].color;
+    const gain = this.spellGain(at);
+    if (kind === 'tap' || kind === 'none') {
+      fx.spark(at, color, 14, 1.6);
+      if (kind === 'none') playSpellSound('zap', gain);
+      return;
+    }
+    fx.shock(at, r, color);
+    fx.spark(at, color, 30 + Math.round(r * 25), 2 + r * 1.5);
+    const sound: Partial<Record<SpellKind, SpellSound>> = { line: 'push', circle: 'stun', diamond: 'stun', zigzag: 'bolt', triangle: 'blast', spiral: 'push' };
+    playSpellSound(sound[kind] ?? 'zap', gain);
+    this.shake = Math.max(this.shake, SHAKE * (kind === 'zigzag' || kind === 'triangle' ? 1 : 0.4) * gain);
+    if (kind === 'zigzag') {
+      const bolt = makeBolt(at, 30);
+      bolt.children[bolt.children.length - 1]!.scale.setScalar(0.5 + r * 0.6); // 落地白光照範圍（巨人那顆是 3）
+      this.scene.add(bolt);
+      this.bolts.push({ group: bolt, age: 0 });
+    }
+    if (kind === 'circle' || kind === 'diamond') fx.ring(at, 0.8, r); // 套住的範圍閃一圈；被冰凍的人身上另外各一圈
+  }
+
+  // 自己的魔法打中：照形狀做效果，範圍照畫的大小（spellRadius）。NPC（居民、警察）在本機推、定身；別人（玩家）由他自己收到 sp 時判定（ghostSpell）
+  private spellEffect(kind: SpellKind, at: THREE.Vector3, dir: THREE.Vector3, power: number) {
+    this.spellVisual(kind, at, power);
+    const r = spellRadius(kind, power);
+    const now = performance.now() / 1000;
+    const npcs = [
+      ...this.residentTargets().filter((t) => t.id >= 0).map((t) => ({ ...t, kind: 'res' as const })),
+      ...this.copTargets().map((t) => ({ ...t, kind: 'cop' as const }))
+    ];
+    const find = (n: { kind: 'res' | 'cop'; id: number }) => () => {
+      const t = (n.kind === 'res' ? this.residentTargets() : this.copTargets()).find((q) => q.id === n.id);
+      return t ? { x: t.x, y: t.y, z: t.z } : null;
+    };
+    if (kind === 'line') {
+      const dist = pushDist(power);
+      for (const n of npcs) {
+        if (!inReach(at, n, r)) continue;
+        const v = pushVector(dir, at, n, dist);
+        this.spellSlides.push({ kind: n.kind, id: n.id, vx: v.x / SPELL_PUSH, vz: v.z / SPELL_PUSH, left: SPELL_PUSH });
+        if (n.kind === 'res') this.hitResident(n.id); // 居民被推飛倒地
+      }
+      // 範圍內的別人：照樣畫一道往外飛的光痕（他自己那邊才真的被推）
+      for (const [, p] of this.fighters()) {
+        const q = { x: p.shown.x, y: this.groundAt(p.shown, p.state.level ?? undefined), z: p.shown.z };
+        if (inReach(at, q, r)) this.spellFx!.spark(new THREE.Vector3(q.x, q.y + 0.3, q.z), SPELLS.line.color, 20, 2.5);
+      }
+    } else if (kind === 'diamond') { // 冰霜：定身（光明致盲、旋風、火焰地火還沒做，先只有光效與爆炸）
+      for (const n of npcs) {
+        if (!inReach(at, n, r)) continue;
+        this.spellPins.push({ kind: n.kind, id: n.id, x: n.x, z: n.z, until: now + SPELL_STUN });
+        this.spellFx!.ring(n, SPELL_STUN, 0.35, find(n)); // 被定身的人身上一圈
+      }
+      for (const [id, p] of this.fighters()) {
+        const q = { x: p.shown.x, y: this.groundAt(p.shown, p.state.level ?? undefined), z: p.shown.z };
+        if (inReach(at, q, r)) this.spellFx!.ring(q, SPELL_STUN, 0.35, () => { const o = this.peers.get(id); return o ? { x: o.shown.x, y: this.groundAt(o.shown, o.state.level ?? undefined), z: o.shown.z } : null; });
+      }
+    } else if (kind === 'zigzag') this.explode(at, 'grenade', false, r);
+    else if (kind === 'triangle') this.explode(at, 'grenade', false, r);
+  }
+
+  /** 別人放的魔法（S229，CityView 收到 sp）：照他的形狀、大小飛一份；打中後的畫面照畫，自己在範圍內就被推飛、定身、回血（傷害照他送的 hit）。 */
+  ghostSpell(s: SpellShot) {
+    const fx = (this.spellFx ??= new SpellFx(this.scene, this.glowMap));
+    const at = new THREE.Vector3(s.to.x, s.to.y, s.to.z);
+    const r = spellRadius(s.kind, s.power);
+    const me = () => ({ x: this.eye.x, y: this.feet(), z: this.eye.z });
+    if (isSelfSpell(s.kind)) { // 愛心治癒：在他腳下展開，我在範圍內就補（只補玩家，自己補自己）；其他自身招式只有光效
+      if (s.kind !== 'heart') return this.selfFx(s.kind, at);
+      this.healFx(at, r);
+      if (this.mode === 'walk' && inReach(at, me(), r)) this.healMe();
+      return;
+    }
+    const dir = at.clone().sub(new THREE.Vector3(s.from.x, s.from.y, s.from.z)).normalize();
+    fx.cast(s.kind, s.stroke, s.from, s.to, () => {
+      this.spellVisual(s.kind, at, s.power);
+      if (!this.canFight() || this.tower || !this.walkArea) return;
+      if (s.kind === 'line' && inReach(at, me(), r)) {
+        const dist = pushDist(s.power);
+        const v = pushVector(dir, at, me(), dist);
+        const sp = Math.sqrt(2 * TUMBLE_FRICTION * dist); // 照跳車的滾法滑出 dist
+        this.tumble = { vx: (v.x / dist) * sp, vz: (v.z / dist) * sp };
+        this.shake = Math.max(this.shake, SHAKE);
+      }
+      if (s.kind === 'diamond' && inReach(at, me(), r)) {
+        this.stunnedUntil = performance.now() / 1000 + SPELL_STUN;
+        fx.ring(me(), SPELL_STUN, 0.35, me);
+      }
+    }, SPELLS[s.kind].color, s.kind === 'tap' ? SPELLS.tap.size : spellSize(s.kind, s.power) / 2);
+  }
+
+  /** 自己剛放的魔法（CityView 放進狀態的 sp，一則最多 MAX_SPELLS 發）。 */
+  takeSpells() {
+    const s = this.mySpells.slice(0, MAX_SPELLS);
+    this.mySpells = this.mySpells.slice(MAX_SPELLS);
+    return s;
+  }
+
+  // 每格：魔法飛行與特效、被推飛的 NPC 滑出去、被定身的 NPC 釘在原地（只在本機；居民的主機下一包會蓋過來）
+  private updateSpells(dt: number) {
+    this.spellFx?.update(dt);
+    this.healTags = this.healTags.filter((h) => {
+      h.age += dt;
+      h.tag.position.set(h.at.x, h.at.y + h.age * 0.5, h.at.z);
+      h.tag.element.style.opacity = String(Math.max(0, 1 - h.age / 1.2));
+      if (h.age < 1.2) return true;
+      h.tag.element.remove();
+      this.scene.remove(h.tag);
+      return false;
+    });
+    if (!this.spellSlides.length && !this.spellPins.length) return;
+    const now = performance.now() / 1000;
+    const find = (kind: 'res' | 'cop', id: number): { x: number; z: number } | undefined => (kind === 'res' ? this.residents?.list.find((p) => p.id === id) : this.police.cops.find((c) => c.id === id));
+    this.spellSlides = this.spellSlides.filter((s) => {
+      const n = find(s.kind, s.id);
+      if (!n || !this.walkArea) return false;
+      const step = Math.min(dt, s.left);
+      const p = moveWithin({ x: n.x, z: n.z }, s.vx * step, s.vz * step, this.buildingBoxes, this.walkArea);
+      n.x = p.x;
+      n.z = p.z;
+      s.left -= step;
+      if (Math.random() < 0.5) this.spellFx?.spark(new THREE.Vector3(n.x, this.groundAt(n, 0) + 0.25, n.z), SPELLS.line.color, 4, 0.6); // 被推飛：沿路留光點，看得出飛出去
+      return s.left > 0;
+    });
+    this.spellPins = this.spellPins.filter((p) => {
+      const n = find(p.kind, p.id);
+      if (!n || now >= p.until) return false;
+      n.x = p.x;
+      n.z = p.z;
+      if ('state' in n && n.state === 'aim' && 't' in n) n.t = Math.max(n.t as number, p.until - now); // 定身的警察不開槍
+      return true;
+    });
   }
 
   private updateGrenades(dt: number) {
@@ -12418,7 +12816,7 @@ export class CityScene {
   private updateHeld() {
     if (this.cookCam.t > 0) { if (this.held) this.held.obj.visible = false; return; } // 料理鏡頭不拿槍（S186）
     const gun = this.cbRun || this.pilotUfo || this.homeSeated() || this.weapon === 'punch' || this.seaCombat?.active || this.seaPilot || this.kaiju || this.mode !== 'walk' || this.driving || this.inVehicle || this.dead !== null || this.inSanctuary() || this.lying() || this.inOfficeRoom || this.inHall || this.rebuildPlay ? null : this.weapon; // OFFICE（S162）不拿武器
-    const h = (this.held = swapHeld(this.scene, this.held, gun, cityRuntime.theme.neon, this.gunKit));
+    const h = (this.held = swapHeld(this.scene, this.held, gun, cityRuntime.theme.neon, this.gunKit, cityRuntime.theme.wand ? { kit: this.wandKit } : undefined));
     const fx = this.odmFx;
     if (fx) for (const b of fx.blades) b.visible = false;
     if (!h) return;
@@ -15047,7 +15445,7 @@ export class CityScene {
   // 夜店兩旁的停車場（S185）：廣場局部座標換世界，跟聖地停車場一樣由 updateLots 停車、補車
   private clubLots() {
     const civic = this.layout?.districts.find((d) => d.civic);
-    if (!civic) return [];
+    if (!civic || !cityRuntime.theme.club) return [];
     const cx = civic.x + civic.width / 2;
     const cz = civic.z + civic.depth / 2;
     return CLUB_LOTS.map((l, i) => ({
@@ -15062,7 +15460,7 @@ export class CityScene {
   // 主機：郊區停車場第一次見到時停 LOT_PARKED 台（其他格留給開車來的人）；整個停車場空了、附近 LOT_NEAR 內沒人，過 LOT_REFILL 秒補一台（才回得了城）
   private updateLots() {
     const tr = this.traffic?.state;
-    if (!this.trafficHost || !tr || !this.suburbs || cityRuntime.theme.walled) return; // 巨人城（S233）車庫、展廳都不停車
+    if (!this.trafficHost || !tr || !this.suburbs || cityRuntime.theme.walled || !cityRuntime.theme.traffic) return; // 巨人城（S233）車庫、展廳都不停車
     const now = performance.now() / 1000;
     const cars = tr.cars.filter((c) => c.free && !c.burnt && c !== this.driving?.car).map((c) => c.free!);
     const people = [this.eye, ...[...this.peers.values()].map((p) => p.state)];
@@ -15331,6 +15729,7 @@ export class CityScene {
 
   // 秘技變身（S126）：走路、活著、不在載具、車站、纜車、頂樓、聖地面板時才行；模型還沒載好不理
   private startKaiju(titan = false) {
+    if (!cityRuntime.theme.extras) return; // S229 魔法城沒有秘技變身（怪獸、巨人、海怪）
     if(!titan&&this.suburbs&&(this.boating||inSea(this.suburbs,this.eye))){this.startSeaPilot();return;} // 海上變成海怪（S145；巨人的秘技不算）
     const kit = this.kaijuKit;
     if (!kit || this.kaiju || this.inHall || this.lift || this.mode !== 'walk' || this.flight || this.driving || this.inVehicle || this.railWalk || this.gondolaWalk || this.tower || this.dead !== null || this.riteView) return;
@@ -16362,6 +16761,7 @@ export class CityScene {
 
   // 走路、活著時才叫得出來；城裡已經有怪獸（自己變的、別人變的、別人叫的）不行
   private summonKaiju(titan = false) {
+    if (!cityRuntime.theme.extras) return; // S229 魔法城叫不出電腦怪獸、巨人、海怪
     if (!titan && this.mode === 'walk' && this.dead === null && this.nearBeach && this.seaLife) { this.seaLife.request(this.keys.has('ShiftLeft') || this.keys.has('ShiftRight') ? 'leviathan' : 'kraken'); return; }
     if (!this.kaijuKit || (titan && !this.titanKit) || this.npc || this.anyKaiju() || this.mode !== 'walk' || this.dead !== null || !this.walkArea) return;
     if ([...this.peers.values()].some((p) => p.state.kaiju > 0)) return this.events.kaijuBusy?.();
@@ -18852,6 +19252,7 @@ export class CityScene {
   }
 
   private updateSkyUfo(dt: number) {
+    if (!cityRuntime.theme.extras) return; // S229 魔法城沒有野生 UFO
     const canAbductPlayer =
       this.mode === 'walk' &&
       this.dead === null &&
@@ -21026,6 +21427,12 @@ export class CityScene {
 
   // 選盤開著時累計滑鼠移動（游標鎖著時 PointerLockControls 已停，鏡頭不轉）
   private onWheelMove = (e: MouseEvent) => {
+    const ink = this.ink; // S229 畫符：游標鎖著，累加位移當畫筆
+    if (ink && this.spellInk) {
+      const { w, h } = this.spellInk.size();
+      inkStep(ink.pts, e.movementX, e.movementY, w, h, ink.pen);
+      this.spellInk.draw(ink.pts);
+    }
     const pw = this.pingWheel;
     if (pw) {
       pw.dx += e.movementX;
@@ -21036,18 +21443,18 @@ export class CityScene {
     if (sw) {
       sw.dx += e.movementX;
       sw.dy += e.movementY;
-      this.events.summonWheel?.(true, summonSlot(sw.dx, sw.dy, summonSlots(this.scoutKit, cityRuntime.theme.walled)));
+      this.events.summonWheel?.(true, summonSlot(sw.dx, sw.dy, summonSlots(this.scoutKit, cityRuntime.theme.walled, cityRuntime.theme.extras)));
     }
     if (!this.wheel) return;
     this.wheel.dx += e.movementX;
     this.wheel.dy += e.movementY;
-    this.events.wheel(true, wheelSlot(this.wheel.dx, this.wheel.dy, wheelSlots(this.scoutKit, cityRuntime.theme.walled)));
+    this.events.wheel(true, wheelSlot(this.wheel.dx, this.wheel.dy, wheelSlots(this.scoutKit, cityRuntime.theme.walled, cityRuntime.theme.wand)));
   };
 
   // 關選盤：choose 為 true 時換成指到的那格
   private closeWheel(choose: boolean) {
     if (!this.wheel) return;
-    const slot = wheelSlot(this.wheel.dx, this.wheel.dy, wheelSlots(this.scoutKit, cityRuntime.theme.walled));
+    const slot = wheelSlot(this.wheel.dx, this.wheel.dy, wheelSlots(this.scoutKit, cityRuntime.theme.walled, cityRuntime.theme.wand));
     this.wheel = null;
     if (!this.summonWheel && !this.pingWheel) this.look.enabled = true;
     this.events.wheel(false, null);
@@ -21081,6 +21488,8 @@ export class CityScene {
 
   // 切到別的視窗時放開的鍵收不到 keyup，全部當成放開，不然會一直走
   private onBlur = () => {
+    this.skyCarTouch.clear();
+    this.skyCarAssist = null;
     this.keys.clear();
     this.loadKey = false;
     this.stopAiming();
@@ -21091,6 +21500,7 @@ export class CityScene {
 
   // 停止連發、關狙擊鏡與選盤（失焦、暫停、回俯瞰、死掉、游標被放開）
   private stopAiming() {
+    this.endInk(false); // S229 畫到一半被打斷：收掉不施法
     this.cancelGrenade();
     this.firing = false;
     this.aaFiring = false;
@@ -22241,6 +22651,8 @@ export class CityScene {
       }
       if (!rig) {
         rig = makeResRig(kit[p.model % RESIDENT_MODELS]!, p.model, p);
+        const outfit = cityRuntime.theme.neon ? residentStreetOutfit(p.id) : null;
+        if (outfit) rig.restoreOutfit = wearOutfit(rig.root, outfit);
         this.scene.add(rig.root);
         this.resRigs.set(p.id, rig);
       }
@@ -22348,6 +22760,7 @@ export class CityScene {
     if (!rig) return;
     rig.mixer.stopAllAction();
     this.scene.remove(rig.root);
+    rig.restoreOutfit?.();
     // 骨架是複製出來的（骨頭貼圖各自一張），要自己放
     rig.root.traverse((o) => o instanceof THREE.SkinnedMesh && o.skeleton.dispose());
     this.resRigs.delete(id);
@@ -22356,6 +22769,8 @@ export class CityScene {
   dispose() {
     this.cyber?.dispose();
     if (this.cyberKit) disposeCyberKit(this.cyberKit);
+    this.magic?.dispose();
+    if (this.magicKit) disposeMagicKit(this.magicKit);
     if (this.downtownKit) disposeKit({ downtown: this.downtownKit.meshes });
     if (this.medievalKit) disposeKit(this.medievalKit);
     for (const [id, ring] of this.raidRings) this.dropRaidRing(id, ring);
@@ -22429,6 +22844,8 @@ export class CityScene {
     if (this.carKit) disposeKit(this.carKit);
     disposeKit(this.gunKit);
     this.gunKit = {};
+    if (this.wandKit) disposeKit({ wand: this.wandKit });
+    this.wandKit = null;
     if (this.roadKit) disposeKit(this.roadKit);
     if (this.aircraft) disposeAircraft(this.aircraft);
     if (this.gondolaKit) disposeGondolaKit(this.gondolaKit);
@@ -22486,6 +22903,8 @@ export class CityScene {
     for (const b of this.booms) dropModel(this.scene, b.group);
     for (const b of this.bolts) disposeBolt(b.group);
     this.bolts = [];
+    this.spellFx?.dispose(); // S229
+    this.spellInk?.dispose();
     for (const r of this.rockets) dropModel(this.scene, r.obj);
     for (const g of this.grenades) dropModel(this.scene, g.obj);
     if (this.oiiaAudio) {
@@ -22585,6 +23004,7 @@ export class CityScene {
       let hall: THREE.Group;
       if (cityRuntime.theme.neon) hall = makeFutureCityHall(d.depth / 2 - 0.24);
       else if (medieval) hall = this.makeMedievalHall(medieval);
+      else if (cityRuntime.theme.castle && this.magicKit) hall = makeMagicCastle(this.magicKit, cityHallBodies());
       else hall = makeCityHall();
       // 整棟不會動的方塊照材質合併（2026-11-30 效能：原本 93 塊各畫一次）；AI 城市政中心本來就只有三塊，而且牆與窗格玻璃的材質鍵一樣，合了玻璃會變牆；
       // 巨人城的主樓與鐘樓已經各合成一塊，分開留著空中碰撞才是兩根柱子（合了鐘樓的高度會蓋滿整棟）
@@ -22600,16 +23020,19 @@ export class CityScene {
       this.city.add(hall);
       this.hallObj = hall;
       // 大樓後方的夜店（S185）：用城裡同一包商業大樓模型（色票的點綴格是白的），擋人在 cityHall.ts 的 cityHallBodies
+      // S229 魔法城沒有夜店：學院城堡本身就蓋滿 cityHallBodies（含夜店那塊）
       const parts = this.models?.meshes[CLUB.model];
-      const club = makeClubBuilding(parts ? parts.map((m) => ({ ...m, map: this.models!.accents.commercial })) : null, MODELS[CLUB.model]!);
-      club.position.copy(hall.position);
-      this.city.add(club);
+      const club = cityRuntime.theme.club ? makeClubBuilding(parts ? parts.map((m) => ({ ...m, map: this.models!.accents.commercial })) : null, MODELS[CLUB.model]!) : null;
+      if (club) {
+        club.position.copy(hall.position);
+        this.city.add(club);
+        const cb = new THREE.Box3().setFromObject(club);
+        this.hallSolids.push({ box: { minX: cb.min.x, maxX: cb.max.x, minZ: cb.min.z, maxZ: cb.max.z }, top: cb.max.y });
+      }
       this.clubObj = club;
-      const cb = new THREE.Box3().setFromObject(club);
-      this.hallSolids.push({ box: { minX: cb.min.x, maxX: cb.max.x, minZ: cb.min.z, maxZ: cb.max.z }, top: cb.max.y });
       // 子彈、飛彈照實際的面打（solidMeshes）
       this.hallMeshes = [];
-      for (const o of [hall, club]) o.traverse((m) => m instanceof THREE.Mesh && this.hallMeshes.push(m));
+      for (const o of club ? [hall, club] : [hall]) o.traverse((m) => m instanceof THREE.Mesh && this.hallMeshes.push(m));
     }
     // 路牌：街區北緣中間，名稱加棟數
     const sign = document.createElement('div');
@@ -23846,13 +24269,19 @@ export class CityScene {
         { x: d.x + d.width - CURB_WIDTH / 2, y, z: cz, sx: CURB_WIDTH, sy: 0.02, sz: d.depth }
       );
     }
-    this.addDecor(box, lambert(st.curb), curbs);
+    // S229 石板路：人行道緣合成一塊、頂面鋪不規則石板
+    const walkGeo = cityRuntime.theme.paving ? pavedBoxes(curbs, cityRuntime.theme.paving.walkTile) : null;
+    if (walkGeo && cityRuntime.theme.paving) {
+      const walkway = new THREE.Mesh(walkGeo, new THREE.MeshLambertMaterial({ color: cityRuntime.theme.paving.tint, map: pavingTexture(cityRuntime.theme.paving.walk) }));
+      walkway.receiveShadow = true;
+      this.city.add(walkway);
+    } else this.addDecor(box, lambert(st.curb), curbs);
 
     // 坑道裡（S35 地下道）不放零件、不畫標線：會浮在地面高度
     const trenches = underpassesFor(layout).flatMap(trenchBoxes);
     // 街道零件（S44）：整條路面（含車道線、斑馬線、路緣）用 Kenney 的零件拼，放大成路寬
     const kit = this.roadKit;
-    if (kit) {
+    if (kit && !cityRuntime.theme.paving) { // S229 石板路不鋪柏油零件（車道線、斑馬線、停止線都在零件上）
       const byKind = new Map<TileKind, Decor[]>();
       for (const t of roadTiles(layout, trenches)) {
         const arr = byKind.get(t.kind) ?? [];
@@ -23863,7 +24292,7 @@ export class CityScene {
     }
     // 還沒載好：路面標線，每段路中間一條虛線，兩端（路口外）各一道斑馬線
     const marks: Decor[] = [];
-    for (const r of kit ? [] : layout.roads) {
+    for (const r of kit || cityRuntime.theme.paving ? [] : layout.roads) {
       const ew = r.z1 === r.z2;
       const len = ew ? r.x2 - r.x1 : r.z2 - r.z1;
       // 沿路方向的位置 t（0 是起點路口中心）→ 世界座標；across 是橫跨路面的偏移
@@ -23900,7 +24329,7 @@ export class CityScene {
       { x: l.x + (l.dx * reach) / 2, y: poleH, z: l.z + (l.dz * reach) / 2, sx: l.dx ? reach : 0.05, sy: 0.05, sz: l.dz ? reach : 0.05 }
     ]);
     // 賽博龐克（S225）：燈桿燈泡換成 cyberpunkModel.ts 的套件霓虹路燈，這裡只留地上的光暈
-    const cyberLamps = cityRuntime.theme.neon && !!this.cyberKit?.has('Light_Street_1');
+    const cyberLamps = cityRuntime.theme.neon && !!this.cyberKit?.has('Light_Street_1') || (cityRuntime.theme.castle && !!this.magicKit);
     if (lantern) this.addKit(lantern, lamps.map((l) => ({ x: l.x, y: 0, z: l.z, sx: LANTERN_SCALE, sy: LANTERN_SCALE, sz: LANTERN_SCALE })));
     else if (kit && !cyberLamps) this.addKit(kit.lamp, lamps.map((l) => ({ x: l.x, y: 0, z: l.z, sx: LAMP_SCALE, sy: LAMP_SCALE, sz: LAMP_SCALE, ry: Math.atan2(-l.dx, -l.dz) })));
     // 施工路障（S44-4，使用者要求）：施工中的建築門口旁邊擺一座混凝土護欄（貼著牆、平行）和兩個三角錐，不擋門口；只是裝飾、不擋人
@@ -23940,7 +24369,7 @@ export class CityScene {
     }
 
     // 路燈與紅綠燈的桿子同一個材質，一起畫
-    poles.push(...this.addSignals(layout.signals, box, kit?.signal));
+    poles.push(...this.addSignals(cityRuntime.theme.traffic ? layout.signals : [], box, kit?.signal)); // S229 魔法城沒有車，不立紅綠燈
     this.addDecor(box, lambert(st.pole), poles, true);
   }
 
@@ -24048,6 +24477,10 @@ export class CityScene {
       ? makeCyberCity({ ...layout, buildings: shown.filter((b) => b !== this.downtownBuilding && !this.futureSet.has(b.key)) }, this.cyberKit, PLATE_TOP, { ...layout, buildings: shown }, seriesFoot)
       : null;
     if (this.cyber) this.scene.add(this.cyber.root);
+    // 魔法學院城（S229）：屋頂尖塔、角樓、長旗、浮空燈籠；同賽博龐克掛 scene、不進 layers
+    this.magic?.dispose();
+    this.magic = cityRuntime.theme.castle && this.magicKit ? makeMagicCity({ ...layout, buildings: shown }, this.magicKit, PLATE_TOP) : null;
+    if (this.magic) this.scene.add(this.magic.root);
   }
 
   private addBuildings(list: Building[], districts: District[]) {
@@ -24125,7 +24558,7 @@ export class CityScene {
   private addTrees(kit: DecorKit, layout: CityLayout) {
     const byKind = new Map<DecorKind, Decor[]>();
     for (const s of decorSpots(layout)) {
-      const scale = DECOR_MODELS[s.kind].scale;
+      const scale = (cityRuntime.theme.decor ?? DECOR_MODELS)[s.kind].scale;
       const arr = byKind.get(s.kind) ?? [];
       arr.push({ x: s.x, y: PLATE_TOP, z: s.z, ry: s.rotY, sx: scale, sy: scale, sz: scale });
       byKind.set(s.kind, arr);
@@ -24134,7 +24567,10 @@ export class CityScene {
     const variants = this.bakedSeason && dominantSeason(this.bakedSeason) === 'autumn' ? 3 : 1;
     for (const [kind, items] of byKind) {
       for (const km of kit[kind]) {
-        const mat = (vertexColors: boolean) => new THREE.MeshLambertMaterial({ map: km.map, color: km.color, vertexColors });
+        // S229 魔法樹：色票裡的黃光球自己發光（`glowMask` 只留亮黃，樹幹不亮）
+        const glow = cityRuntime.theme.decor?.[kind].glow;
+        const mask = glow ? glowMask(km.map) : null;
+        const mat = (vertexColors: boolean) => new THREE.MeshLambertMaterial({ map: km.map, color: km.color, vertexColors, ...(glow && mask ? { emissive: new THREE.Color(glow), emissiveMap: mask, emissiveIntensity: 1.4 } : {}) });
         const season = this.bakedSeason ? dominantSeason(this.bakedSeason) : '';
         const first = this.bakedSeason ? seasonalGeometryCached(km, `${season}:0`, (hex) => this.tone(hex, 'leaf', 0)) : null;
         if (!first) {
@@ -24157,7 +24593,7 @@ export class CityScene {
       // 路網變了重建車流：離開車流的車（停著的、正在開的）帶過去，free 的車不看車道
       const kept = this.traffic?.state.cars.filter((c) => c.free) ?? [];
       this.traffic = { roads, state: createTraffic(layout, 1, CAR_MODELS.length, this.traffic?.state.nextId) };
-      if (cityRuntime.theme.walled) this.traffic.state.cars = []; // 巨人城（S233）沒有車流：結構留著給叫出來的馬用
+      if ((cityRuntime.theme.walled || !cityRuntime.theme.traffic)) this.traffic.state.cars = []; // 巨人城（S233）沒有車流：結構留著給叫出來的馬用
       // 城裡固定 PATROLS 台警車（使用者決定，比較不吃效能）：多的換成別的車款（照順序，各分頁算出來一樣）
       let police = 0;
       for (const c of this.traffic.state.cars) if (c.variant === POLICE_VARIANT && ++police > PATROLS) c.variant = CIVIL_VARIANTS[police % CIVIL_VARIANTS.length]!;
@@ -24166,7 +24602,7 @@ export class CityScene {
       // 之後路網再變（停車點跟著變）就交給 refillBikes 照計時與上限補，不然每變一次就多一批（審查抓到）
       const first = !this.bikes;
       // 越野賽道入口的停車場（S88）也是摩托車停車點：一開始各停一台，被騎走照樣補
-      this.bikes = { spots: cityRuntime.theme.walled ? [] : [...bikeSpots(layout), ...this.suburbBikeSpots(this.suburbs)], empty: [] }; // 巨人城（S233）沒有機車
+      this.bikes = { spots: (cityRuntime.theme.walled || !cityRuntime.theme.traffic) ? [] : [...bikeSpots(layout), ...this.suburbBikeSpots(this.suburbs)], empty: [] }; // 巨人城（S233）沒有機車
       if (first) for (const spot of this.bikes.spots) this.parkBike(spot);
     }
     const cars = this.traffic.state.cars;
@@ -25442,6 +25878,9 @@ export class CityScene {
     } else if (button === 2 && this.odmGear()) {
       if (down) this.fireHook();
       else this.releaseHook();
+    } else if (button === 2 && cityRuntime.theme.wand) { // S229 魔杖：按住右鍵畫符、放開施法
+      if (down && !this.ink && this.wandReady()) this.startInk();
+      else if (!down) this.endInk();
     } else if (button === 2 && !this.pixelOn) this.setScope(down); // 2D 沒有狙擊鏡（俯視看不出拉近）
   }
 
@@ -25760,7 +26199,7 @@ export class CityScene {
         }
         // 底層不畫：天上的（真實高度；AIR 層照壓縮後的高度另外畫，不然有兩架）、已經畫成像素的人車（城外會 2D、3D 疊在一起，使用者回報）、
         // 被像素城市整個蓋住的城裡建築街道、（有城外像素地面時）貼地的平面
-        const hide = [...aircraft, ...(this.cyber ? [this.cyber.root] : []), ...this.pixelDoubles(), ...(area ? this.coveredMeshes(area) : []), ...(world ? [...this.flatGround(), ...pixelGroundMeshes(this.suburbGroup, hill !== null), ...(mountain ? mountainMeshes(this.suburbGroup) : [])] : [])].filter((o) => o.visible);
+        const hide = [...aircraft, ...(this.cyber ? [this.cyber.root] : []), ...(this.magic ? [this.magic.root] : []), ...this.pixelDoubles(), ...(area ? this.coveredMeshes(area) : []), ...(world ? [...this.flatGround(), ...pixelGroundMeshes(this.suburbGroup, hill !== null), ...(mountain ? mountainMeshes(this.suburbGroup) : [])] : [])].filter((o) => o.visible);
         for (const o of hide) o.visible = false;
         hidden.push(...hide);
         this.renderer.render(this.scene, cam);
@@ -25833,6 +26272,49 @@ export class CityScene {
       });
     }
     return (this.pixelFlat = list);
+  }
+
+  /** 地圖沿用列車實際行駛的軌道及車站里程。 */
+  mapRailLines(): readonly (Rail | null)[] {
+    return [this.rail, this.branch];
+  }
+
+  mapGondola(): Gondola | null {
+    return this.gondola;
+  }
+
+  mapDestinations(): readonly HopDestination[] {
+    return this.hop?.world.destinations ?? [];
+  }
+
+  mapWalkingRoute(id: string): Point[] | null {
+    const target = this.mapDestinations().find((place) => place.id === id);
+    const player = this.player();
+    if (!target || !player || !this.walkArea || this.inVehicle || this.railWalk || this.gondolaWalk || this.tower ||
+        Math.abs(this.feet() - this.groundAt(player, 0)) > 0.3) return null;
+    return this.mapWalkBetween(player, target.entry);
+  }
+
+  mapWalkBetween(from: Point, to: Point): Point[] | null {
+    return this.walkArea ? walkingPath(from, to, this.walkBoxes, this.walkArea) : null;
+  }
+
+  mapGroundRoute(destination: string) {
+    const player = this.player();
+    if (!this.hop || !player || !this.walkArea || this.railWalk || this.gondolaWalk ||
+        this.aboard || this.piloting || this.flying || this.boating || this.hopRiding) return null;
+    return quoteHopRoute(this.hop.world, { ...player, y: this.feet() }, destination)?.trip ?? null;
+  }
+
+  mapSkyCarRoute(id: AirPad['id']) {
+    const state = this.heli?.state;
+    const destination = this.airPads().find((pad) => pad.id === id);
+    if (!cityRuntime.theme.neon || !this.piloting || !state || !destination) return null;
+    return planPadFlight(state, destination, this.heliFloor, this.heliBlocked, HELI_MAX_ALT);
+  }
+
+  mapHighway(): Highway | null {
+    return this.highway;
   }
 
   private mapWorldCache: { of: Suburbs; pier: Pier | null; world: MapWorld } | null = null;
@@ -26878,6 +27360,7 @@ export class CityScene {
     this.updateSeaLife(dt);
     this.updateCollapses();
     this.updateGrenades(dt);
+    this.updateSpells(dt); // S229 魔杖
     this.updateVends();
     this.updateLots();
     this.updateMazu();
@@ -26904,6 +27387,7 @@ export class CityScene {
     // 被通緝（走路、還活著）時附近無人機圍過來閃紅藍燈；只有自己這台電腦看得到
     const chased = this.cyber && this.mode === 'walk' && this.dead === null && this.wanted.stars > 0 ? this.seaMe() : null;
     for (const at of this.cyber?.update(this.cyberT, chased, this.flyerSeen()) ?? []) this.boom(new THREE.Vector3(at.x, at.y, at.z)); // 打下來的落地爆炸
+    this.magic?.update(performance.now() / 1000); // 魔法學院城的浮空燈籠上下飄
     // 車照跑：俯瞰、行走、詳細面板開著都一樣（環境，不是單）
     if (this.traffic && this.carGroups.length) {
       stepTraffic(this.traffic.state, world, wall, this.obstacles());

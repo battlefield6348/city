@@ -11,6 +11,7 @@ export const RES_POSE: Record<ResidentState, ResClip> = { walk: 'walk', back: 'w
 export type ResKit = { scene: THREE.Object3D; clips: THREE.AnimationClip[]; scale: number }[];
 
 export interface ResRig {
+  restoreOutfit?: () => void;
   root: THREE.Object3D;
   mixer: THREE.AnimationMixer;
   actions: Record<ResClip, THREE.AnimationAction>;

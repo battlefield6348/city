@@ -15,8 +15,9 @@ export interface KillLine {
 }
 
 // neon：AI 城，武器照賽博龐克名稱（其他死法不變）
-const props = defineProps<{ lines: KillLine[]; neon?: boolean }>();
-const label = (how: KillHow) => (props.neon && Object.prototype.hasOwnProperty.call(CYBER_LABELS, how) ? CYBER_LABELS[how as keyof typeof CYBER_LABELS] : KILL_LABELS[how]);
+// wand：S229 魔法城，手槍顯示成魔杖
+const props = defineProps<{ lines: KillLine[]; neon?: boolean; wand?: boolean }>();
+const label = (how: KillHow) => (props.wand && how === 'pistol' ? '魔杖' : props.neon && Object.prototype.hasOwnProperty.call(CYBER_LABELS, how) ? CYBER_LABELS[how as keyof typeof CYBER_LABELS] : KILL_LABELS[how]);
 
 const SHOW_MS = 6000; // 一則顯示多久
 const now = ref(performance.now());

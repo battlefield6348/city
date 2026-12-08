@@ -31,3 +31,5 @@
 - 配色是實驗室自己的（米白格線底、珊瑚紅），`--lab-*` 變數在 `LabCourse.vue` 的**非 scoped** `<style>`：要跟著 `<html data-theme>` 換深色，scoped 裡寫 `:global(:root[data-theme='dark']) .lab` 編出來的選擇器不對（實測深色沒套到）
 - 標題不用 `<h2>`（`architecture.test.ts` 規定 `<h2>` 只能在 `PageHeading`）；課名 `<h1>`、步驟標題 `<h3>`
 - 測試：`npx vitest run src/lab`；畫面用 playwright 開 `/lab/<課>/<步>` 截圖（淺、深、手機寬）。不想建帳號時可用 `ctx.route` 攔 `/auth/me` 回假 user（其他 `/api/` 回空陣列）假裝登入，規則要寫成 `/localhost:<port>\/api\//`：寫 `'**/api/**'` 會連 Vite 的 `/src/api/*.ts` 模組一起攔，整頁空白
+
+- S229 鏡頭手勢測試頁在 `gesture/`（`/gesture-lab`，不在導覽列），跟課程無關，見 `gesture/CLAUDE.md`

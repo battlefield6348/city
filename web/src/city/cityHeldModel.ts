@@ -2,6 +2,7 @@ import * as THREE from 'three';
 import { splitTriangles } from './kitModel';
 import { type HeldKind } from './combat';
 import { dropModel, type KitMesh } from './cityModelAssets';
+import { makeFutureKatana } from './futureKatana';
 
 // 手上的槍：第三人稱放在角色右手附近（角色座標：右 −x、上 y、前 +z；模型正面是 +z），第一人稱放在鏡頭右下角
 export const HELD_OFFSET = new THREE.Vector3(-0.075, 0.2, 0.08);
@@ -121,10 +122,51 @@ function cyberGun(gun: HeldKind, g: THREE.Group) {
   add(new THREE.TorusGeometry(Math.max(h, d) * 0.45, Math.max(h, d) * 0.08, 6, 16).rotateY(Math.PI / 2), glow, x + w / 2, y);
 }
 
-export function gunModel(gun: HeldKind, scale: number, neon: boolean, gunKit: GunKit): THREE.Group {
+// S229 魔杖（魔法城 `CityTheme.wand` 的手槍格）：Quaternius「Staff」（Poly Pizza，CC0）縮成單手魔杖，杖頭朝 +x（同槍管），握把在 x≈−0.03
+const WAND_LEN = 0.16; // 全長（放大前，跟手槍方塊版外框同一套比例）
+/** 魔法城才傳：kit 是載好的魔杖模型（還沒載好是 null，手上先空著、不拼方塊） */
+export type WandOpt = { kit: KitMesh[] | null };
+export function fitWand(all: KitMesh[]): KitMesh[] {
+  const box = new THREE.Box3();
+  for (const m of all) box.union(m.geo.computeBoundingBox() ?? m.geo.boundingBox!);
+  const size = box.getSize(new THREE.Vector3());
+  // 最長的軸轉到 x；比較粗的那頭（杖頭）朝 +x
+  const rot = new THREE.Matrix4();
+  if (size.y >= size.x && size.y >= size.z) rot.makeRotationZ(-Math.PI / 2);
+  else if (size.z >= size.x) rot.makeRotationY(Math.PI / 2);
+  const out = new THREE.Box3();
+  for (const m of all) out.union(m.geo.applyMatrix4(rot).computeBoundingBox() ?? m.geo.boundingBox!);
+  let near = 0, far = 0; // 兩頭各 15% 的頂點離軸多遠（粗的是杖頭）
+  for (const m of all) {
+    const pos = m.geo.attributes.position!;
+    for (let i = 0; i < pos.count; i++) {
+      const x = pos.getX(i), r = Math.hypot(pos.getY(i) - (out.min.y + out.max.y) / 2, pos.getZ(i) - (out.min.z + out.max.z) / 2);
+      if (x < out.min.x + (out.max.x - out.min.x) * 0.15) near = Math.max(near, r);
+      if (x > out.max.x - (out.max.x - out.min.x) * 0.15) far = Math.max(far, r);
+    }
+  }
+  const flip = near > far ? -1 : 1;
+  const k = WAND_LEN / (out.max.x - out.min.x);
+  const c = out.getCenter(new THREE.Vector3());
+  const fit = new THREE.Matrix4().makeTranslation(0.05, 0, 0).multiply(new THREE.Matrix4().makeScale(k * flip, k, k * flip)).multiply(new THREE.Matrix4().makeTranslation(-c.x, -c.y, -c.z));
+  for (const m of all) m.geo.applyMatrix4(fit);
+  return all;
+}
+function wandModel(g: THREE.Group, kit: KitMesh[] | null) {
+  for (const p of kit ?? []) {
+    const m = new THREE.Mesh(p.geo.clone(), new THREE.MeshLambertMaterial({ map: p.map, color: p.color }));
+    m.castShadow = true;
+    g.add(m);
+  }
+  g.userData.kit = !!kit;
+}
+
+export function gunModel(gun: HeldKind, scale: number, neon: boolean, gunKit: GunKit, wand?: WandOpt): THREE.Group {
   const g = new THREE.Group();
   const kit = gunKit[gun];
-  if (neon) cyberGun(gun, g);
+  if (wand && gun === 'pistol') wandModel(g, wand.kit); // S229：模型載好前手上是空的
+  else if (neon && gun === 'knife') g.add(makeFutureKatana());
+  else if (neon) cyberGun(gun, g);
   else if (kit) {
     // 每把自己 clone 幾何、建材質（dropModel 會釋放）；貼圖共用 gunKit 的原件
     for (const p of kit) {
@@ -174,12 +216,13 @@ export function placeHeld(obj: THREE.Object3D, root: THREE.Object3D) {
 // 手上的槍（自己與別人共用）：換了才換模型，沒拿槍回 null
 export type Held = { gun: HeldKind; obj: THREE.Object3D };
 
-export function swapHeld(scene: THREE.Scene, held: Held | null | undefined, gun: HeldKind | null, neon: boolean, gunKit: GunKit): Held | null {
-  // 模型載好前拿的方塊槍，載好後換成模型
-  if (held?.gun === gun && !!held.obj.userData.kit === !!gunKit[gun]) return held;
+export function swapHeld(scene: THREE.Scene, held: Held | null | undefined, gun: HeldKind | null, neon: boolean, gunKit: GunKit, wand?: WandOpt): Held | null {
+  // 模型載好前拿的方塊槍，載好後換成模型（S229 魔杖照 wand.kit）
+  const kitNow = wand && gun === 'pistol' ? !!wand.kit : !neon && !!gun && !!gunKit[gun];
+  if (held?.gun === gun && !!held.obj.userData.kit === kitNow) return held;
   if (held) dropModel(scene, held.obj);
   if (!gun) return null;
-  const obj = gunModel(gun, 1, neon, gunKit);
+  const obj = gunModel(gun, 1, neon, gunKit, wand);
   scene.add(obj);
   return { gun, obj };
 }

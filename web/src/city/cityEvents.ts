@@ -1,3 +1,4 @@
+import type { SpellKind } from './spells/wandSpell';
 import type { SwimStatus } from './swimming';
 import type { LootBag, OwnedLoot } from './costco';
 import type { KnockCause, RushPhase } from './ps5Rush';
@@ -37,6 +38,7 @@ export interface LapTimer {
 }
 
 export interface CitySceneEvents {
+  spell?: (kind: SpellKind, cooldownLeft: number) => void;
   combiner?: (view: { mine: Role | null; names: (string | null)[]; left: number | null; running: boolean; title: boolean }) => void; // 合體出擊報到名單與倒數（S207）
   combinerPilot?: (hud: PilotHud | null) => void; // 合體後駕駛中的 HUD（S207 第 3 段）；結束是 null
   hopNotice?: (text:string)=>void;

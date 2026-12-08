@@ -155,7 +155,8 @@ export function dimInShader(mat: THREE.MeshLambertMaterial, sky: THREE.Color, th
       const hit = accent.cells.map(([cx, cy]) => `(cell.x == ${cx.toFixed(1)} && cell.y == ${cy.toFixed(1)})`).join(' || ');
       const glassCell = `cell.x == ${GLASS_CELL[0].toFixed(1)} && cell.y == ${GLASS_CELL[1].toFixed(1)}`;
       // 團隊城市主題（S225）：牆（不是點綴、不是玻璃）照 theme.wall 壓暗
-      const wall = theme.wall === 1 ? '' : ` else if (!(${glassCell})) diffuseColor.rgb *= ${theme.wall.toFixed(2)};`;
+      const wallMul = theme.wallTint ? `vec3(${theme.wallTint.map((v) => (v * theme.wall).toFixed(3)).join(', ')})` : theme.wall.toFixed(2);
+      const wall = theme.wall === 1 && !theme.wallTint ? '' : ` else if (!(${glassCell})) diffuseColor.rgb *= ${wallMul};`;
       const accentColor = theme.accentTint === 1 ? 'vAccent'
         : `mix(vec3(0.11, 0.13, 0.15), vAccent, ${theme.accentTint.toFixed(2)})`;
       tint = `\n\tvec2 cell = vec2(floor(vMapUv.x * 8.0), ${row});\n\tif (${hit}) diffuseColor.rgb *= ${accentColor};${wall}`;

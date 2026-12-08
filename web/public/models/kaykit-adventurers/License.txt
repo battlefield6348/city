@@ -1,0 +1,38 @@
+
+	KayKit : Adventurers Character Pack (1.0)
+
+	Created/distributed by Kay Lousberg (www.kaylousberg.com)
+	Creation date: 13/03/2023 09:00
+
+			------------------------------
+
+	License: (Creative Commons Zero, CC0)
+	http://creativecommons.org/publicdomain/zero/1.0/
+
+	This content is free to use in personal, educational and commercial projects.
+
+	Support me by using a brand resource provided in this pack or by crediting Kay Lousberg, www.kaylousberg.com (this is not mandatory)
+
+			------------------------------
+
+    This asset pack is here thanks to all the wonderful people who support KayKit on Patreon and those who buy our EXTRA or SOURCE packs on itch.io.
+
+	And a big, special thank you to my Super Supporters:
+
+	- Brian McBarron
+	- Silva
+
+
+
+			------------------------------
+
+
+	Patreon:  http://patreon.com/kaylousberg
+
+	Follow on Twitter for updates:
+	http://twitter.com/KayLousberg
+
+------------------------------
+IINI City 使用說明（S229，2026-12-08 下載）
+來源：https://github.com/KayKit-Game-Assets/KayKit-Character-Pack-Adventures-1.0（itch.io: https://kaylousberg.itch.io/kaykit-adventurers）
+只放 Characters/gltf/Mage.glb（改名 mage.glb，貼圖內嵌），魔法學院城的魔法衛兵（取代警察）用。

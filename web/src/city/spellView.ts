@@ -1,0 +1,396 @@
+// S229 魔杖施法的畫面：按住右鍵時疊在畫面上的 2D 光痕（SpellInk）、飛出去的發光形狀與招式特效（SpellFx）。
+// 規則與參數在 spells/wandSpell.ts（純函式）；這裡只畫，打中誰由 CityScene 在發射當下判定好、飛到才跑 onLand。
+import * as THREE from 'three';
+import type { Point } from './spells/recognizer';
+import { circleStroke, starStroke } from './spells/recognizer';
+import { normalizeStroke, toLinePositions } from './spells/strokeShape';
+import { SPELLS, STAR_LIFE, starStep, type SpellKind } from './spells/wandSpell';
+
+type V3 = { x: number; y: number; z: number };
+
+/** 按住右鍵時的 2D 光痕：蓋在城市畫面上的 canvas（不擋滑鼠），每加一點重畫整筆。 */
+export class SpellInk {
+  readonly canvas = document.createElement('canvas');
+  private ctx = this.canvas.getContext('2d');
+  private dpr = 1;
+
+  constructor(private host: HTMLElement) {
+    Object.assign(this.canvas.style, { position: 'absolute', inset: '0', width: '100%', height: '100%', pointerEvents: 'none', zIndex: '3', display: 'none' });
+    this.canvas.dataset.testid = 'city-spell-ink';
+    host.appendChild(this.canvas);
+  }
+
+  /** 畫面大小（CSS 像素）：畫筆座標的範圍。 */
+  size() {
+    return { w: this.host.clientWidth, h: this.host.clientHeight };
+  }
+
+  show(on: boolean) {
+    this.canvas.style.display = on ? 'block' : 'none';
+    if (!on) return;
+    const { w, h } = this.size();
+    this.dpr = Math.min(2, window.devicePixelRatio || 1);
+    this.canvas.width = Math.round(w * this.dpr);
+    this.canvas.height = Math.round(h * this.dpr);
+    this.ctx?.clearRect(0, 0, this.canvas.width, this.canvas.height);
+  }
+
+  draw(points: Point[]) {
+    const c = this.ctx;
+    if (!c) return;
+    c.setTransform(this.dpr, 0, 0, this.dpr, 0, 0);
+    c.clearRect(0, 0, this.canvas.width, this.canvas.height);
+    if (points.length < 2) return;
+    c.lineCap = 'round';
+    c.lineJoin = 'round';
+    // 外圈柔光＋白芯
+    for (const [width, color, blur] of [[10, 'rgba(150, 200, 255, 0.35)', 18], [3.5, '#f4f8ff', 8]] as const) {
+      c.beginPath();
+      c.moveTo(points[0]!.x, points[0]!.y);
+      for (const p of points) c.lineTo(p.x, p.y);
+      c.lineWidth = width;
+      c.strokeStyle = color;
+      c.shadowColor = '#9fd0ff';
+      c.shadowBlur = blur;
+      c.stroke();
+    }
+    const tip = points[points.length - 1]!;
+    c.beginPath();
+    c.arc(tip.x, tip.y, 5, 0, Math.PI * 2);
+    c.fillStyle = '#ffffff';
+    c.fill();
+  }
+
+  dispose() {
+    this.canvas.remove();
+  }
+}
+
+// 把折線加密成每 step 一點（發光點排成線，比 1 像素的 THREE.Line 看得清楚）
+function dotted(line: Float32Array, step: number, closed = false): Float32Array {
+  const out: number[] = [];
+  const n = line.length / 3;
+  const segs = closed ? n : n - 1;
+  for (let i = 0; i < segs; i++) {
+    const a = i * 3, b = ((i + 1) % n) * 3;
+    const d = Math.hypot(line[b]! - line[a]!, line[b + 1]! - line[a + 1]!, line[b + 2]! - line[a + 2]!);
+    const k = Math.max(1, Math.ceil(d / step));
+    for (let j = 0; j < k; j++) out.push(line[a]! + ((line[b]! - line[a]!) * j) / k, line[a + 1]! + ((line[b + 1]! - line[a + 1]!) * j) / k, line[a + 2]! + ((line[b + 2]! - line[a + 2]!) * j) / k);
+  }
+  if (!closed && n) out.push(line[(n - 1) * 3]!, line[(n - 1) * 3 + 1]!, line[(n - 1) * 3 + 2]!);
+  return new Float32Array(out);
+}
+
+const STAR_SHAPE = normalizeStroke(starStroke(0, 1));
+const RING_SHAPE = normalizeStroke(circleStroke(0, 1, 32));
+const TRAIL = 90; // 光尾留幾個點（每 TRAIL_STEP 一點，2026-12-08 使用者：光尾拉長、更亮）
+const TRAIL_STEP = 0.08;
+const SHOCK_SECONDS = 0.55; // 地上的擴散衝擊環
+const SPARK_SECONDS = 0.8; // 命中粒子
+
+interface Flight {
+  root: THREE.Group; // 位置與朝向（+z 朝回施法的人，形狀照畫的樣子給後面的人看）
+  spin: THREE.Group; // 繞前進方向轉
+  trail: THREE.Points;
+  hist: Float32Array;
+  from: THREE.Vector3;
+  dir: THREE.Vector3;
+  len: number;
+  d: number;
+  age: number;
+  kind: SpellKind;
+  color: string;
+  onLand: (() => void) | null;
+}
+
+interface Star { obj: THREE.Group; pos: V3; vel: V3; age: number; target: (() => V3 | null) | null; hit: (() => void) | null }
+interface Ring { obj: THREE.Group; age: number; life: number; follow: (() => V3 | null) | null }
+interface Flash { obj: THREE.Sprite; age: number; scale: number }
+interface Shock { obj: THREE.Mesh; age: number; r: number }
+interface Sparks { obj: THREE.Points; vel: Float32Array; age: number; life: number; gravity: number }
+interface Pillar { obj: THREE.Mesh; age: number }
+const PILLAR_SECONDS = 1.6; // 治療光柱
+
+/** 飛出去的魔法：發光形狀、光尾、星星分裂、定身光環、命中閃光。只有畫面。 */
+export class SpellFx {
+  private flights: Flight[] = [];
+  private stars: Star[] = [];
+  private rings: Ring[] = [];
+  private flashes: Flash[] = [];
+  private shocks: Shock[] = [];
+  private sparks: Sparks[] = [];
+  private pillars: Pillar[] = [];
+  private pillarGeo = new THREE.CylinderGeometry(1, 1, 1, 32, 1, true).translate(0, 0.5, 0);
+  private mats = new Map<string, THREE.PointsMaterial>();
+  private trailMat: THREE.PointsMaterial;
+  private shockGeo = new THREE.RingGeometry(0.86, 1, 64).rotateX(-Math.PI / 2);
+
+  constructor(private scene: THREE.Scene, private glow: THREE.Texture) {
+    this.trailMat = new THREE.PointsMaterial({ map: glow, size: 0.13, vertexColors: true, transparent: true, depthWrite: false, blending: THREE.AdditiveBlending });
+  }
+
+  private dots(color: string, size: number) {
+    const key = `${color}:${size}`;
+    let m = this.mats.get(key);
+    if (!m) this.mats.set(key, (m = new THREE.PointsMaterial({ map: this.glow, color, size, transparent: true, depthWrite: false, blending: THREE.AdditiveBlending })));
+    return m;
+  }
+
+  private orb(color: string, scale: number) {
+    const s = new THREE.Sprite(new THREE.SpriteMaterial({ map: this.glow, color, transparent: true, depthWrite: false, blending: THREE.AdditiveBlending }));
+    s.scale.setScalar(scale);
+    return s;
+  }
+
+  /** 一個發光形狀（中心在原點、xy 平面）：形狀點陣＋中間一顆光點；光彈只有光點。 */
+  private shape(kind: SpellKind, stroke: Point[], size: number, closed = false, color = SPELLS[kind].color) {
+    const g = new THREE.Group();
+    if (kind === 'tap' || stroke.length < 2) {
+      g.add(this.orb(color, size * 1.6), this.orb('#ffffff', size * 0.6));
+      return g;
+    }
+    // 點距、點大小跟著形狀大小（畫大的不會變成稀疏的點）；外圈一層大光暈讓飛行中的形狀更亮
+    const k = Math.max(1, size / 0.45);
+    const geo = new THREE.BufferGeometry().setAttribute('position', new THREE.BufferAttribute(dotted(toLinePositions(stroke, size * 2), 0.018 * k, closed), 3));
+    g.add(new THREE.Points(geo, this.dots(color, 0.24 * k)), new THREE.Points(geo, this.dots(color, 0.1 * k)), new THREE.Points(geo, this.dots('#ffffff', 0.045 * k)), this.orb(color, size * 0.7));
+    return g;
+  }
+
+  /** 發射：從 from 立起形狀、朝 to 飛，邊飛邊轉、拖光尾；飛到跑 onLand。color 換顏色（S229 魔法衛兵的藍白光彈）。 */
+  // size：形狀半邊長（世界單位），照畫的大小換算（wandSpell 的 spellSize ÷ 2）
+  cast(kind: SpellKind, stroke: Point[], from: V3, to: V3, onLand: (() => void) | null = null, color = SPELLS[kind].color, size = SPELLS[kind].size) {
+    const f = new THREE.Vector3(from.x, from.y, from.z);
+    const t = new THREE.Vector3(to.x, to.y, to.z);
+    const len = f.distanceTo(t);
+    const dir = len > 1e-4 ? t.clone().sub(f).divideScalar(len) : new THREE.Vector3(0, 0, -1);
+    const root = new THREE.Group();
+    const spin = this.shape(kind, stroke, size, false, color);
+    root.add(spin);
+    root.position.copy(f);
+    root.lookAt(f.clone().sub(dir)); // +z 朝施法的人：從後面看形狀跟畫的一樣（不左右顛倒）
+    const hist = new Float32Array(TRAIL * 3);
+    for (let i = 0; i < TRAIL; i++) f.toArray(hist, i * 3);
+    const col = new Float32Array(TRAIL * 3);
+    const c = new THREE.Color(color);
+    for (let i = 0; i < TRAIL; i++) c.clone().lerp(new THREE.Color('#ffffff'), i < 6 ? 0.5 : 0).multiplyScalar(Math.pow(1 - i / TRAIL, 1.5)).toArray(col, i * 3);
+    const tg = new THREE.BufferGeometry().setAttribute('position', new THREE.BufferAttribute(hist, 3)).setAttribute('color', new THREE.BufferAttribute(col, 3));
+    const trail = new THREE.Points(tg, this.trailMat);
+    trail.frustumCulled = false;
+    this.scene.add(root, trail);
+    this.flights.push({ root, spin, trail, hist, from: f, dir, len, d: 0, age: 0, kind, color, onLand });
+  }
+
+  /** 定身光環：躺平繞著打中點轉 life 秒；r 是半徑，follow 給了就跟著那個人（被定身的人身上一圈）。 */
+  ring(at: V3, life: number, r = 0.55, follow: (() => V3 | null) | null = null) {
+    const obj = this.shape('circle', RING_SHAPE, r, true);
+    obj.rotation.x = -Math.PI / 2;
+    const wrap = new THREE.Group();
+    wrap.add(obj);
+    wrap.position.set(at.x, at.y + 0.04, at.z);
+    this.scene.add(wrap);
+    this.rings.push({ obj: wrap, age: 0, life, follow });
+  }
+
+  /** 地上的擴散衝擊環：從打中點往外擴到半徑 r（範圍魔法的範圍就畫這麼大）。 */
+  shock(at: V3, r: number, color: string) {
+    const obj = new THREE.Mesh(this.shockGeo, new THREE.MeshBasicMaterial({ color, transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, side: THREE.DoubleSide }));
+    obj.position.set(at.x, at.y + 0.05, at.z);
+    obj.scale.setScalar(0.1);
+    obj.renderOrder = 2;
+    this.scene.add(obj);
+    this.shocks.push({ obj, age: 0, r: Math.max(0.3, r) });
+  }
+
+  /** 命中粒子：n 顆往四周噴、受重力、淡掉。 */
+  spark(at: V3, color: string, n = 40, speed = 3, opts: { life?: number; gravity?: number; rise?: number; spread?: number; size?: number } = {}) {
+    const pos = new Float32Array(n * 3);
+    const vel = new Float32Array(n * 3);
+    const { life = SPARK_SECONDS, gravity = 5, rise = 0, spread = 0, size = 0.12 } = opts;
+    for (let i = 0; i < n; i++) {
+      const sa = Math.random() * Math.PI * 2, sr = spread * Math.sqrt(Math.random());
+      pos.set([at.x + Math.cos(sa) * sr, at.y, at.z + Math.sin(sa) * sr], i * 3);
+      const a = Math.random() * Math.PI * 2;
+      const up = Math.random();
+      const v = speed * (0.4 + Math.random() * 0.6);
+      vel.set([Math.cos(a) * v * Math.sqrt(1 - up * up), up * v + 1 + rise * (0.5 + Math.random()), Math.sin(a) * v * Math.sqrt(1 - up * up)], i * 3);
+    }
+    const geo = new THREE.BufferGeometry().setAttribute('position', new THREE.BufferAttribute(pos, 3));
+    const obj = new THREE.Points(geo, new THREE.PointsMaterial({ map: this.glow, color, size, transparent: true, depthWrite: false, blending: THREE.AdditiveBlending }));
+    obj.frustumCulled = false;
+    this.scene.add(obj);
+    this.sparks.push({ obj, vel, age: 0, life, gravity });
+  }
+
+  /** 治療光環（螺旋回血）：腳下綠色擴散環照範圍 r、綠光柱、上飄的綠光粒子。 */
+  heal(at: V3, r: number) {
+    const color = SPELLS.spiral.color;
+    this.shock(at, r, color);
+    this.ring(at, PILLAR_SECONDS, r);
+    const obj = new THREE.Mesh(this.pillarGeo, new THREE.MeshBasicMaterial({ color, map: null, transparent: true, opacity: 0.5, depthWrite: false, blending: THREE.AdditiveBlending, side: THREE.DoubleSide }));
+    obj.position.set(at.x, at.y, at.z);
+    obj.scale.set(0.45, 3, 0.45);
+    obj.renderOrder = 2;
+    this.scene.add(obj);
+    this.pillars.push({ obj, age: 0 });
+    this.spark(at, color, 60 + Math.round(r * 20), 0.4, { life: 1.8, gravity: -0.6, rise: 1.2, spread: r, size: 0.16 });
+    this.spark({ x: at.x, y: at.y + 0.2, z: at.z }, '#e9ffe9', 30, 0.3, { life: 1.4, gravity: -1, rise: 1.6, spread: 0.4, size: 0.1 });
+    this.flash({ x: at.x, y: at.y + 0.5, z: at.z }, 'spiral', color, 1.4);
+  }
+
+  /** 星星炸開：五顆小金星，有目標的追過去（到了跑 hit），沒有的往外散開淡掉。 */
+  burstStars(at: V3, n: number, targets: { pos: () => V3 | null; hit: () => void }[], size = 0.09) {
+    for (let i = 0; i < n; i++) {
+      const a = (i / n) * Math.PI * 2;
+      const obj = this.shape('star', STAR_SHAPE, size);
+      obj.position.set(at.x, at.y, at.z);
+      this.scene.add(obj);
+      const t = targets[i];
+      this.stars.push({ obj, pos: { ...at }, vel: { x: Math.cos(a) * 3, y: 2, z: Math.sin(a) * 3 }, age: 0, target: t?.pos ?? null, hit: t?.hit ?? null });
+    }
+  }
+
+  /** 命中閃一下。 */
+  flash(at: V3, kind: SpellKind, color = SPELLS[kind].color, scale = 0.5) {
+    const obj = this.orb(color, scale);
+    obj.position.set(at.x, at.y, at.z);
+    this.scene.add(obj);
+    this.flashes.push({ obj, age: 0, scale });
+  }
+
+  update(dt: number) {
+    this.flights = this.flights.filter((f) => {
+      f.age += dt;
+      f.d = Math.min(f.len, f.d + SPELLS[f.kind].speed * dt);
+      f.root.position.copy(f.from).addScaledVector(f.dir, f.d);
+      f.root.scale.setScalar(Math.min(1, 0.3 + f.age * 6)); // 剛放出來時從小立起來
+      f.spin.rotation.z += SPELLS[f.kind].spin * dt;
+      // 光尾每 TRAIL_STEP 補一點（飛得快、畫面慢時也是一條連續的光，不是幾顆珠子）
+      const hx = f.hist[0]!, hy = f.hist[1]!, hz = f.hist[2]!;
+      const p = f.root.position;
+      const k = Math.min(TRAIL - 1, Math.floor(Math.hypot(p.x - hx, p.y - hy, p.z - hz) / TRAIL_STEP));
+      if (k > 0) {
+        f.hist.copyWithin(k * 3, 0, (TRAIL - k) * 3);
+        for (let j = 0; j < k; j++) f.hist.set([p.x + (hx - p.x) * (j / k), p.y + (hy - p.y) * (j / k), p.z + (hz - p.z) * (j / k)], j * 3);
+      }
+      f.trail.geometry.attributes.position!.needsUpdate = true;
+      if (f.d < f.len) return true;
+      f.onLand?.();
+      this.flash(f.root.position, f.kind, f.color, f.kind === 'tap' ? 0.5 : 1.2);
+      this.drop(f.root);
+      f.trail.removeFromParent();
+      f.trail.geometry.dispose();
+      return false;
+    });
+    this.stars = this.stars.filter((s) => {
+      s.age += dt;
+      const t = s.age > 0.15 ? s.target?.() ?? null : null; // 先彈開一下再追
+      if (t) {
+        const r = starStep(s.pos, { x: t.x, y: t.y + 0.25, z: t.z }, dt);
+        s.pos = r.pos;
+        if (r.arrived) {
+          s.hit?.();
+          this.flash(s.pos, 'star');
+        }
+        if (r.arrived) return this.drop(s.obj), false;
+      } else {
+        s.vel.y -= 4 * dt;
+        s.pos = { x: s.pos.x + s.vel.x * dt, y: s.pos.y + s.vel.y * dt, z: s.pos.z + s.vel.z * dt };
+        if (s.target === null && s.age > STAR_LIFE / 2) return this.drop(s.obj), false;
+      }
+      s.obj.position.set(s.pos.x, s.pos.y, s.pos.z);
+      s.obj.rotation.z += 10 * dt;
+      if (s.age > STAR_LIFE) return this.drop(s.obj), false;
+      return true;
+    });
+    this.rings = this.rings.filter((r) => {
+      r.age += dt;
+      r.obj.rotation.y += 4 * dt;
+      r.obj.scale.setScalar(1 + 0.08 * Math.sin(r.age * 8));
+      const at = r.follow?.();
+      if (at) r.obj.position.set(at.x, at.y + 0.04, at.z);
+      if (r.age < r.life) return true;
+      this.drop(r.obj);
+      return false;
+    });
+    this.flashes = this.flashes.filter((f) => {
+      f.age += dt;
+      f.obj.scale.setScalar(f.scale * (1 + f.age * 8));
+      (f.obj.material as THREE.SpriteMaterial).opacity = Math.max(0, 1 - f.age / 0.35);
+      if (f.age < 0.35) return true;
+      this.drop(f.obj);
+      return false;
+    });
+    this.pillars = this.pillars.filter((p) => {
+      p.age += dt;
+      const t = p.age / PILLAR_SECONDS;
+      p.obj.scale.set(0.45 * (1 - t * 0.5), 3 * Math.min(1, p.age * 6), 0.45 * (1 - t * 0.5));
+      (p.obj.material as THREE.MeshBasicMaterial).opacity = 0.5 * (1 - t);
+      if (t < 1) return true;
+      p.obj.removeFromParent();
+      (p.obj.material as THREE.Material).dispose();
+      return false;
+    });
+    this.shocks = this.shocks.filter((s) => {
+      s.age += dt;
+      const t = s.age / SHOCK_SECONDS;
+      s.obj.scale.setScalar(s.r * (1 - Math.pow(1 - Math.min(1, t), 3)));
+      (s.obj.material as THREE.MeshBasicMaterial).opacity = Math.max(0, 1 - t);
+      if (t < 1) return true;
+      s.obj.removeFromParent();
+      (s.obj.material as THREE.Material).dispose();
+      return false;
+    });
+    this.sparks = this.sparks.filter((s) => {
+      s.age += dt;
+      const pos = s.obj.geometry.attributes.position as THREE.BufferAttribute;
+      const a = pos.array as Float32Array;
+      for (let i = 0; i < a.length; i += 3) {
+        s.vel[i + 1]! -= s.gravity * dt;
+        a[i]! += s.vel[i]! * dt;
+        a[i + 1]! += s.vel[i + 1]! * dt;
+        a[i + 2]! += s.vel[i + 2]! * dt;
+      }
+      pos.needsUpdate = true;
+      (s.obj.material as THREE.PointsMaterial).opacity = Math.max(0, 1 - s.age / s.life);
+      if (s.age < s.life) return true;
+      s.obj.removeFromParent();
+      s.obj.geometry.dispose();
+      (s.obj.material as THREE.Material).dispose();
+      return false;
+    });
+  }
+
+  // 形狀的點陣幾何各自一份、材質共用（光點 Sprite 的材質各自一份）
+  private drop(obj: THREE.Object3D) {
+    obj.removeFromParent();
+    obj.traverse((o) => {
+      if (o instanceof THREE.Points) o.geometry.dispose();
+      if (o instanceof THREE.Sprite) o.material.dispose();
+    });
+  }
+
+  dispose() {
+    for (const f of this.flights) {
+      this.drop(f.root);
+      f.trail.removeFromParent();
+      f.trail.geometry.dispose();
+    }
+    for (const s of this.stars) this.drop(s.obj);
+    for (const r of this.rings) this.drop(r.obj);
+    for (const f of this.flashes) this.drop(f.obj);
+    for (const s of this.shocks) (s.obj.removeFromParent(), (s.obj.material as THREE.Material).dispose());
+    for (const s of this.sparks) (s.obj.removeFromParent(), s.obj.geometry.dispose(), (s.obj.material as THREE.Material).dispose());
+    for (const p of this.pillars) (p.obj.removeFromParent(), (p.obj.material as THREE.Material).dispose());
+    this.shocks = [];
+    this.sparks = [];
+    this.pillars = [];
+    this.shockGeo.dispose();
+    this.pillarGeo.dispose();
+    this.flights = [];
+    this.stars = [];
+    this.rings = [];
+    this.flashes = [];
+    for (const m of this.mats.values()) m.dispose();
+    this.trailMat.dispose();
+  }
+}

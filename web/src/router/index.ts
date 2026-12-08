@@ -42,6 +42,7 @@ const router = createRouter({
     { path: '/tokens', name: 'tokens', component: () => import('@/views/TokensView.vue') },
     { path: '/deployments', name: 'deployments', component: () => import('@/views/DeploymentsView.vue') },
     { path: '/lab/records', name: 'lab-records', component: () => import('@/views/LabRecordsView.vue') }, // S239 學習紀錄（自己的；管理員看全部）
+    { path: '/gesture-lab', name: 'gesture-lab', component: () => import('@/lab/gesture/GestureLab.vue') }, // S229 鏡頭手勢測試頁（不在導覽列）
     { path: '/lab/:lesson?/:step?', name: 'lab', component: () => import('@/views/LabView.vue'), meta: { bleed: true } }, // S193 實驗室課程
     { path: '/guide', name: 'guide', component: () => import('@/views/GuideView.vue') },
     { path: '/guide/:article', name: 'guide-article', component: () => import('@/views/GuideView.vue') },

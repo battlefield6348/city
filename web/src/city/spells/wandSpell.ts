@@ -1,0 +1,174 @@
+// S229 魔杖施法：畫筆累加、施法種類、招式參數、星星分配目標、同步封包。純函式，不碰 Three.js 與 DOM。
+// 場景（CityScene）只做接線：按住右鍵把滑鼠位移丟進 inkStep，放開用 castOf 決定放什麼，打中後照 SPELLS 的參數做效果。
+import { isTap, recognize, type Point, type SpellShape } from './recognizer';
+import { decodeStroke, encodeStroke, normalizeStroke } from './strokeShape';
+
+/** 放出去的種類：點一下的光彈、認得的圖形、認不出來的（照原形狀飛、只有基本傷害）。 */
+export type SpellKind = 'tap' | SpellShape | 'none';
+// 同步封包用索引：新的只往後加（舊索引不換意思）
+export const SPELL_KINDS: SpellKind[] = ['tap', 'line', 'circle', 'zigzag', 'triangle', 'star', 'none', 'spiral', 'diamond', 'infinity', 'shield', 'heart'];
+
+/**
+ * 招式表（2026-12-08 使用者九格圖，取代之前的定義；顏色照圖）：顏色、飛多快（單位／秒，0 是不飛）、形狀預設大小、每秒轉幾圈（弧度）、名稱。
+ * 點一下＝光彈、直線＝推飛照舊；圓＝光明（致盲衛兵）、閃電＝雷電、三角＝火焰（爆炸＋地上留火）、菱形＝冰霜（定身）、
+ * ∞＝傳送、螺旋＝旋風、盾牌＝護盾、愛心＝治癒、星＝召喚貓頭鷹。
+ */
+export const SPELLS: Record<SpellKind, { color: string; speed: number; size: number; spin: number; label: string }> = {
+  tap: { color: '#bfe6ff', speed: 60, size: 0.12, spin: 0, label: '光彈' },
+  line: { color: '#7fd8ff', speed: 55, size: 0.45, spin: 2, label: '推飛' },
+  circle: { color: '#f5c518', speed: 45, size: 0.4, spin: 9, label: '光明' },
+  zigzag: { color: '#5b9cf5', speed: 70, size: 0.45, spin: 3, label: '雷電' },
+  triangle: { color: '#f97316', speed: 40, size: 0.45, spin: 4, label: '火焰' },
+  diamond: { color: '#22d3ee', speed: 40, size: 0.45, spin: 5, label: '冰霜' },
+  infinity: { color: '#a78bfa', speed: 0, size: 0.45, spin: 0, label: '傳送' },
+  spiral: { color: '#34d399', speed: 7, size: 0.45, spin: 0, label: '旋風' },
+  shield: { color: '#60a5fa', speed: 0, size: 0.45, spin: 0, label: '護盾' },
+  heart: { color: '#f472b6', speed: 0, size: 0.45, spin: 0, label: '治癒' },
+  star: { color: '#c084fc', speed: 0, size: 0.45, spin: 0, label: '召喚' },
+  none: { color: '#e8e2ff', speed: 45, size: 0.4, spin: 2, label: '光痕' }
+};
+
+/** 不發射飛行物、放開就在施法者身上生效的：傳送、護盾、治癒、召喚。 */
+export const isSelfSpell = (kind: SpellKind) => kind === 'infinity' || kind === 'shield' || kind === 'heart' || kind === 'star';
+/** 不帶形狀的（光彈、自己身上生效的、旋風）。 */
+const noStroke = (kind: SpellKind) => kind === 'tap' || kind === 'spiral' || isSelfSpell(kind);
+
+// 招式效果（世界單位；1 單位約 3.75 公尺）
+export const PUSH_SECONDS = 0.45; // 推飛：滑出去要多久
+export const STUN_SECONDS = 3; // 冰霜：凍住幾秒
+export const BLIND_SECONDS = 4; // 光明：衛兵失明幾秒（不攻擊）
+export const FIRE_SECONDS = 5; // 火焰：地上留火幾秒
+export const FIRE_TICK = 1; // 火焰：每幾秒燒一次
+export const TORNADO_RANGE = 14; // 旋風：沿準心方向走多遠
+export const HEAL_AMOUNT = 35; // 治癒：範圍內每個玩家回多少血（MAX_HP 100）
+export const SHIELD_SECONDS = [3, 6] as const; // 護盾：維持幾秒（照威力）
+export const OWL_SECONDS = 8; // 召喚：貓頭鷹留幾秒
+export const OWL_FIRE_EVERY = 1.2; // 召喚：每隻幾秒攻擊一次
+export const OWL_RANGE = 10; // 召喚：攻擊多遠內的敵人
+export const STAR_SPEED = 14; // 貓頭鷹放的追蹤小光球每秒飛多遠
+export const STAR_LIFE = 2.5; // 小光球最多飛幾秒
+/** 冷卻（秒）：沒列的沒有冷卻。冷卻中畫照樣冒小光、不生效。 */
+export const COOLDOWN: Partial<Record<SpellKind, number>> = { heart: 10, infinity: 6, shield: 12, star: 15 };
+
+// 畫筆（按住右鍵時累加滑鼠位移）
+export const INK_MIN_STEP = 2; // 位移累積到這麼多像素才記一點
+export const INK_MAX_POINTS = 600; // 一筆最多幾點（畫太久後面的不記）
+
+/** 畫筆加一段滑鼠位移：從上一點走 (dx, dy)，夾在畫面內；離上一點太近不記（回原陣列）。points 會被改。 */
+export function inkStep(points: Point[], dx: number, dy: number, w: number, h: number, pen: Point): Point[] {
+  pen.x = Math.min(w, Math.max(0, pen.x + dx));
+  pen.y = Math.min(h, Math.max(0, pen.y + dy));
+  const last = points[points.length - 1];
+  if (points.length >= INK_MAX_POINTS) return points;
+  if (last && Math.hypot(pen.x - last.x, pen.y - last.y) < INK_MIN_STEP) return points;
+  points.push({ x: pen.x, y: pen.y });
+  return points;
+}
+
+// 畫越大、範圍越大（2026-12-08 使用者：圖案飛出去都變小、要範圍魔法）：
+// 威力 power 0～1 = 畫的外框較長邊佔畫面高的比例，從 POWER_MIN_FRAC（0）線性到 POWER_MAX_FRAC（1），夾在兩端
+export const POWER_MIN_FRAC = 0.08;
+export const POWER_MAX_FRAC = 0.6;
+
+/** 畫的大小換成威力 0～1（screenH 是畫面高的像素）。 */
+export function powerOf(points: Point[], screenH: number): number {
+  if (points.length < 2 || screenH <= 0) return 0;
+  const xs = points.map((p) => p.x);
+  const ys = points.map((p) => p.y);
+  const frac = Math.max(Math.max(...xs) - Math.min(...xs), Math.max(...ys) - Math.min(...ys)) / screenH;
+  return Math.min(1, Math.max(0, (frac - POWER_MIN_FRAC) / (POWER_MAX_FRAC - POWER_MIN_FRAC)));
+}
+
+const lerp = (a: number, b: number, t: number) => a + (b - a) * t;
+
+/** 飛出去的形狀多大（世界單位，外框較長邊）：光彈固定；其他照威力 0.35～1.5（畫小的不會縮成一點、畫滿畫面也不會蓋住整條街）。 */
+export const spellSize = (kind: SpellKind, power: number) => (kind === 'tap' ? SPELLS.tap.size : lerp(0.35, 1.5, power));
+
+/**
+ * 命中後的範圍半徑（世界單位），照威力在兩端之間線性：
+ * 直線＝推飛的寬度（打中點這麼近的都推）0.5～1.8；圓＝光明致盲 1～4；閃電＝落雷 0.5～2；三角＝爆炸與地上火 0.7～2.6；
+ * 菱形＝冰凍 0.6～2.4；∞＝傳送最遠距離 8～16；螺旋＝旋風捲人的半徑 0.5～1.5；盾牌＝護盾大小 0.5～1；
+ * 愛心＝腳下治療光環 1.2～4；星＝召喚幾隻貓頭鷹（2～5，取整）；光彈、認不出來的沒有範圍（0）。
+ */
+export const RADIUS: Partial<Record<SpellKind, [number, number]>> = {
+  line: [0.5, 1.8], circle: [1, 4], zigzag: [0.5, 2], triangle: [0.7, 2.6], diamond: [0.6, 2.4], infinity: [8, 16],
+  spiral: [0.5, 1.5], shield: [0.5, 1], heart: [1.2, 4], star: [2, 5]
+};
+export function spellRadius(kind: SpellKind, power: number): number {
+  const r = RADIUS[kind];
+  return r ? lerp(r[0], r[1], Math.min(1, Math.max(0, power))) : 0;
+}
+/** 直線推多遠：威力 0～1 對應 1.4～3。 */
+export const pushDist = (power: number) => lerp(1.4, 3, Math.min(1, Math.max(0, power)));
+
+/** 放開右鍵：點一下（或幾乎沒畫）是光彈；不然辨識，認不出來是 none。stroke 是正規化後的形狀（光彈沒有），power 照畫的大小。 */
+export function castOf(points: Point[], screenH = 800): { kind: SpellKind; stroke: Point[]; power: number } {
+  if (isTap(points)) return { kind: 'tap', stroke: [], power: 0 };
+  const { shape } = recognize(points);
+  const kind: SpellKind = shape ?? 'none';
+  return { kind, stroke: noStroke(kind) ? [] : normalizeStroke(points), power: powerOf(points, screenH) };
+}
+
+type V3 = { x: number; y: number; z: number };
+
+/** 追蹤目標：range 內由近到遠、每人一個，最多 n 個（回 targets 的索引；貓頭鷹挑攻擊對象用）。 */
+export function pickStarTargets(at: V3, targets: V3[], n: number, range: number): number[] {
+  return targets
+    .map((t, i) => ({ i, d: Math.hypot(t.x - at.x, t.y - at.y, t.z - at.z) }))
+    .filter((t) => t.d <= range)
+    .sort((a, b) => a.d - b.d)
+    .slice(0, n)
+    .map((t) => t.i);
+}
+
+/** 追蹤光球往目標飛一格：回新位置與到了沒（到了＝離目標 0.15 內）。 */
+export function starStep(pos: V3, target: V3, dt: number, speed = STAR_SPEED): { pos: V3; arrived: boolean } {
+  const dx = target.x - pos.x, dy = target.y - pos.y, dz = target.z - pos.z;
+  const d = Math.hypot(dx, dy, dz);
+  const step = speed * dt;
+  if (d <= Math.max(0.15, step)) return { pos: { ...target }, arrived: true };
+  const k = step / d;
+  return { pos: { x: pos.x + dx * k, y: pos.y + dy * k, z: pos.z + dz * k }, arrived: false };
+}
+
+/** 被推飛的位移：沿光束飛的方向（水平）推 PUSH_DIST；光束幾乎垂直時改成從打中點往外推。 */
+export function pushVector(dir: V3, at: V3, who: { x: number; z: number }, dist: number): { x: number; z: number } {
+  let x = dir.x, z = dir.z;
+  let l = Math.hypot(x, z);
+  if (l < 0.2) [x, z, l] = [who.x - at.x, who.z - at.z, Math.hypot(who.x - at.x, who.z - at.z)];
+  if (l < 1e-6) return { x: 0, z: 0 };
+  return { x: (x / l) * dist, z: (z / l) * dist };
+}
+
+/** 水平距離在 r 內（招式範圍用；高度差太大不算，例如在橋上）。 */
+export const inReach = (at: V3, p: V3, r: number) => Math.hypot(p.x - at.x, p.z - at.z) < r && Math.abs(p.y - at.y) < 1.2;
+
+// ---- 同步（狀態的 sp）----
+
+export const MAX_SPELLS = 2; // 一則最多送幾發（一筆最多 64 點 × 2 個整數，兩發約 1.5 KB）
+export interface SpellShot { kind: SpellKind; from: V3; to: V3; stroke: Point[]; power: number }
+const r2 = (n: number) => Math.round(n * 100) / 100;
+
+/** 自己放的一發：[種類索引, 起點 xyz, 終點 xyz, 威力 0～100, ...encodeStroke(形狀)]。 */
+export function packSpell(kind: SpellKind, from: V3, to: V3, stroke: Point[], power = 0): number[] {
+  return [SPELL_KINDS.indexOf(kind), r2(from.x), r2(from.y), r2(from.z), r2(to.x), r2(to.y), r2(to.z), Math.round(power * 100), ...(noStroke(kind) ? [] : encodeStroke(stroke))];
+}
+
+/** 別人狀態裡的 `sp`（不可信）：最多 MAX_SPELLS 發，種類、座標要合理，形狀照 decodeStroke 的上限。 */
+export function parseSpells(data: unknown): SpellShot[] {
+  const list = (data as { sp?: unknown } | null)?.sp;
+  if (!Array.isArray(list)) return [];
+  const ok = (n: unknown): n is number => typeof n === 'number' && Number.isFinite(n) && Math.abs(n) < 10000;
+  const out: SpellShot[] = [];
+  for (const s of list.slice(0, MAX_SPELLS)) {
+    if (!Array.isArray(s) || s.length < 8 || !s.slice(0, 8).every(ok)) continue;
+    const kind = SPELL_KINDS[s[0] as number];
+    if (!kind || !Number.isInteger(s[0])) continue;
+    const [, fx, fy, fz, tx, ty, tz] = s as number[];
+    const power = Math.min(1, Math.max(0, (s[7] as number) / 100));
+    const stroke = noStroke(kind) ? [] : decodeStroke(s.slice(8) as number[]);
+    if (!noStroke(kind) && stroke.length < 2) continue;
+    out.push({ kind, from: { x: fx!, y: fy!, z: fz! }, to: { x: tx!, y: ty!, z: tz! }, stroke, power });
+  }
+  return out;
+}

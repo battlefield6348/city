@@ -701,3 +701,69 @@ export function playSeaMonster(kind:'warning'|'roar',monster:'kraken'|'leviathan
   monsterRoar??=fetch(import.meta.env.BASE_URL+'sounds/sea/monster-roar.webm').then(r=>{if(!r.ok)throw Error('海怪聲音載入失敗');return r.arrayBuffer();}).then(data=>ctx.decodeAudioData(data));
   void monsterRoar.then(buffer=>{if(bus!==b||muted)return;const source=ctx.createBufferSource(),gain=ctx.createGain();source.buffer=buffer;source.playbackRate.value=monster==='leviathan'?0.72:0.9;gain.gain.value=0.45;source.connect(gain).connect(fx);source.start();source.onended=()=>{source.disconnect();gain.disconnect();};}).catch(()=>{monsterRoar=null;});
 }
+
+// S229 魔杖與魔法衛兵的聲音（2026-12-08 使用者：效果不明顯；不用槍聲）：Web Audio 合成，共用靜音與音量匯流
+export type SpellSound = 'cast' | 'zap' | 'push' | 'stun' | 'bolt' | 'blast' | 'star' | 'portal';
+/** 魔法音效；gain 是相對音量（照距離由呼叫端算）。 */
+export function playSpellSound(kind: SpellSound, gain = 1) {
+  const b = bus;
+  if (!b || muted || gain < 0.03 || voices >= MAX_VOICES) return;
+  if (b.ctx.state === 'suspended') void b.ctx.resume();
+  const { ctx, fx, send, noise } = b;
+  const t = ctx.currentTime + 0.01;
+  const out = ctx.createGain();
+  out.gain.value = gain;
+  out.connect(fx);
+  const wet = ctx.createGain();
+  wet.gain.value = 0.35;
+  out.connect(wet).connect(send);
+  const nodes: AudioNode[] = [out, wet];
+  let end = t;
+  // 一個音：波形、起訖頻率、音量、長度
+  const tone = (type: OscillatorType, f0: number, f1: number, v: number, at: number, dur: number) => {
+    const o = ctx.createOscillator();
+    const g = ctx.createGain();
+    o.type = type;
+    o.frequency.setValueAtTime(f0, at);
+    o.frequency.exponentialRampToValueAtTime(f1, at + dur);
+    g.gain.setValueAtTime(0.0001, at);
+    g.gain.exponentialRampToValueAtTime(v, at + 0.01);
+    g.gain.exponentialRampToValueAtTime(0.0001, at + dur);
+    o.connect(g).connect(out);
+    o.start(at);
+    o.stop(at + dur + 0.02);
+    nodes.push(o, g);
+    end = Math.max(end, at + dur);
+  };
+  // 一段濾過的雜訊：濾波類型、起訖頻率、音量、長度
+  const hiss = (type: BiquadFilterType, f0: number, f1: number, v: number, at: number, dur: number) => {
+    const s = ctx.createBufferSource();
+    s.buffer = noise;
+    const f = ctx.createBiquadFilter();
+    f.type = type;
+    f.frequency.setValueAtTime(f0, at);
+    f.frequency.exponentialRampToValueAtTime(f1, at + dur);
+    const g = ctx.createGain();
+    g.gain.setValueAtTime(0.0001, at);
+    g.gain.exponentialRampToValueAtTime(v, at + 0.02);
+    g.gain.exponentialRampToValueAtTime(0.0001, at + dur);
+    s.connect(f).connect(g).connect(out);
+    s.start(at, Math.random());
+    s.stop(at + dur + 0.02);
+    nodes.push(s, f, g);
+    end = Math.max(end, at + dur);
+  };
+  if (kind === 'cast') { hiss('bandpass', 600, 3200, 0.25, t, 0.35); tone('sine', 520, 1560, 0.12, t, 0.3); }
+  else if (kind === 'zap') { tone('triangle', 1400, 380, 0.16, t, 0.16); hiss('highpass', 3000, 6000, 0.05, t, 0.1); }
+  else if (kind === 'push') { hiss('bandpass', 1800, 220, 0.5, t, 0.5); tone('sine', 180, 60, 0.3, t, 0.4); }
+  else if (kind === 'stun') { for (const [i, f] of [880, 1109, 1319, 1760].entries()) tone('sine', f, f * 0.995, 0.12, t + i * 0.06, 1.1); }
+  else if (kind === 'bolt') { hiss('highpass', 5000, 800, 0.7, t, 0.25); hiss('lowpass', 900, 60, 0.6, t + 0.05, 1.4); tone('sawtooth', 90, 40, 0.2, t, 0.8); }
+  else if (kind === 'blast') { hiss('lowpass', 1600, 50, 0.9, t, 1.2); tone('sine', 120, 35, 0.5, t, 0.9); for (let i = 0; i < 4; i++) tone('sine', 1800 + i * 400, 2400 + i * 400, 0.05, t + 0.1 + i * 0.07, 0.3); }
+  else if (kind === 'star') { for (const [i, f] of [1319, 1568, 1976, 2637, 3136].entries()) tone('sine', f, f, 0.09, t + i * 0.05, 0.45); }
+  else { hiss('bandpass', 300, 2600, 0.3, t, 0.7); tone('sine', 220, 880, 0.12, t, 0.7); } // portal：傳送光圈
+  voices++;
+  setTimeout(() => {
+    voices = Math.max(0, voices - 1);
+    for (const n of nodes) n.disconnect();
+  }, (end - ctx.currentTime + 0.3) * 1000);
+}
