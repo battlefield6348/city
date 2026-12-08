@@ -581,6 +581,7 @@ const LAND_SHAKE = 0.012; // 落地每單位／秒震多大
 const CRASH_SHAKE = 0.006; // 撞擊每單位/秒震多大（弧度）
 const HORSE_GONE = 25; // 自己叫的馬沒人騎、人離開這麼遠就收掉（S197）
 const SLAY_WATCH_MS = 3000; // 砍了巨人後頸之後多久內看到牠倒下才算自己砍倒的（S197）
+const ODM_FLOOR_CLIMB = 0.3; // 鉤索飛行時腳下最多跨上多高的頂（heliFloor 的 climb）
 const TITAN_BODY_R = 2.2; // 鉤索飛行時巨人身體擋人的圓柱半徑（後頸在中心後 1.2，NAPE_CLOSE 3 內砍得到）
 const NPC_PLAYER_CHANCE = 0.15; // 電腦怪獸挑目標時把玩家列進去的機率（S188）
 const NPC_TITAN_REACH = 5; // 電腦巨人走到離目標多近開始爆發
@@ -7685,14 +7686,17 @@ export class CityScene {
   }
 
   // 直升機腳下最高的地面或屋頂（機身範圍內，藍圖樓層不算）
-  private heliFloor = (p: Point & { y?: number }) => {
+  // climb（鉤索用）：比腳高超過它的頂不算腳下——不然貼著巨木樹幹（hallSolids 的頂是整棵樹高）就被放到樹冠上（2026-12-08 使用者截圖）；
+  // 側面由 odmSolids 擋，從上面落下來也由它停在頂上
+  private heliFloor = (p: Point & { y?: number }, climb?: number) => {
     let top = this.groundAt(p, p.y); // 有高度的（手榴彈、直升機）照自己的高度選層（S39 橫貫線底下的街道）
+    const under = (t: number) => climb === undefined || p.y === undefined || t <= p.y + climb;
     for (const b of this.layout?.buildings ?? []) {
       if (b.builtFloors <= 0) continue;
       const h = b.size / 2 + HELI_RADIUS;
-      if (Math.abs(p.x - b.x) < h && Math.abs(p.z - b.z) < h) top = Math.max(top, this.roofTop(b));
+      if (Math.abs(p.x - b.x) < h && Math.abs(p.z - b.z) < h && under(this.roofTop(b))) top = Math.max(top, this.roofTop(b));
     }
-    for (const s of this.hallSolids) if (inBox(p, s.box, HELI_RADIUS)) top = Math.max(top, s.top);
+    for (const s of this.hallSolids) if (inBox(p, s.box, HELI_RADIUS) && under(s.top)) top = Math.max(top, s.top);
     return top;
   };
 
@@ -15963,7 +15967,7 @@ export class CityScene {
     const steer = (fw || st) && !this.paused ? moveDir(look, fw, st) : null;
     const pos = this.eye;
     const feet = pos.y - EYE_HEIGHT;
-    const floor = this.heliFloor({ x: pos.x, z: pos.z, y: feet });
+    const floor = this.heliFloor({ x: pos.x, z: pos.z, y: feet }, ODM_FLOOR_CLIMB);
     const solids = this.odmSolids();
     let gasOn = false; // 這格有沒有在噴氣、收繩（噴的瓦斯多一點）
     let sliding = false; // 沒繩子貼地滑行：不噴瓦斯
@@ -15999,7 +16003,7 @@ export class CityScene {
         if (!o.anchor && down) sliding = this.odmFriction(o.vel, dt, !!steer); // 落在頂上：同地上一樣摩擦滑停
       }
       this.pushOffTitans(pos, o.vel, y);
-      const ground = this.heliFloor({ x: pos.x, z: pos.z, y: feet });
+      const ground = this.heliFloor({ x: pos.x, z: pos.z, y: feet }, ODM_FLOOR_CLIMB);
       if (y <= ground) {
         y = ground;
         o.vel.y = Math.max(0, o.vel.y);
