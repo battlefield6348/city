@@ -7603,6 +7603,7 @@ export class CityScene {
   // 佈局變了重新放藏槍點的槍（S35-2）：不在 city 群組，自己釋放
   // 停機坪（S35）：屋頂最高那棟的屋頂中央畫停機坪（在 city 群組，重建時一起清）；直升機第一次才放上去，之後停在哪就在哪
   private placeHeli(layout: CityLayout) {
+    if (cityRuntime.theme.walled) return; // 巨人城（S231）沒有直升機
     const pad = helipadBuilding(layout);
     if (!pad) return;
     const top = this.roofTop(pad);
@@ -15037,7 +15038,7 @@ export class CityScene {
   // 主機：郊區停車場第一次見到時停 LOT_PARKED 台（其他格留給開車來的人）；整個停車場空了、附近 LOT_NEAR 內沒人，過 LOT_REFILL 秒補一台（才回得了城）
   private updateLots() {
     const tr = this.traffic?.state;
-    if (!this.trafficHost || !tr || !this.suburbs) return;
+    if (!this.trafficHost || !tr || !this.suburbs || cityRuntime.theme.walled) return; // 巨人城（S231）車庫、展廳都不停車
     const now = performance.now() / 1000;
     const cars = tr.cars.filter((c) => c.free && !c.burnt && c !== this.driving?.car).map((c) => c.free!);
     const people = [this.eye, ...[...this.peers.values()].map((p) => p.state)];
@@ -15325,7 +15326,7 @@ export class CityScene {
     const stands = ap ? JET_STANDS.map((v) => ({ ...ap.world(ap.u0 + 13, v), heading: ap.stand.heading })) : [];
     // 軍隊從軍事基地出動（S128）；機場停三架戰鬥機給別人開（S126；使用者 2026-11-12 要留在機場、打爆馬上補）
     // 巨人（S197，使用者 2026-11-26）：不派軍隊與現代載具，改由身邊冒出來的鉤索兵（updateScouts）在牠四周飛
-    this.army = titan ? null : spawnArmy({ x: this.eye.x, z: this.eye.z, height: KAIJU_HEIGHT }, Math.random, stands, base?.stands ?? []);
+    this.army = titan || cityRuntime.theme.walled ? null : spawnArmy({ x: this.eye.x, z: this.eye.z, height: KAIJU_HEIGHT }, Math.random, stands, base?.stands ?? []);
     setKaijuPose(rig, 'roar');
     if (this.hovered !== null) this.setHovered(null);
     if (titan) {
@@ -16117,7 +16118,7 @@ export class CityScene {
     };
     const ap = this.highway?.airport;
     const stands = ap ? JET_STANDS.map((v) => ({ ...ap.world(ap.u0 + 13, v), heading: ap.stand.heading })) : [];
-    this.army = titan ? null : spawnArmy({ x, z, height: KAIJU_HEIGHT }, Math.random, stands, this.suburbs?.base?.stands ?? []); // 軍隊照樣出動打牠（巨人不派，S197）
+    this.army = titan || cityRuntime.theme.walled ? null : spawnArmy({ x, z, height: KAIJU_HEIGHT }, Math.random, stands, this.suburbs?.base?.stands ?? []); // 軍隊照樣出動打牠（巨人不派，S197）
     // 電腦巨人登場的爆炸也要破壞（2026-11-25 使用者）：同自己變身的 titanBlast，照電腦巨人的規則不傷玩家；
     // 落雷火球由 updatePeers 看到牠剛出現時畫（召喚的人自己也是），倒樓照 cl 送給別人
     if (titan) this.titanBlast(new THREE.Vector3(x, this.groundAt({ x, z }, 0), z), TITAN_ARRIVAL_R, true);
@@ -20828,6 +20829,7 @@ export class CityScene {
 
   // 自己犯了罪
   private crime(c: Crime) {
+    if (cityRuntime.theme.walled) return; // 巨人城（S231）沒有警察、不通緝
     if (this.mode !== 'walk' || (this.anyKaiju() && c !== 'seaAttack' && c !== 'navalCollision')) return; // 變身怪獸不算犯罪（S126 使用者決定）
     this.wanted = commit(this.wanted, c);
     this.emitWanted();
@@ -20957,7 +20959,7 @@ export class CityScene {
   private refillPatrols(dt: number) {
     const tr = this.traffic?.state;
     const chased = this.police.cruisers.length > 0 || [...this.peerPolice.values()].some((p) => p.view.cars.length > 0);
-    if (!tr || chased || tr.cars.filter((c) => c.variant === POLICE_VARIANT && !c.free).length >= PATROLS) {
+    if (!tr || chased || cityRuntime.theme.walled || tr.cars.filter((c) => c.variant === POLICE_VARIANT && !c.free).length >= PATROLS) {
       this.patrolRefill = PATROL_REFILL;
       return;
     }
@@ -20988,7 +20990,7 @@ export class CityScene {
 
   private updatePolice(dt: number) {
     const target = this.policeTarget();
-    const stars = this.kaiju ? (this.kaiju.titan ? 0 : MAX_STARS) : this.wanted.stars; // 變身怪獸（S126）：全部警力（警車、警察、直升機）都來打你；巨人一個都不派（S197，變身前的星數也不追）
+    const stars = cityRuntime.theme.walled ? 0 : this.kaiju ? (this.kaiju.titan ? 0 : MAX_STARS) : this.wanted.stars; // 巨人城（S231）不派警察 // 變身怪獸（S126）：全部警力（警車、警察、直升機）都來打你；巨人一個都不派（S197，變身前的星數也不追）
     if (!stars || !target || !this.walkArea) {
       if (this.police.cruisers.length || this.police.cops.length) this.clearPolice();
       this.policeSeen = false; // 不然警方戰鬥機（S179）設過一次 true 就一直留著、通緝不退（審查抓到：飛到海上時）
@@ -23874,6 +23876,7 @@ export class CityScene {
       // 路網變了重建車流：離開車流的車（停著的、正在開的）帶過去，free 的車不看車道
       const kept = this.traffic?.state.cars.filter((c) => c.free) ?? [];
       this.traffic = { roads, state: createTraffic(layout, 1, CAR_MODELS.length, this.traffic?.state.nextId) };
+      if (cityRuntime.theme.walled) this.traffic.state.cars = []; // 巨人城（S231）沒有車流：結構留著給叫出來的馬用
       // 城裡固定 PATROLS 台警車（使用者決定，比較不吃效能）：多的換成別的車款（照順序，各分頁算出來一樣）
       let police = 0;
       for (const c of this.traffic.state.cars) if (c.variant === POLICE_VARIANT && ++police > PATROLS) c.variant = CIVIL_VARIANTS[police % CIVIL_VARIANTS.length]!;
@@ -23882,7 +23885,7 @@ export class CityScene {
       // 之後路網再變（停車點跟著變）就交給 refillBikes 照計時與上限補，不然每變一次就多一批（審查抓到）
       const first = !this.bikes;
       // 越野賽道入口的停車場（S88）也是摩托車停車點：一開始各停一台，被騎走照樣補
-      this.bikes = { spots: [...bikeSpots(layout), ...this.suburbBikeSpots(this.suburbs)], empty: [] };
+      this.bikes = { spots: cityRuntime.theme.walled ? [] : [...bikeSpots(layout), ...this.suburbBikeSpots(this.suburbs)], empty: [] }; // 巨人城（S231）沒有機車
       if (first) for (const spot of this.bikes.spots) this.parkBike(spot);
     }
     const cars = this.traffic.state.cars;
