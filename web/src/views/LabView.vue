@@ -13,9 +13,13 @@ const go = (id: string, i: number) => router.replace({ name: 'lab', params: { le
 </script>
 
 <template>
-  <LabCourse class="lab-page" :lesson-id="lessonId" :step="step" @go="go" />
+  <LabCourse class="lab-page" :lesson-id="lessonId" :step="step" @go="go">
+    <template #tree-head><router-link :to="{ name: 'lab-records' }" class="lab-records-link" data-testid="lab-records-link">📊 學習紀錄</router-link></template>
+  </LabCourse>
 </template>
 
 <style scoped>
 .lab-page { min-height: calc(100vh - var(--iini-header-h, 56px)); }
+.lab-records-link { display: block; margin: 0 0 8px; padding: 6px 8px; border-radius: 6px; color: var(--lab-accent, var(--iini-accent)); font-size: 13px; text-decoration: none; }
+.lab-records-link:hover { background: var(--lab-accent-soft); }
 </style>

@@ -11,7 +11,7 @@ import LabPractice from './LabPractice.vue';
 import { rich } from './practice';
 import { isIso } from './iso';
 import { COURSE, LESSONS, STEP_KIND_LABEL, chapterOf, isReady, lessonById, nextReady } from './lessons';
-import { readStore, writeStore } from '@/issues/safeStorage';
+import { loadMine, mine, reportDone, reportStep } from './progress';
 
 const props = defineProps<{ lessonId: string; step: number }>();
 const emit = defineEmits<{ go: [lessonId: string, step: number] }>();
@@ -33,14 +33,13 @@ watch(() => props.lessonId, () => { practicing.value = false; });
 const hasPractice = computed(() => ready.value && !!lesson.value.practice);
 const nextLabel = computed(() => (last.value && hasPractice.value ? '下一步：動手練習' : last.value ? (nextLesson.value ? `下一課：${nextLesson.value.title}` : '完成這門課') : `下一步：${lesson.value.steps[index.value + 1]!.title}`));
 
-// 看完的課記在這台電腦（只是方便，不同步；存不了就每次重來）
-const DONE_KEY = 'iini.lab.done';
-const done = ref<Set<string>>(new Set());
-try { done.value = new Set(JSON.parse(readStore(DONE_KEY) ?? '[]') as string[]); } catch { /* 壞資料當沒看過 */ }
-watch([() => lesson.value.id, last], ([id, end]) => {
-  if (!end || !ready.value || done.value.has(id)) return;
-  done.value = new Set([...done.value, id]);
-  writeStore(DONE_KEY, JSON.stringify([...done.value]));
+// 學習紀錄（S239）存在帳號上：看到第幾步、看完（最後一步）；準備中的課不記
+loadMine();
+const done = computed(() => new Set([...mine.value].filter(([, r]) => r.done_at).map(([id]) => id)));
+watch([() => lesson.value.id, index], ([id, i]) => {
+  if (!ready.value) return;
+  if (last.value) reportDone(id, i);
+  else reportStep(id, i);
 }, { immediate: true });
 const doneIn = (c: (typeof COURSE)[number]) => c.lessons.filter((l) => done.value.has(l.id)).length;
 const open = ref(new Set(COURSE.map((c) => c.id)));
@@ -74,6 +73,7 @@ const hl = computed(() => new Set(step.value?.hl ?? []));
   <div class="lab" :class="{ 'wide-ai': chapter?.plain }" data-testid="lab-course">
     <aside class="lab-tree" aria-label="課程目錄">
       <div class="tree-head"><span>課程</span><span class="muted">{{ LESSONS.length }} 課</span></div>
+      <slot name="tree-head" />
       <div v-for="(c, ci) in COURSE" :key="c.id" class="tree-chapter">
         <button type="button" class="tree-row chapter" :aria-expanded="open.has(c.id)" @click="toggle(c.id)">
           <span class="caret" :class="{ open: open.has(c.id) }">›</span>

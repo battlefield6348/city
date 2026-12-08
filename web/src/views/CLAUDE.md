@@ -241,3 +241,5 @@ CityView 載入時 `loadRebuilds`（`GET /api/city/rebuilds`，`parseRebuilds`�
 - Backlog 勾選批次修改（2026-12-04 使用者要求）：勾選後標題列多「改狀態／改優先度／改負責人／移到 Sprint」四個下拉（`batch-status`／`batch-priority`／`batch-assignee`／`batch-sprint`，值永遠是 null，選了就動作），`batchPatch` 對看得到的勾選（`visibleSelected`，同拖曳）逐張 PATCH、值已一樣的跳過（移回 Backlog 照 `inBacklog` 判斷），改 Done 逐張走 `confirmCompletion`；結果只跳一則成功／失敗提示，勾選保留。**說明（description）刻意不能批次改**（使用者決定），只放簡單欄位；沒有新增後端端點。
 
 - 城市畫質（2026-12-04）：`CityView` 右上「畫質：低／標準／高」下拉（`NDropdown`，`city-quality`），選了 `saveQuality(q, true)` 後整頁重新載入；場景 `qualityDrop` 事件（走路太慢自動降一級）更新按鈕並跳提示。細節見 `city/CLAUDE.md`。
+
+- S239：`LabRecordsView.vue`（`/lab/records`）學習紀錄：管理員看全員總表（`lab-records-overview`，點名字或下拉 `lab-records-member` 換明細的人）、其他人只看自己；明細每課看到第幾步、看完日期、練習答對（`lab-records-detail`、總計 `lab-records-total`），進度條 `role="meter"`；資料算法在 `lab/progress.ts` 的 `summarize`（只算有內容的課）。`LabView` 把「📊 學習紀錄」（`lab-records-link`）放進 `LabCourse` 的 `tree-head` slot。

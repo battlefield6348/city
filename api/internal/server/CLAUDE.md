@@ -21,3 +21,5 @@
 由 `cmd/server/main.go` 建立並啟動；前端 dev server 把 `/healthz`、`/api` 代理到這裡。
 - S130：`Config.LLM`（`guild.LLM`）給 `guild.Register(authed, cfg.LLM)`，公會 AI 擬稿 `POST /api/city/guild/draft`。
 - S225：`user.RegisterTeams(authed, db)`（`GET /api/teams`）；`/api/teams` 的新增、改名、刪除另外掛 `auth.Middleware` + `auth.RequireAdmin` 給 `user.RegisterTeamAdmin`。
+
+- S239：`labprogress.Register` 掛在 `api.Group("", auth.Middleware(db), auth.SessionOnly)`（檢視者也能記自己的、API token 不能用），`/all` 帶 `auth.RequireAdmin`。

@@ -1,23 +1,20 @@
 <script setup lang="ts">
-// 實驗室：看完課的練習（使用者 2026-12-01：問答＋模擬終端機；沒有 cases 的課只有問答）。題目與指令模擬在 practice.ts；答對的記在這台電腦（只是方便，不同步）。
+// 實驗室：看完課的練習（使用者 2026-12-01：問答＋模擬終端機；沒有 cases 的課只有問答）。題目與指令模擬在 practice.ts；答對的記在帳號上（S239）。
 import { computed, nextTick, ref, watch } from 'vue';
 import { HELP, checkAnswer, isAsk, rich, runCommand, shuffled, type Ask, type Practice, type Quiz } from './practice';
-import { readStore, writeStore } from '@/issues/safeStorage';
+import { mine, reportSolved } from './progress';
 
 const props = defineProps<{ lessonId: string; practice: Practice }>();
 const emit = defineEmits<{ back: [] }>();
 
-const KEY = 'iini.lab.practice';
-const solved = ref<Set<string>>(new Set());
-try { solved.value = new Set(JSON.parse(readStore(KEY) ?? '[]') as string[]); } catch { /* 壞資料當沒做過 */ }
+// 答對的題目記在帳號上（S239，progress.ts）；這裡的 id 帶課名（`課:q0`），送出時去掉
+const solved = computed(() => new Set((mine.value.get(props.lessonId)?.solved ?? []).map((q) => `${props.lessonId}:${q}`)));
 // 選項順序每次進練習打亂一次（同一題這次固定），picks 記的是原本的選項序號
 const orders: Record<string, number[]> = {};
 const order = (id: string, q: Quiz) => (orders[id] ??= shuffled(q.choices.length));
 const picks = ref<Record<string, number>>({}); // 這次選了哪個（答錯可以再選）
 function markSolved(id: string) {
-  if (solved.value.has(id)) return;
-  solved.value = new Set([...solved.value, id]);
-  writeStore(KEY, JSON.stringify([...solved.value]));
+  if (!solved.value.has(id)) reportSolved(props.lessonId, id.slice(props.lessonId.length + 1));
 }
 function pick(id: string, q: Quiz, i: number) {
   picks.value = { ...picks.value, [id]: i };

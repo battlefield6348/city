@@ -22,3 +22,5 @@
 - S195：`User.age_gate?`（adult／minor，沒帶＝尚未確認，只有 /me 會帶）。
 - S225：`User.team_id`、`TeamTheme`（`default`／`cyberpunk`／`titan`〔S231 巨人城〕，跟後端 `user.Themes` 同一批）、`Team`（`GET /teams`）。
 - S237：`User.scout_uniform`（選了要穿調查兵團制服；只有 `titan_slayer` 的人能開）。
+
+- S239：`lab.ts` 實驗室學習紀錄（`LabLessonRecord`、`LabMemberRecord`、`getMyLabProgress`、`getAllLabProgress`〔管理員〕、`putLabProgress`）。
