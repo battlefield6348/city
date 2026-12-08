@@ -2,7 +2,7 @@
 // 建築外觀與類型的圖例：俯瞰時在城市左下角，走路時在手機的「圖例」分頁（S34）
 import { computed } from 'vue';
 import { TYPE_LABELS } from '@/api/issues';
-import { BLUEPRINT, CRANE, FLAG, LOT_COLOR, SCAFFOLD, TYPE_COLORS } from './CityScene';
+import { BLUEPRINT, CRANE, FLAG, LOT_COLOR, SCAFFOLD, TYPE_COLORS } from './cityMapPalette';
 import { STAGE_LABELS, type Stage } from './layout';
 
 const props = defineProps<{ query?: string }>();

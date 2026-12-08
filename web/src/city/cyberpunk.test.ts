@@ -6,7 +6,8 @@ import { cyberDecor, cyberWires, flyerFall, flyerPose, footprint, pickSwarm, swa
 import { walkBounds } from './walk';
 import { CELL, layoutCity, type CityLayout } from './layout';
 import { doorSide, FLOOR_HEIGHT, setUrbanOnly } from './model';
-import { CityScene, setCityTheme } from './CityScene';
+import { CityScene } from './CityScene';
+import { setCityTheme } from './cityRuntime';
 import { CITY_THEMES } from './cityThemes';
 import type { CyberCity } from './cyberpunkModel';
 

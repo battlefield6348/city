@@ -1,7 +1,7 @@
 <script setup lang="ts">
 // PS5 開賣搶購賽（S180）的畫面：只有在賣場裡的人看得到。集合時倒數、比賽中名次與道具、結束時冠軍與自己的名次。
 import { computed } from 'vue';
-import type { RushHud } from './CityScene';
+import type { RushHud } from './cityEvents';
 import type { KnockCause } from './ps5Rush';
 
 const props = defineProps<{ info: RushHud; hit: { cause: KnockCause; n: number } | null; nameOf: (conn: number) => string }>();

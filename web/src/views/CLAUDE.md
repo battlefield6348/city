@@ -1,5 +1,7 @@
 # web/src/views/
 
+- 城市頁建立場景前透過 `cityRuntime.ts` 設定團隊主題。HUD 型別從 `cityEvents.ts` 匯入。
+
 - S225 團隊城市：`CityView` 照網址 `?team=`（沒帶就自己的 `team_id`，`0`／空是預設城市）定 `cityTeam`，`setCityRoom` 讓城市即時訊息只轉同城的人；`?team=` 不是正整數當預設城市；開單、關單（`open`／`close`／場景的 `pick`）帶著 `route.query`，網址的 `team` 變了（導覽列「城市」、上一頁）就整頁重新載入；`load()` 用 `teamIssues` 只留這座城的單（手機任務、地圖標記也只有這座城的，使用者決定）；`onMounted` 先抓 `/teams` 取主題、`setCityTheme` 後才建場景（主題是編譯期常數）；主題 `night` 時 `setTheme` 一律深色。`MembersView` 多團隊欄、編輯表單的團隊下拉（新增成員時先建帳號再 PATCH `team_id`），「團隊」按鈕開管理視窗（改名、主題、刪除、新增）。
 
 - S226：`CityCarMod` 多 `light`（`carModLight` 用 `setClockOverride` 暫時固定時間，`restoreCarModClock` 在關掉、儲存時放回 `clockFixed` 記下的）與 `focus`（`scene.setShowroomFocus`）事件；我的機車 `myMoto`／`pickMoto`（`saveMyMoto` + `scene.setMyMoto`），改裝存檔回傳兩輪的車款走 `pickMoto`

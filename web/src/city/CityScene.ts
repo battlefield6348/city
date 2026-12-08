@@ -112,54 +112,21 @@ import {
   costcoLocal,
   type Costco
 } from './costco';
-import { allied, phaseSpeed, stagePendulums, BELL, BELL_DELAY, HOLD_TO_WIN, holderAt, playerHitHolder, playerZap, penSpot, wallBoxes, applyRush, createRush, GOAL, GRAB_R, ITEM_LABELS, obstacleHit, packRush, packRushEvents, parseRush, parseRushEvents, PEN, playerGrab, playerShove, playerUse, rankOf, RUSH_EVERY, RUSH_MAX, rushBoxes, rushClock, rushPhase, rushWorld, BOOST, START_S, LANE_HW, stepRush, type KnockCause, type RushEvent, type RushPlayer, type RushPhase, type RushState } from './ps5Rush';
+import { allied, phaseSpeed, stagePendulums, BELL, BELL_DELAY, HOLD_TO_WIN, holderAt, playerHitHolder, playerZap, penSpot, wallBoxes, applyRush, createRush, GOAL, GRAB_R, ITEM_LABELS, obstacleHit, packRush, packRushEvents, parseRush, parseRushEvents, PEN, playerGrab, playerShove, playerUse, rankOf, RUSH_EVERY, RUSH_MAX, rushBoxes, rushClock, rushPhase, rushWorld, BOOST, START_S, LANE_HW, stepRush, type KnockCause, type RushEvent, type RushPlayer, type RushState } from './ps5Rush';
 import { RushView } from './ps5RushModel';
 import { atLabDoor } from './lab';
 import { fadeOutTitanicTheme, fadeOutTitanTheme, playSacred, playTitanicTheme, playTitanTheme, stopTitanicTheme, stopTitanTheme, titanThemePlaying } from './sacredSound';
 import { makeLab } from './labModel';
 import { cabinets, cabinetZ, nearbyCabinet, notesFor } from './arcade/catalog';
-import type { ArcadeAnchor, ArcadeSession } from './arcade/cabinets';
+import type { ArcadeAnchor } from './arcade/cabinets';
 import { HOME_TV_COUNT, homeTvLabel, makeCostcoView, makeHomeView, makeLootBox, type CostcoView, type DiscoMode, type HomeLightMode, type HomeView, type HomeUseState } from './costcoModel';
 import { createHomePig, feedHomePig, letPigOut, nearHomePig, nearHomePigBowl, nearHomePigMat, petHomePig, PIG_MUD, PIG_SPRAYER, shooHomePigFromMat, slapHomePig, sprayPig, stepHomePig, washProgress, washStage, type HomePig } from './homePig';
 import { createHomePigPen, feedHomePigPen, herdHomePigPen, homePigPenBoxes, homePigPenExcludeBox, nearHomePigPen, nearHomePigPenGate, petHomePigPen, pigsOutsideCount, replenishPigInShelter, stepHomePigPen, toggleHomePigPenGate, type HomePigPen } from './homePigPen';
 import { makeHomePigPenView, type HomePigPenView } from './homePigPenModel';
-import {
-  abortInmateSentence,
-  clampInsideLaborFactory,
-  createLaborFactory,
-  FACTORY_H,
-  FACTORY_HALF,
-  FORCE_DOOR_KILL_LIMIT,
-  hitLaborGuardAt,
-  insideLaborFactory,
-  LABOR_QUOTA,
-  laborFactoryBoxes,
-  laborSpawnPoint,
-  MINE_COOLDOWN_SEC,
-  mineOreOnce,
-  nearestOreNode,
-  nearLaborDoor,
-  nearLaborToolbox,
-  provokeLaborGuards,
-  refillPickaxe,
-  startInmateSentence,
-  stepLaborFactory,
-  toggleLaborDoor,
-  type LaborFactoryState,
-  type RollCallPhase,
-} from './laborFactory';
+import { abortInmateSentence, clampInsideLaborFactory, createLaborFactory, FACTORY_H, FACTORY_HALF, FORCE_DOOR_KILL_LIMIT, hitLaborGuardAt, insideLaborFactory, LABOR_QUOTA, laborFactoryBoxes, laborSpawnPoint, MINE_COOLDOWN_SEC, mineOreOnce, nearestOreNode, nearLaborDoor, nearLaborToolbox, provokeLaborGuards, refillPickaxe, startInmateSentence, stepLaborFactory, toggleLaborDoor, type LaborFactoryState } from './laborFactory';
 import { makeLaborFactoryView, type LaborFactoryView } from './laborFactoryModel';
 import { makeShockFxRig, type ShockFxRig } from './shockFx';
-import {
-  addJunkToVoid,
-  createVoidJunkyard,
-  enterVoidJunkyard,
-  leaveVoidJunkyard,
-  stepVoidJunkyard,
-  VOID_UFO_CHANCE,
-  type JunkKind,
-  type VoidJunkyardState,
-} from './voidJunkyard';
+import { addJunkToVoid, createVoidJunkyard, enterVoidJunkyard, leaveVoidJunkyard, stepVoidJunkyard, VOID_UFO_CHANCE, type VoidJunkyardState } from './voidJunkyard';
 import { makeVoidJunkyardView, type VoidJunkyardView } from './voidJunkyardModel';
 import { HOME_UPPER_SOFA_LOCAL, makeHomeSofaBuddyView, nearHomeSofaBuddy, nearHomeUpperSofa, type HomeSofaBuddyView } from './homeSofaBuddy';
 import { makePlayerPigView, type PlayerPigView } from './homePigModel';
@@ -174,7 +141,6 @@ import { createHomeCat, nearHomeCat, stepHomeCat, tapHomeCat, type HomeCat } fro
 import { makePigWashView, type PigWashView } from './pigWashModel';
 import { sunnySpot, sunPatches } from './homeSun';
 import { makeHomeSunView, type HomeSunView } from './homeSunModel';
-
 import type { BeatLevel } from './tabBeat';
 import type { DiscoState, HomeEnvState } from './homeTv';
 import { markShrine, shrineMeshes } from './pixel/ShrinePixel';
@@ -232,7 +198,7 @@ import { PuffCloud } from './puffs';
 import { beamHits, blastUnits, DRIVABLE, driveUnit, FALL_G, packArmy, parseArmy, spawnArmy, stepArmy, type Army, type ArmyWire, type UnitKind, type UnitView } from './army';
 import { baseSolids, GUARD_CEILING, GUARD_DAMAGE, GUARD_FIRE, GUARD_RANGE, inBase } from './base';
 import { drawBase } from './baseModel';
-import { inPort, keepAboard, keepOnQuay, onDeck, onQuay, portBoatBoxes, portOf, quayFloor, SHIP, shipFloor, shipLocal, shipWorld } from './port';
+import { inPort, keepAboard, onDeck, onQuay, portBoatBoxes, portOf, quayFloor, SHIP, shipFloor, shipLocal, shipWorld } from './port';
 import { WARSHIP_TOP, applyRequest, damage as warshipDamage, type RequestSeen, DOORS, DOOR_KINDS, WARSHIP_RANGE, freshWarship, LOAD_SECONDS, NO_REQUEST, packHost, packRequest, parseHost, parseRequest, pickHelm, seaDamage, shipPose, stepWarship, WARSHIP, WARSHIP_HP, type Act, type SignalKind, type WarshipRequest, type WarshipState } from './warship';
 import { MAX_AIR_BURSTS } from './combat';
 import { CARRY_SLOW, fromRoom, HELM_HATCH_W, HELM_HATCH_X, ROOM_DESIGN_H, ROOM_H, ROOM_SCALE, ROOM_Y, roomAt, ROOMS, roomWalk, spotAt, type Fixture, type RoomKind } from './warshipRooms';
@@ -240,29 +206,27 @@ import { drawPort, type PortView } from './portModel';
 import { addHole, clearHoles, holeCount, patchHoles } from './holes';
 import { disposeBeam, dropKaiju, kaijuTemplate, makeBeam, makeKaiju, placeBeam, setKaijuPose, type KaijuKit, type KaijuRig } from './kaijuModel';
 import { CSS2DObject, CSS2DRenderer } from 'three/examples/jsm/renderers/CSS2DRenderer.js';
-import { ARRIVE, combinerPads, COUNTDOWN, crewHost, myRoles, combinerSites, openGround, hatchOpen, leaderGo, packCombiner, robotHeading, roster, RUN_END, ROLE_LABELS, ROLES, slotOf, vehicleFrame, vehiclePose, type Entry, type Frame, type Pad, type Role } from './combiner';
+import { ARRIVE, combinerPads, COUNTDOWN, crewHost, myRoles, combinerSites, openGround, hatchOpen, leaderGo, packCombiner, robotHeading, roster, RUN_END, ROLE_LABELS, ROLES, vehicleFrame, vehiclePose, type Entry, type Frame, type Pad, type Role } from './combiner';
 import { makeCombinerCockpit, makeCombinerPad, makeCombinerRig, makeHatch, makeMonsterMark, type CombinerRig } from './combinerModel';
-import { KAIJU_CLAW_DMG, ROBOT_SHELL_BLAST, ROBOT_SHELL_SPEED, beamHitsRobot, KAIJU_BEAM_DPS, ROBOT_HIT_R, TITAN_VENT_DPS, parseInput, parseRobot, aimOf, NECK, CANNON_RANGE, CHARGE_FULL, fPressed, limbAngles, newRobot, NO_INPUT, packInput, packRobot, PILOT_LIMIT, ROBOT_HP, stepRobot, viewOf, type PilotInput, type Robot, type RobotView } from './combinerPilot';
+import { KAIJU_CLAW_DMG, ROBOT_SHELL_BLAST, ROBOT_SHELL_SPEED, beamHitsRobot, KAIJU_BEAM_DPS, ROBOT_HIT_R, TITAN_VENT_DPS, parseInput, parseRobot, aimOf, NECK, CANNON_RANGE, CHARGE_FULL, limbAngles, newRobot, NO_INPUT, packInput, packRobot, PILOT_LIMIT, ROBOT_HP, stepRobot, viewOf, type PilotInput, type Robot, type RobotView } from './combinerPilot';
 import { COMBINE, TITLE_AT } from './combinerParts';
 import { CSS3DObject, CSS3DRenderer } from 'three/examples/jsm/renderers/CSS3DRenderer.js';
 import { DrunkFx } from './drunkFx';
 import { NeonBloom } from './neonBloom';
-import { QUALITY_LIGHTS, QUALITY_PIXEL, SLOW_SECONDS, loadLookOverrides, loadQuality, lookScale, lowerQuality, qualityManual, saveQuality, setActiveLook, slowStep, type FutureLook, type Quality, type Region } from './futureLook';
-import { cityRenderLooks, cityRenderOptions } from './cityRenderConfig';
+import { QUALITY_PIXEL, SLOW_SECONDS, lookScale, lowerQuality, qualityManual, saveQuality, slowStep, type Region } from './futureLook';
 import { LightPicker, blockEmitters, blockRegion, emitter, glowEmitters, LIGHT_KIND, type Emitter } from './futureLights';
 import { mountFutureStreet, type FutureStreet } from './futureStreet';
-import { FX, installFutureShaders, localLightMax, neonStripHook, noGlowGain, patchLocalLightTree, setLocalLights, uninstallFutureShaders } from './futureShaders';
+import { FX, localLightMax, neonStripHook, noGlowGain, patchLocalLightTree, setLocalLights } from './futureShaders';
 import { addDrink, blackedOut, BLACKOUT_SECONDS, drunkAt, DRINKS, SOBER, stagger, swayAngles, swayOf, type Drunk } from './drink';
 import { mediaKind, SCREEN_DEFAULT, tvAdvance, tvKey, tvOn, tvPosition, TV_OFF, type HomeTvState, type ScreenState } from './homeTv';
-
-import type { IssueStatus, IssueType } from '@/api/issues';
+import type { IssueStatus } from '@/api/issues';
 import { DECOR_MODELS, decorSpots, type DecorKind } from './decor';
 import { downtownSample, skylineTowers, spanBoxes, spanHit, wallPipeBoxes } from './cyberpunk';
 import { futureBuildings, keySeed, type FutureScope, type Series } from './futureCity';
-import { FINISHES, glassHook, holoMaterial, ownerDimHook, seriesGeometry, type Finish, type SeriesGeometry, type SeriesOpts } from './futureBuildings';
+import { FINISHES, glassHook, holoMaterial, ownerDimHook, type Finish } from './futureBuildings';
 import { FUTURE_VEHICLES, futureVehicle, PRIVATE_BIKE_ZONES } from './futureVehicles';
 import { CYBER_KIT_URL, cyberKit, disposeCyberKit, futureShopFacade, makeFutureCityHall, makeCyberCity, makeDropship, makeSkyCar, type CyberCity, type CyberKit } from './cyberpunkModel';
-import { DOOR_DIR, FLOOR_HEIGHT, MODELS, STACKS, doorSide, pickModel, setUrbanOnly, type Kit as ModelKit, type ModelPlacement, type Side } from './model';
+import { DOOR_DIR, FLOOR_HEIGHT, MODELS, STACKS, doorSide, pickModel, type Kit as ModelKit, type ModelPlacement, type Side } from './model';
 import { cumulative, isGrand, MIN_FLOORS, relative, type Offset, type Rebuild } from './rebuild';
 import { HANG, release, startGame, stepGame, type RebuildGame } from './rebuildGame';
 import { makeCarpet, makeHook, makePlaque, makeSearchlights, makeSpire } from './rebuildModel';
@@ -274,16 +238,15 @@ import { BIKE_RESPAWN, bikeSpots } from './bikes';
 import { roadTiles, type TileKind } from './roadTiles';
 import { DEFAULT_MOTO, DEFAULT_VEHICLE, isMoto, MY_VEHICLES, SUMMON_COOLDOWN } from './myVehicle';
 import { addFinish, FINISH_CODE, LIVERY_CODE, NO_FINISH, setFinish, WRAP_CODE, type FinishLook } from './carFinish';
-import { bodyParts, isStock, loadCarMods, paintFactor, saveCarMods, STOCK_MOD, type CarMod, type ModSupport, type NeonFx, type RimStyle } from './carMod';
-import { HALL, HALL_SLOTS, HALL_TURNTABLE, HALL_Y, fromHall, garageLiftPose, hallBounds, hallLiftPose, inHall, liftAt, onGarageLift, onHallLift, onTurntable, type LiftDir } from './garageHall';
+import { bodyParts, isStock, loadCarMods, paintFactor, saveCarMods, STOCK_MOD, type CarMod, type ModSupport, type NeonFx } from './carMod';
+import { HALL, HALL_SLOTS, HALL_TURNTABLE, HALL_Y, fromHall, garageLiftPose, hallBounds, hallLiftPose, inHall, liftAt, onGarageLift, onHallLift, type LiftDir } from './garageHall';
 import { buildHall, dropHall, type HallView } from './garageHallModel';
 import { randomCar, summonSlot, summonSlots, type SummonKind } from './summonWheel';
 import { blockers, clearDistance, grow, landingSpot, moveWithin, PLAYER_RADIUS, propBlockers, sidewalkSpot, walkBounds, type Box, type Point } from './walk';
 import { cushions, door, DOOR_RANGE, helipadBuilding, landing, leap, roofHeight, stepFall, towerAt, treeBoxes, type Cushion, type Fall } from './parachute';
 import { grounded, HELI_SPEED, LAND_GAP, stepHeli, type HeliState } from './heli';
 import { heliKit, makeHeli, makeHelipad, type HeliKit, type HeliModel } from './heliModel';
-import { disposeParts, ensureGlassIds, fitMatrix, GLASS_BAND, GLASS_CELL, mergeStatic, partsObject, sliceY, splitTriangles, type ModelPart } from './kitModel';
-import { CITY_THEMES, type CityTheme } from './cityThemes';
+import { disposeParts, ensureGlassIds, fitMatrix, mergeStatic, partsObject, sliceY, type ModelPart } from './kitModel';
 import { boxMinus, inTrench, inUnderNode, trenchBoxes, TRENCH_LEN, UNDER_DEPTH, underpassesFor, underpassHeight, underpassWalls, type Underpass } from './underpass';
 import { atGate, RUNWAY_LENGTH, RUNWAY_U, RUNWAY_WIDTH, TAXI_U, type Airport } from './airport';
 import { PLAY } from '@/play';
@@ -299,7 +262,7 @@ import { METERS_PER_UNIT } from './phone';
 import { commit, evading, shareStars, tickWanted, WANTED_NONE, MAX_STARS, type Crime, type Wanted } from './wanted';
 import { fallJet, JET_COUNT, JET_RESPAWN, JET_SEE, leaveJet, missOffset, spawnJet, stepJet, type PoliceJet } from './policeJets';
 import { ELITE_CAR, ELITE_CREW, eliteSquad, stepDrop, cornerRange, GHOST_SECONDS, POLICE_CAR, JAM_SECONDS, laneAim, lineClear, PATROLS, waypoint, chaseInput, COP_HP, COP_RUN, copThink, CREW, cruisersFor, DISMOUNT, dismount, SLOW_DOWN, hitChance, RESPAWN_SECONDS as POLICE_RESPAWN, SEE_RANGE, spawnSpot, updateStuck, type Cop, type Cruiser, packPolice, type PoliceHit, type PoliceView, type PoliceWire } from './police';
-import { applyResidents, createResidents, knockDown, packResidents, relayoutResidents, RESIDENT_MODELS, scare, SCARE, stepResidents, type ResidentState, type ResidentWire, type Residents, type Threat } from './residents';
+import { applyResidents, createResidents, knockDown, packResidents, relayoutResidents, RESIDENT_MODELS, scare, SCARE, stepResidents, type ResidentWire, type Residents, type Threat } from './residents';
 import { makeSmallPlane, smallPlaneKit, stepGear, withGear, type SmallPlane } from './planeModel';
 import { PLANE_BODY, planeSweep, stepPlane, type PlaneInput, type PlaneState } from './plane';
 import { beachY } from './beach';
@@ -312,7 +275,7 @@ import { BOAT_REACH, boatToPier, landingOnPier, makePier, onPier, pierBoxes, pie
 import { seaLayout } from './seaLayout';
 import type { Body } from './drive';
 import { COLLAPSE_FALL, collapseShape, crushDamage, HURT_REACH, RUBBLE, RUBBLE_SECONDS } from './collapse';
-import { CORNER, DECK_WIDTH, HIGHWAY_HEIGHT, highwayFor, highwayHeight, keepOnRoad, LANE, LANE_WIDTH, MEDIAN, RAMP_WIDTH, ribbonNormal, type Highway } from './highway';
+import { CORNER, DECK_WIDTH, HIGHWAY_HEIGHT, highwayFor, highwayHeight, keepOnRoad, LANE, LANE_WIDTH, MEDIAN, ribbonNormal, type Highway } from './highway';
 import { MAX_SNACKS, SNACK_KEEP, SNACK_KINDS, SNACK_LIFE, SNACKS, TREE_SNACKS, VEND_SNACKS, eatSnack, packSnacks, type Snack, type SnackDrop } from './snacks';
 import { VEND_CHANCE, VEND_COOLDOWN, VEND_HALF, vendBoxes, vendOut, vendSpots, type VendSpot } from './vending';
 import type { Kill, KillHow } from './kills';
@@ -341,25 +304,23 @@ import { drawTrack } from './trackDecor';
 import { drawCampus } from './campusDecor';
 import { cleaningLine, cleaningMood, dirtSpots, finished, MOOD_EMOJI, pileNear, pilesLeft, progress, startCleaning, sweep, TOOL_REACH, type Cleaning, type Mood } from './cleaning';
 import { pyramidSandAt } from './roadPyramid';
-import { jiaoCups, jiaoOf, ritePose, JIAO_LANDED, JIAO_RELEASE, newSeed, PAPER_IN, PAPER_LAST, packRite, RITE_SPOTS, riteOver, SPOT_RANGE, spotWorld, type Rite, type RiteKind, type RiteSpot, type SpotId } from './rites';
+import { jiaoCups, jiaoOf, ritePose, JIAO_LANDED, JIAO_RELEASE, newSeed, PAPER_IN, PAPER_LAST, packRite, RITE_SPOTS, riteOver, SPOT_RANGE, spotWorld, type Rite, type RiteKind, type RiteSpot } from './rites';
 import { addRiteMats, makeBroom, poseRite, setHomeDrink } from './riteModel';
-import { type BlastCause, capShots, GUNS, rayBox, rayCar, rayGround, carTire, reloadPose, BLAST_RADIUS, blastTargets, MAG, MAX_HP, PICK_RANGE, PUNCH_RANGE, punchTarget, regen, hurt, RELOAD, shotTarget, WEAPONS, wheelSlot, wheelSlots, type WheelPick, type Gun, type Hit, type Weapon, isGun, isExplosive, breaksVehicles, wearDown, VEHICLE_HP, type Wear, type HeldKind, type Shot, type ShotWire } from './combat';
+import { type BlastCause, capShots, GUNS, rayBox, rayCar, rayGround, carTire, reloadPose, BLAST_RADIUS, blastTargets, MAG, MAX_HP, PICK_RANGE, PUNCH_RANGE, punchTarget, regen, hurt, RELOAD, shotTarget, WEAPONS, wheelSlot, wheelSlots, type Gun, type Hit, type Weapon, isGun, isExplosive, breaksVehicles, wearDown, VEHICLE_HP, type Wear, type HeldKind, type Shot, type ShotWire } from './combat';
 import { packTraffic, parseTrafficEvent, unpackTraffic, type TrafficEvent, type TrafficWire, catchUp, carryLag, lagNow, type CarLag } from './trafficSync';
 import { MINUTES_PER_DAY, atmosphereAt, gameMinute, nightAt } from './atmosphere';
 import { NO_WEATHER, dominantSeason, onlySeason, seasonColor, seasonEnv, seasonWeights, weatherAt, type ColorKind, type Season, type SeasonWeights, type Weather } from './season';
 import { WeatherFx } from './weatherFx';
-
-// 配色：SimCity 的分區色（住宅綠、商業藍、公共紫、工業琥珀）對應單的類型；其餘都是安靜的中性色
-export const TYPE_COLORS: Record<'story' | 'task' | 'feature' | 'bug', string> = {
-  story: '#57B26A',
-  task: '#3F8FD8',
-  feature: '#8A6FD1',
-  bug: '#E39B2E'
-};
-export const BLUEPRINT = '#2F6FD0';
-export const SCAFFOLD = '#A9A08C';
-export const CRANE = '#F2C230';
-export const FLAG = '#EF6F5E';
+import { disposeKit, disposeObject, dropModel, type KitMesh, loadMeshes } from './cityModelAssets';
+import { BARREL_FORWARD, fitGun, GUN_MODELS, type GunKit, gunModel, type Held, HELD_OFFSET, MAG_DROP, makeBlade, placeHeld, RELOAD_RAISE, RELOAD_SHIFT, RELOAD_TILT, STAB_REACH, STAB_SECONDS, STAB_TILT, swapHeld, UP, VIEW_OFFSET, VIEW_SCALE, VIEW_SHRINK } from './cityHeldModel';
+import { makeResRig, RES_POSE, type ResKit, type ResRig } from './cityResidentRig';
+import { COP_AVATARS, type CopClip, type CopKit, type CopRig, makeCopRig, makeCopTemplate, makeSwatTemplate, NAVY, OLIVE, setCopPose, SWAT_AVATARS } from './cityPoliceRig';
+import { BIKE_ACC, bodyRise, camberTilt, CAR_KIT_URL, CAR_LENGTH, CAR_SCALE, CAR_VARIANTS, carLift, carLook, type CarPart, type CarShape, fitAccessory, fitVehicle, hoverCar, hubRise, isHoverCar, KIT_SPOILER_W, KIT_WHEEL_D, KIT_WHEELS, type KitRim, onWheel, SHOWROOM_BODY, SHOWROOM_CARS, showroomCar, splitWheels, TAIWAN_CARS, VEHICLES } from './cityVehicleModel';
+import { CAR_SEAT, makeCockpit } from './cityCockpit';
+import { ACCENT_CELLS, accentTexture, DIM_MIX, dimInShader, seasonalGeometryCached, seriesGeometryCached } from './cityBuildingMaterial';
+import { type CarHint, type CityMode, type CitySceneEvents, type DeathCause, ELEVATOR_SECONDS, type PilotHud, type RushHud, type TowerHint } from './cityEvents';
+import { BLUEPRINT, CRANE, FLAG, lotColor, SCAFFOLD, typeColor } from './cityMapPalette';
+import { applyLiveQuality, cityRuntime, RENDER_OPTIONS, ROAD_TINT, themeGreen } from './cityRuntime';
 
 // 白天（淺色模式）與夜晚（深色模式）只差在環境：天空、道路、人行道、燈光、藍圖樓層；建築本身的類型色不變（使用者決定）
 interface Palette {
@@ -409,7 +370,7 @@ const NIGHT: Palette = {
 const FUTURE_SCOPE: FutureScope = typeof location !== 'undefined' && new URLSearchParams(location.search).get('future') === 'block' ? 'block' : 'all';
 const PLATE_TOP = 0.05; // 街區人行道的高度（約 19 公分，跟真的路緣差不多；太高走在路上像站在溝裡）
 const FLOOR_GAP = 0.06; // 樓層之間留一點縫，看得出幾層
-const DIM_MIX = 0.88; // 變淡的建築往天空色混多少
+
 // hover 變亮：乘上倍數（可以超過 1）。建築模型的 instance 色是白色，用 offsetHSL 調亮度對白色沒有作用
 const HOVER_GAIN = 1.3;
 
@@ -572,13 +533,7 @@ const TRACER_LEN = 2.2; // 曳光彈拖的光尾多長
 const TRAFFIC_LAG_MAX = 0.3; // 車流快照延遲補償最多快轉幾秒
 const WRECK_BITS_KEEP = 20; // 墜機碎片留在地上幾秒（2026-11-27）
 const WHEEL_SLOWMO = 0.3; // 選盤開著時世界放慢（只有自己一個人時）
-// 手上的槍：第三人稱放在角色右手附近（角色座標：右 −x、上 y、前 +z；模型正面是 +z），第一人稱放在鏡頭右下角
-const HELD_OFFSET = new THREE.Vector3(-0.075, 0.2, 0.08);
-const VIEW_OFFSET = new THREE.Vector3(0.06, -0.05, -0.15);
-const VIEW_SCALE = 0.55; // 第一人稱的槍縮小：貼在鏡頭前，原大小擋住右下四分之一畫面（截圖看到）
-const VIEW_SHRINK: Partial<Record<HeldKind, number>> = { minigun: 0.6 }; // 火神機砲模型又粗又高，第一人稱再縮（截圖看到占掉右下角）
-const UP = new THREE.Vector3(0, 1, 0);
-const BARREL_FORWARD = new THREE.Quaternion().setFromAxisAngle(UP, Math.PI / 2); // 槍管（+x）轉到鏡頭前方（−z）
+
 const KNOCKBACK = 0.08;
 // 射擊回饋（S35，使用者要「打到不同地方有不同回饋」、先不要聲音）：撞擊碎屑的顏色、後座力、彈孔
 type Impact = 'person' | 'concrete' | 'metal' | 'ground' | 'tree' | 'blast';
@@ -934,8 +889,7 @@ const JUMP_SPEED = 2.15;
 const GRAVITY = 8.6;
 // 手機「前往」（S31）：站在門那面外面 TRAVEL_GAP（約 2 公尺），門朝哪面看 doorSide（n 是 −z）
 const TRAVEL_GAP = 0.55;
-// 頂樓跳傘（S36）：電梯效果幾秒（CityView 的樓層數字照這個跳）、上頂樓站在離屋頂邊緣多遠、開傘後 A／D 轉多快（弧度/秒）
-export const ELEVATOR_SECONDS = 1.6;
+// 頂樓跳傘（S36）：上頂樓站在離屋頂邊緣多遠、開傘後 A／D 轉多快（弧度/秒）
 const ROOF_INSET = 0.2;
 const CHUTE_TURN = 1.2;
 const PEER_LIFT_SNAP = 2; // 別人的離地高度一次差這麼多就直接跳過去
@@ -976,13 +930,6 @@ function walkFov(aspect: number) {
   const v = THREE.MathUtils.radToDeg(2 * Math.atan(Math.tan(THREE.MathUtils.degToRad(WALK_HFOV / 2)) / aspect));
   return THREE.MathUtils.clamp(v, 45, WALK_VIEW.fov);
 }
-export { isEditable } from './cityInput';
-
-const typeColor = (t: IssueType) => new THREE.Color(TYPE_COLORS[t as keyof typeof TYPE_COLORS] ?? '#999999');
-// 空地地基：類型色往白混 35%（圖例用 Story 的）
-const lotColor = (t: IssueType) => typeColor(t).lerp(new THREE.Color('#ffffff'), 0.35);
-export const LOT_COLOR = '#' + lotColor('story').getHexString();
-
 // 路燈光暈：中間亮、往外淡掉的圓（畫在 canvas 上當貼圖），不然看起來是一塊硬邊的圓盤
 function glowTexture() {
   const size = 64;
@@ -995,176 +942,6 @@ function glowTexture() {
   ctx.fillStyle = g;
   ctx.fillRect(0, 0, size, size);
   return new THREE.CanvasTexture(canvas);
-}
-
-// 載入一個 glb：每個 mesh 的節點位移烘進幾何，材質只留貼圖、顏色、透明度（場景自己建 Lambert 材質）
-async function loadMeshes(loader: GLTFLoader, url: string): Promise<KitMesh[]> {
-  const gltf = await loader.loadAsync(url);
-  gltf.scene.updateMatrixWorld(true);
-  const meshes: KitMesh[] = [];
-  gltf.scene.traverse((o) => {
-    if (!(o instanceof THREE.Mesh)) return;
-    const src = o.material as THREE.MeshStandardMaterial;
-    meshes.push({
-      name: o.name,
-      node: o.parent && o.parent !== gltf.scene ? o.parent.name : o.name,
-      glow: src.emissiveMap ?? undefined,
-      mat: src.name,
-      geo: o.geometry.clone().applyMatrix4(o.matrixWorld),
-      map: src.map,
-      color: src.color.clone(),
-      opacity: src.transparent ? src.opacity : 1
-    });
-    o.geometry.dispose();
-    src.dispose();
-  });
-  return meshes;
-}
-
-// 建築模型、街景裝飾的幾何與貼圖（每次重建用的是 clone，這裡放的是原件）
-function disposeKit(kit: Record<string, KitMesh[]>) {
-  for (const meshes of Object.values(kit)) {
-    for (const m of meshes) {
-      m.geo.dispose();
-      m.map?.dispose();
-    }
-  }
-}
-
-// 整個 glTF 場景（角色）：幾何、材質、貼圖（連同解碼的 ImageBitmap）、骨架貼圖
-function disposeObject(root: THREE.Object3D) {
-  root.traverse((o) => {
-    if (!(o instanceof THREE.Mesh)) return;
-    if (o instanceof THREE.SkinnedMesh) o.skeleton.dispose();
-    o.geometry.dispose();
-    for (const m of [o.material].flat() as THREE.MeshStandardMaterial[]) {
-      (m.map?.image as ImageBitmap | undefined)?.close?.();
-      m.map?.dispose();
-      m.dispose();
-    }
-  });
-}
-
-// 槍的樣子（S35）：用方塊拼，沿 +x 是槍管；真實大小放大 1.5 倍（手槍 20 公分在城裡只有 0.05 單位，藏在建築後面幾乎看不到）
-const GUN_PARTS: Record<HeldKind, [w: number, h: number, d: number, x: number, y: number, color?: string][]> = {
-  pistol: [[0.08, 0.026, 0.02, 0, 0], [0.022, 0.045, 0.018, -0.025, -0.03], [0.018, 0.012, 0.016, -0.026, -0.058]],
-  rifle: [[0.3, 0.035, 0.024, 0, 0], [0.025, 0.05, 0.02, -0.04, -0.035], [0.035, 0.06, 0.02, 0.03, -0.035], [0.09, 0.045, 0.022, -0.17, -0.005]],
-  sniper: [[0.42, 0.03, 0.022, 0, 0], [0.025, 0.05, 0.02, -0.08, -0.035], [0.11, 0.05, 0.024, -0.24, -0.01], [0.12, 0.026, 0.026, -0.02, 0.035], [0.03, 0.035, 0.018, 0.0, -0.03]],
-  // 火箭筒：長管扛在肩上、握把、前面露出的彈頭（換彈時是彈頭掉出去再裝回來）
-  rocket: [[0.5, 0.055, 0.055, -0.05, 0], [0.025, 0.05, 0.02, -0.04, -0.05], [0.07, 0.04, 0.04, 0.23, 0]],
-  // 小刀（S35）：銀色刀身、護手、木柄
-  knife: [[0.11, 0.016, 0.004, 0.05, 0, '#c9ccd0'], [0.008, 0.032, 0.014, -0.006, 0, '#2f3237'], [0.05, 0.018, 0.013, -0.035, 0, '#5a3d28']],
-  // 手榴彈（S35）：橄欖綠彈體、灰色握片（換彈時整顆掉下去、下一顆拿上來）
-  grenade: [[0.035, 0.045, 0.035, 0, 0, '#4a5a3a'], [0.008, 0.03, 0.012, 0.014, 0.022, '#8a8d90']],
-  // 火神機砲（S74）：模型載好前的方塊版，也是模型縮放的外框：粗槍管組、前面的箍、機匣、上面的提把、下面的彈箱
-  minigun: [[0.3, 0.05, 0.05, 0.1, 0, '#2b2d30'], [0.02, 0.065, 0.065, 0.24, 0, '#55585c'], [0.16, 0.07, 0.07, -0.06, 0, '#3a3d33'], [0.1, 0.012, 0.012, -0.05, 0.055, '#2b2d30'], [0.07, 0.05, 0.06, -0.05, -0.06, '#4a5a3a']]
-};
-// 哪一塊是彈匣（換彈匣時掉出去再推回來）：手槍是握把底下那塊、步槍是前面那支、狙擊槍是槍身下那塊、手榴彈是整顆
-const MAG_PART: Partial<Record<HeldKind, number>> = { pistol: 2, rifle: 2, sniper: 4, rocket: 2, grenade: 0 };
-const STAB_SECONDS = 0.3; // 小刀刺出去再收回要多久
-const STAB_REACH = 0.07; // 刺出去多遠（第一人稱；第三人稱兩倍）
-const STAB_TILT = 0.5; // 刀尖往下壓多少（弧度）
-const RELOAD_TILT = 0.7; // 換彈匣時槍沿槍管往側邊翻多少（弧度），彈匣那面朝鏡頭
-const RELOAD_RAISE = 0.35; // 槍口抬起多少（弧度）
-const RELOAD_SHIFT = new THREE.Vector3(-0.035, 0.015, 0); // 第一人稱往畫面中間、往上靠（鏡頭座標）；原本往下沉，槍跑出畫面、看不到彈匣
-const MAG_DROP = 0.08; // 彈匣掉多遠（槍自己的座標，放大前）
-// 武器模型（使用者挑的 Poly Pizza 模型，作者見 License.txt）：檔名、繞 y／z 轉多少讓槍管（刀尖）朝 +x、哪個節點是彈匣（換彈時掉出去）；
-// 手槍、狙擊槍的模型彈匣沒分開，換彈只翻槍；手榴彈整顆就是彈匣
-// drop：不要的節點（名字開頭比對；火神機砲是砲塔模型，拿掉底座、支架、彈箱只留槍）
-// tip：模型只有一塊、彈頭沒分開時，槍口那端多長（占全長幾成）切出來當彈匣
-const GUN_MODELS: Record<HeldKind, { file: string; yaw?: number; roll?: number; mag?: string; drop?: string[]; tip?: number }> = {
-  pistol: { file: 'pistol', yaw: -Math.PI / 2 },
-  rifle: { file: 'm4', mag: 'Mag' },
-  sniper: { file: 'sniper' },
-  rocket: { file: 'bazooka', yaw: -Math.PI / 2, mag: 'tip', tip: 0.2 },
-  knife: { file: 'knife', roll: -Math.PI / 2 },
-  grenade: { file: 'grenade', mag: 'Hand_grenade' },
-  minigun: { file: 'minigun', yaw: Math.PI / 2, drop: ['Base1', 'Middle', 'AmmoBox'] }
-};
-let gunKit: Partial<Record<HeldKind, KitMesh[]>> = {}; // 載好的模型已轉正、縮到跟方塊版一樣長、中心對齊，還沒載好的照舊用方塊
-
-// 轉正並縮到方塊版的外框：長度照 x、中心對齊，握把、槍口位置跟原本差不多（HELD_OFFSET、VIEW_OFFSET 不用改）
-function fitGun(gun: HeldKind, all: KitMesh[]): KitMesh[] {
-  const { yaw = 0, roll = 0, drop = [], tip } = GUN_MODELS[gun];
-  const unwanted = (m: KitMesh) => drop.some((d) => m.name?.startsWith(d));
-  for (const m of all) if (unwanted(m)) m.geo.dispose();
-  let meshes = all.filter((m) => !unwanted(m));
-  const rot = new THREE.Matrix4().makeRotationZ(roll).multiply(new THREE.Matrix4().makeRotationY(yaw));
-  const box = new THREE.Box3();
-  for (const m of meshes) {
-    m.geo.applyMatrix4(rot).computeBoundingBox();
-    box.union(m.geo.boundingBox!);
-  }
-  if (tip) {
-    const cut = box.max.x - tip * (box.max.x - box.min.x);
-    meshes = meshes.flatMap((m) => {
-      const [rest, front] = splitTriangles(m.geo, (a, b, c) => Math.min(a.x, b.x, c.x) > cut);
-      m.geo.dispose();
-      return [{ ...m, geo: rest }, { ...m, name: 'tip', geo: front }];
-    });
-  }
-  const target = new THREE.Box3();
-  for (const [w, h, d, x, y] of GUN_PARTS[gun]) target.union(new THREE.Box3().setFromCenterAndSize(new THREE.Vector3(x, y, 0), new THREE.Vector3(w, h, d)));
-  const s = (target.max.x - target.min.x) / (box.max.x - box.min.x);
-  const from = box.getCenter(new THREE.Vector3());
-  const to = target.getCenter(new THREE.Vector3()).setZ(0);
-  const fit = new THREE.Matrix4().makeTranslation(to.x, to.y, to.z).multiply(new THREE.Matrix4().makeScale(s, s, s)).multiply(new THREE.Matrix4().makeTranslation(-from.x, -from.y, -from.z));
-  for (const m of meshes) m.geo.applyMatrix4(fit);
-  return meshes;
-}
-
-// AI 城的槍（2026-12-03 使用者：換成賽博龐克風格）：同 GUN_PARTS 的外框，近黑消光機身加發光燈條與槍口能量環，
-// 顏色照武器（CYBER_GLOW）；小刀的刀身、手榴彈的彈體整塊發光。彈匣照樣命名 mag，換彈（散熱）動畫不變
-const CYBER_GLOW: Record<HeldKind, string> = { pistol: '#ff2bd6', rifle: '#00f0ff', sniper: '#9d7bff', rocket: '#ff2bd6', knife: '#00f0ff', grenade: '#fcee0a', minigun: '#ff003c' };
-function cyberGun(gun: HeldKind, g: THREE.Group) {
-  const glow = new THREE.MeshBasicMaterial({ color: CYBER_GLOW[gun] });
-  const add = (geo: THREE.BufferGeometry, mat: THREE.Material, x: number, y: number, z = 0) => {
-    const m = new THREE.Mesh(geo, mat);
-    m.position.set(x, y, z);
-    m.userData.y0 = y;
-    g.add(m);
-    return m;
-  };
-  GUN_PARTS[gun].forEach(([w, h, d, x, y], i) => {
-    const lit = (gun === 'knife' || gun === 'grenade') && i === 0;
-    const m = add(new THREE.BoxGeometry(w, h, d), lit ? glow : new THREE.MeshLambertMaterial({ color: i === 0 ? '#1b1e26' : '#2a2e38' }), x, y);
-    m.castShadow = !lit;
-    if (i === MAG_PART[gun]) m.name = 'mag';
-  });
-  const [w, h, d, x, y] = GUN_PARTS[gun][0]!;
-  if (gun === 'knife' || gun === 'grenade') return;
-  // 機身兩側一條燈條、上緣一條細的，槍口一圈能量環
-  for (const side of [-1, 1]) add(new THREE.BoxGeometry(w * 0.7, h * 0.18, 0.002), glow, x, y, side * (d / 2 + 0.001));
-  add(new THREE.BoxGeometry(w * 0.5, 0.003, d * 0.3), glow, x - w * 0.1, y + h / 2 + 0.0015);
-  add(new THREE.TorusGeometry(Math.max(h, d) * 0.45, Math.max(h, d) * 0.08, 6, 16).rotateY(Math.PI / 2), glow, x + w / 2, y);
-}
-
-function gunModel(gun: HeldKind, scale = 1.5): THREE.Group {
-  const g = new THREE.Group();
-  const kit = gunKit[gun];
-  if (THEME.neon) cyberGun(gun, g);
-  else if (kit) {
-    // 每把自己 clone 幾何、建材質（dropModel 會釋放）；貼圖共用 gunKit 的原件
-    for (const p of kit) {
-      const m = new THREE.Mesh(p.geo.clone(), new THREE.MeshLambertMaterial({ map: p.map, color: p.color }));
-      if (p.name && p.name === GUN_MODELS[gun]?.mag) m.name = 'mag';
-      m.userData.y0 = 0;
-      m.castShadow = true;
-      g.add(m);
-    }
-    g.userData.kit = true;
-  } else {
-    GUN_PARTS[gun].forEach(([w, h, d, x, y, color], i) => {
-      const m = new THREE.Mesh(new THREE.BoxGeometry(w, h, d), new THREE.MeshLambertMaterial({ color: color ?? (gun === 'pistol' ? '#2f3237' : gun === 'rocket' ? '#4a5a3a' : '#3a3d33') }));
-      m.position.set(x, y, 0);
-      if (i === MAG_PART[gun]) m.name = 'mag';
-      m.userData.y0 = y;
-      m.castShadow = true;
-      g.add(m);
-    });
-  }
-  g.scale.setScalar(scale);
-  return g;
 }
 
 // three 射線打到那一面朝外的世界方向（建築是 InstancedMesh：先套 instance 自己的矩陣，它們有轉向和縮放）
@@ -1180,28 +957,6 @@ function faceNormal(h: THREE.Intersection): THREE.Vector3 | undefined {
   return n.transformDirection(h.object.matrixWorld);
 }
 
-// 把槍放在角色右手附近、槍管朝角色前方（角色正面是 +z，槍管是 +x）
-// 鉤索的刀（S188，使用者：雙刀、像美工刀）：深色握把加一片長刀片，刀片上斜斜的分段刻痕；沿 +x（同槍管）
-function makeBlade(): THREE.Group {
-  const g = new THREE.Group();
-  const box = (w: number, h: number, d: number, x: number, color: string, y = 0) => {
-    const m = new THREE.Mesh(new THREE.BoxGeometry(w, h, d), new THREE.MeshLambertMaterial({ color }));
-    m.position.set(x, y, 0);
-    g.add(m);
-    return m;
-  };
-  box(0.06, 0.022, 0.018, 0, '#2c2f33'); // 握把
-  box(0.012, 0.03, 0.022, 0.033, '#55595e'); // 護手
-  box(0.2, 0.024, 0.003, 0.14, '#d7dbe0'); // 刀片
-  for (let i = 0; i < 6; i++) box(0.002, 0.026, 0.0035, 0.06 + i * 0.03, '#7d838a').rotation.set(0, 0, 0.5); // 分段刻痕
-  return g;
-}
-
-function placeHeld(obj: THREE.Object3D, root: THREE.Object3D) {
-  obj.position.copy(HELD_OFFSET).applyAxisAngle(UP, root.rotation.y).add(root.position);
-  obj.rotation.set(0, root.rotation.y - Math.PI / 2, 0);
-}
-
 // 殘骸：每塊材質的顏色換成燒黑（直升機、小飛機）
 function burn(obj: THREE.Object3D) {
   obj.traverse((o) => {
@@ -1209,7 +964,6 @@ function burn(obj: THREE.Object3D) {
   });
 }
 
-// 移出場景並釋放（槍的方塊、材質都是自己建的）
 // OFFICE（S162）的房間與招牌：同 dropModel，另外放掉 canvas 貼圖（userData.disposeMap）；材質有共用，Set 去重
 function dropOfficeObject(scene: THREE.Scene, obj: THREE.Object3D) {
   scene.remove(obj);
@@ -1222,29 +976,6 @@ function dropOfficeObject(scene: THREE.Scene, obj: THREE.Object3D) {
     mats.add(mt);
   });
   mats.forEach((m) => m.dispose());
-}
-
-function dropModel(scene: THREE.Scene, obj: THREE.Object3D) {
-  scene.remove(obj);
-  obj.traverse((m) => {
-    if (m instanceof THREE.Sprite) return releaseCanvasMaps(m.material);
-    if (!(m instanceof THREE.Mesh || m instanceof THREE.Line || m instanceof THREE.Points)) return;
-    if (m instanceof THREE.SkinnedMesh) m.skeleton.dispose();
-    m.geometry.dispose();
-    releaseCanvasMaps(m.material);
-  });
-}
-
-// 手上的槍（自己與別人共用）：換了才換模型，沒拿槍回 null
-type Held = { gun: HeldKind; obj: THREE.Object3D };
-function swapHeld(scene: THREE.Scene, held: Held | null | undefined, gun: HeldKind | null): Held | null {
-  // 模型載好前拿的方塊槍，載好後換成模型
-  if (held?.gun === gun && !!held.obj.userData.kit === !!gunKit[gun]) return held;
-  if (held) dropModel(scene, held.obj);
-  if (!gun) return null;
-  const obj = gunModel(gun, 1);
-  scene.add(obj);
-  return { gun, obj };
 }
 
 // 角色：骨架動畫的 glTF 場景、動作（站／走／跑／跳）、目前的動作；自己和別人（S32）共用
@@ -1454,40 +1185,10 @@ function makeSnack(kind: Snack, kit: SnackKit | null): THREE.Group {
 const RES_SEED = 53;
 const RES_DOWN_GRACE = 2000; // 毫秒：主機的那包要多久才算到自己送的打倒（swiftshader 實測 1 秒多還沒算到；主機不認的話過了這段就站回來）
 const NPC_REACH = 130; // 主機收別人「打倒居民」時，打的人最遠可以在多遠（狙擊槍射程 120）
-type ResClip = 'walk' | 'run' | 'idle' | 'death';
-const RES_CLIPS: Record<ResClip, string> = { walk: 'walk', run: 'sprint', idle: 'idle', death: 'die' };
-const RES_POSE: Record<ResidentState, ResClip> = { walk: 'walk', back: 'walk', idle: 'idle', flee: 'run', down: 'death' };
-type ResKit = { scene: THREE.Object3D; clips: THREE.AnimationClip[]; scale: number }[];
+
 // 鉤索兵（S197）畫出來的樣子：角色、死掉的動作、繩子、下一次噴瓦斯的倒數
 type ScoutView = { root: THREE.Object3D; mixer: THREE.AnimationMixer; die: THREE.AnimationAction; rope: THREE.Mesh; gas: number; dead: boolean };
-interface ResRig {
-  root: THREE.Object3D;
-  mixer: THREE.AnimationMixer;
-  actions: Record<ResClip, THREE.AnimationAction>;
-  pose: ResClip;
-  model: number;
-  shown: { x: number; z: number; heading: number };
-}
 
-// 一個居民：骨架照模板複製（幾何、材質共用，不能釋放），縮到 AVATAR_HEIGHT、投影子
-function makeResRig(kit: ResKit[number], model: number, at: { x: number; z: number; heading: number }): ResRig {
-  const root = cloneSkinned(kit.scene);
-  root.scale.setScalar(kit.scale);
-  root.userData.scale = kit.scale; // UFO 抓人會縮放，放回時照這個（模型原始尺寸是巨人）
-  root.traverse((o) => (o.castShadow = o instanceof THREE.Mesh));
-  const mixer = new THREE.AnimationMixer(root);
-  const actions = Object.fromEntries(
-    (Object.keys(RES_CLIPS) as ResClip[]).map((k) => [k, mixer.clipAction(THREE.AnimationClip.findByName(kit.clips, RES_CLIPS[k])!)])
-  ) as Record<ResClip, THREE.AnimationAction>;
-  actions.death.setLoop(THREE.LoopOnce, 1);
-  actions.death.clampWhenFinished = true;
-  actions.walk.play();
-  return { root, mixer, actions, pose: 'walk', model, shown: { ...at } };
-}
-
-// 警察（S56-2）：用玩家同一套 Kenney 角色換成深藍制服、戴警帽（使用者選），警車是車款裡的 police
-const COP_AVATARS: Avatar[] = ['male-a', 'female-c'];
-const SWAT_AVATARS: Avatar[] = ['female-c']; // 特警全副武裝看起來都一樣；頭盔比例照這款調（male-a 頭髮蓋住頭盔、male-b 光頭露出頭頂）
 const POLICE_VARIANT = CAR_MODELS.indexOf('police');
 const CIVIL_VARIANTS = CAR_MODELS.map((_, i) => i).filter((i) => i !== POLICE_VARIANT);
 const PATROL_REFILL = 8; // 沒人在被追時，主機每隔幾秒補一台警車回車流（補到 PATROLS 台）
@@ -1495,8 +1196,7 @@ const TAKEN_HOLD = 2; // 叫走的警車幾秒內主機那包還有也不畫回�
 const COP_DAMAGE = 15; // 警察一槍扣多少血（玩家手槍是 34，兩名警察一起打太快死）
 const COP_REMOVE = 10; // 倒地的警察多久後收掉
 const WRECK_REMOVE = 15; // 炸爛、沒人的警車多久後收掉
-const NAVY = new THREE.Color('#1d3461');
-const OLIVE = new THREE.Color('#4b5a2a'); // 軍綠（S126 軍隊）
+
 const ARMY_TILT = { len: 0.9, w: 0.45 }; // 坦克、飛彈車量地形傾斜的點離中心多遠（S143；履帶、輪子大約在這裡）
 const TANK_LENGTH = 2.6; // 坦克全長含砲管（約 10 公尺）
 // 戰鬥機的起落架（模型是收輪的飛行姿態）：鼻輪與兩個主輪，機頭 +z、原點在機身中心
@@ -1528,198 +1228,13 @@ const FLYER_HP = 100; // 飛行車：手槍 3 槍、步槍 4 槍、狙擊 1 槍�
 const CAR_AIM = new THREE.Vector2(0, 0.4);
 const SCREEN_CENTER = new THREE.Vector2(0, 0);
 const HOMING_ANGLE = 0.12; // 開火時準心離警用直升機多少弧度內（約 7°）火箭會追著它飛
-type CopClip = 'run' | 'aim' | 'idle' | 'down';
-const COP_CLIPS: Record<CopClip, string> = { run: 'sprint', aim: 'holding-right-shoot', idle: 'idle', down: 'die' };
-type CopKit = { scene: THREE.Object3D; clips: THREE.AnimationClip[]; scale: number }[];
-interface CopRig {
-  root: THREE.Object3D;
-  mixer: THREE.AnimationMixer;
-  actions: Record<CopClip, THREE.AnimationAction>;
-  pose: CopClip;
-}
+
 interface CruiserView {
   burnt?: boolean; // 畫成燒黑了（顏色回不去，別人的警車重複利用時要重建）
   obj: THREE.Object3D;
   lights: THREE.Object3D | null; // makePeerCar 另外加進場景的車頭燈（警車不開，收的時候要一起拿掉）
   lift: number;
   siren: THREE.Sprite[];
-}
-
-// 制服：角色的色票（一格一色）裡皮膚那幾格保留、其他（衣服、褲子、鞋）換成深藍，保留每格的明暗；只套在身體那塊（頭、臉、頭髮不動）
-function policeTexture(src: THREE.Texture, uniform: THREE.Color = NAVY): THREE.Texture {
-  const img = src.image as CanvasImageSource & { width: number; height: number };
-  const canvas = document.createElement('canvas');
-  canvas.width = img.width;
-  canvas.height = img.height;
-  const ctx = canvas.getContext('2d')!;
-  ctx.drawImage(img, 0, 0);
-  const data = ctx.getImageData(0, 0, canvas.width, canvas.height);
-  const cw = canvas.width / 8;
-  const ch = canvas.height / 4;
-  // 皮膚：第 2 列（從 0 算）最左一格的淺膚色、第 3 列右邊三格的膚色
-  const skin = (cx: number, cy: number) => (cy === 2 && cx === 0) || (cy === 3 && cx >= 5);
-  const d = data.data;
-  for (let y = 0; y < canvas.height; y++) {
-    for (let x = 0; x < canvas.width; x++) {
-      if (skin(Math.floor(x / cw), Math.floor(y / ch))) continue;
-      const i = (y * canvas.width + x) * 4;
-      const lum = (0.3 * d[i]! + 0.59 * d[i + 1]! + 0.11 * d[i + 2]!) / 255;
-      const k = 0.55 + lum * 0.9;
-      d[i] = Math.min(255, uniform.r * 255 * k);
-      d[i + 1] = Math.min(255, uniform.g * 255 * k);
-      d[i + 2] = Math.min(255, uniform.b * 255 * k);
-    }
-  }
-  ctx.putImageData(data, 0, 0);
-  const tex = new THREE.CanvasTexture(canvas);
-  tex.flipY = src.flipY;
-  tex.colorSpace = src.colorSpace;
-  tex.magFilter = src.magFilter;
-  tex.minFilter = src.minFilter;
-  return tex;
-}
-
-// 警察模板：身體換制服色票、頭上戴一頂深藍警帽（掛在 head 節點，跟著頭動）
-// soldier（S126）：軍綠制服、頭上是鋼盔（半球）不是警帽
-function makeCopTemplate(scene: THREE.Object3D, soldier = false) {
-  let headMesh: THREE.Mesh | null = null;
-  scene.traverse((o) => {
-    if (!(o instanceof THREE.Mesh)) return;
-    if (o.name.startsWith('head-mesh')) headMesh = o;
-    if (o.name.startsWith('body-mesh')) {
-      const m = (o.material as THREE.MeshStandardMaterial).clone();
-      if (m.map) m.map = policeTexture(m.map, soldier ? OLIVE : NAVY);
-      o.material = m;
-    }
-  });
-  const head = scene.getObjectByName('head');
-  const hm = headMesh as THREE.Mesh | null;
-  if (head && hm) {
-    // 頭的外框換到 head 節點自己的座標（頭模型、head 節點各自有位移縮放，直接用幾何的外框帽子會飄在頭上、太大）
-    scene.updateMatrixWorld(true);
-    const world = new THREE.Box3().setFromObject(hm);
-    const b = new THREE.Box3().setFromPoints([world.min, world.max].map((v) => head.worldToLocal(v.clone())));
-    const w = b.max.x - b.min.x;
-    const h = b.max.y - b.min.y;
-    const cap = new THREE.Group();
-    if (soldier) {
-      const helmet = new THREE.Mesh(new THREE.SphereGeometry(w * 0.54, 14, 8, 0, Math.PI * 2, 0, Math.PI / 2), new THREE.MeshLambertMaterial({ color: OLIVE }));
-      helmet.scale.y = 0.75; // 扁一點，蓋住頭髮
-      helmet.position.set((b.min.x + b.max.x) / 2, b.max.y - h * 0.42, (b.min.z + b.max.z) / 2);
-      helmet.castShadow = true;
-      head.add(helmet);
-      return;
-    }
-    const navy = new THREE.MeshLambertMaterial({ color: NAVY });
-    const crown = new THREE.Mesh(new THREE.CylinderGeometry(w * 0.5, w * 0.56, h * 0.28, 16), navy);
-    const brim = new THREE.Mesh(new THREE.BoxGeometry(w * 0.7, h * 0.04, w * 0.35), navy);
-    brim.position.set(0, -h * 0.12, w * 0.5);
-    const badge = new THREE.Mesh(new THREE.BoxGeometry(w * 0.16, h * 0.1, h * 0.02), new THREE.MeshLambertMaterial({ color: '#f2c94c' }));
-    badge.position.set(0, 0, w * 0.53);
-    cap.add(crown, brim, badge);
-    cap.position.set((b.min.x + b.max.x) / 2, b.max.y - h * 0.06, (b.min.z + b.max.z) / 2);
-    cap.traverse((o) => (o.castShadow = o instanceof THREE.Mesh));
-    head.add(cap);
-  }
-}
-
-// 賽博龐克城市的武裝特警（2026-12-02 使用者：不要太擬人的模型，用原本的 Q 版角色加客製裝備）：
-// 制服換近黑、頭上黑色戰術頭盔加發光青色護目鏡、胸前防彈背心（青色警示條）、右手一把步槍（瞄準動作時槍管朝前）
-const SWAT_BLACK = new THREE.Color('#1b1e25');
-const SWAT_GUN_LEN = 0.3; // 槍長，Kenney 角色模型座標（全身約 0.55）
-function makeSwatTemplate(scene: THREE.Object3D, clips: THREE.AnimationClip[]) {
-  let headMesh: THREE.Mesh | null = null;
-  scene.traverse((o) => {
-    if (!(o instanceof THREE.Mesh)) return;
-    if (o.name.startsWith('head-mesh')) headMesh = o;
-    if (o.name.startsWith('body-mesh')) {
-      const m = (o.material as THREE.MeshStandardMaterial).clone();
-      if (m.map) m.map = policeTexture(m.map, SWAT_BLACK);
-      o.material = m;
-    }
-  });
-  scene.updateMatrixWorld(true);
-  const dark = new THREE.MeshLambertMaterial({ color: '#2a2f3a' });
-  const plate = new THREE.MeshLambertMaterial({ color: '#3d4556' }); // 背心比制服亮一階，看得出來
-  const glow = new THREE.MeshBasicMaterial({ color: '#00f0ff', toneMapped: false });
-  const head = scene.getObjectByName('head');
-  const hm = headMesh as THREE.Mesh | null;
-  if (head && hm) {
-    // 頭的外框換到 head 節點自己的座標（同 makeCopTemplate）
-    const world = new THREE.Box3().setFromObject(hm);
-    const b = new THREE.Box3().setFromPoints([world.min, world.max].map((v) => head.worldToLocal(v.clone())));
-    const w = b.max.x - b.min.x;
-    const h = b.max.y - b.min.y;
-    const cx = (b.min.x + b.max.x) / 2;
-    const cz = (b.min.z + b.max.z) / 2;
-    const d = b.max.z - b.min.z;
-    // 方塊頭盔（Kenney 角色是方頭，圓頭盔像香菇）：從護目鏡上緣蓋到頭頂再高一點
-    // head-mesh 的外框比看得到的頭高很多（約一半是空的），高度照截圖對的比例
-    const top = b.min.y + h * SWAT_HELMET_TOP;
-    const bottom = b.min.y + h * SWAT_HELMET_FROM;
-    const helmet = new THREE.Mesh(new THREE.BoxGeometry(w * 0.82, top - bottom, d * 0.82), dark);
-    helmet.position.set(cx, (top + bottom) / 2, cz);
-    const visor = new THREE.Mesh(new THREE.BoxGeometry(w * 0.76, h * 0.07, d * 0.06), glow);
-    visor.position.set(cx, b.min.y + h * SWAT_VISOR_AT, cz + d * 0.41);
-    head.add(helmet, visor);
-  }
-  const torso = scene.getObjectByName('torso');
-  const armR = scene.getObjectByName('arm-right');
-  if (torso && head) {
-    // 背心：torso 到 head 之間，寬照兩肩
-    const neck = head.position.y;
-    const shoulders = armR ? Math.abs(armR.position.x) * 2 : neck;
-    const vest = new THREE.Mesh(new THREE.BoxGeometry(shoulders * SWAT_VEST_W, neck * 0.8, shoulders * SWAT_VEST_D), plate);
-    vest.position.set(0, neck * 0.48, head.position.z * SWAT_VEST_Z);
-    const stripe = new THREE.Mesh(new THREE.BoxGeometry(shoulders * SWAT_VEST_W * 1.01, neck * 0.08, shoulders * SWAT_VEST_D * 1.02), glow);
-    stripe.position.copy(vest.position).setY(neck * 0.6);
-    torso.add(vest, stripe);
-  }
-  if (armR) {
-    // 先擺成瞄準動作再算槍的方向（綁定姿勢的手是垂下的）
-    const aim = THREE.AnimationClip.findByName(clips, COP_CLIPS.aim);
-    const mixer = new THREE.AnimationMixer(scene);
-    if (aim) mixer.clipAction(aim).play();
-    mixer.update(0.3);
-    scene.updateMatrixWorld(true);
-    const gun = gunModel('rifle', 1);
-    const size = new THREE.Box3().setFromObject(gun).getSize(new THREE.Vector3());
-    gun.scale.setScalar(SWAT_GUN_LEN / Math.max(size.x, 1e-6) / armR.getWorldScale(new THREE.Vector3()).x);
-    gun.quaternion.copy(armR.getWorldQuaternion(new THREE.Quaternion()).invert()).multiply(new THREE.Quaternion().setFromAxisAngle(THREE.Object3D.DEFAULT_UP, -Math.PI / 2));
-    gun.position.set(0, -SWAT_HAND, 0); // 手的位置：手臂往下
-    armR.add(gun);
-    mixer.stopAllAction();
-    mixer.uncacheRoot(scene);
-  }
-  scene.traverse((o) => (o.castShadow = o instanceof THREE.Mesh));
-}
-const SWAT_HELMET_FROM = 0.37; // 頭盔下緣（從頭底往上，頭高比例）
-const SWAT_HELMET_TOP = 0.6;
-const SWAT_VISOR_AT = 0.3; // 護目鏡中心（從頭底往上，頭高比例，對到眼睛）
-const SWAT_VEST_W = 1.35;
-const SWAT_VEST_D = 1.0;
-const SWAT_VEST_Z = 0;
-const SWAT_HAND = 0.1; // 手臂節點到手的距離（模型座標）
-
-function makeCopRig(kit: CopKit[number]): CopRig {
-  const root = cloneSkinned(kit.scene);
-  root.scale.setScalar(kit.scale);
-  root.traverse((o) => (o.castShadow = o instanceof THREE.Mesh));
-  const mixer = new THREE.AnimationMixer(root);
-  const actions = Object.fromEntries(
-    (Object.keys(COP_CLIPS) as CopClip[]).map((k) => [k, mixer.clipAction(THREE.AnimationClip.findByName(kit.clips, COP_CLIPS[k])!)])
-  ) as Record<CopClip, THREE.AnimationAction>;
-  actions.down.setLoop(THREE.LoopOnce, 1);
-  actions.down.clampWhenFinished = true;
-  actions.idle.play();
-  return { root, mixer, actions, pose: 'idle' };
-}
-
-// 警察、士兵（S126）換動作
-function setCopPose(rig: CopRig, pose: CopClip) {
-  if (pose === rig.pose) return;
-  rig.actions[pose].reset().play().crossFadeFrom(rig.actions[rig.pose], 0.2, false);
-  rig.pose = pose;
 }
 
 // 換動作：交叉淡入
@@ -1757,216 +1272,12 @@ function bubbleAnchor() {
   return new CSS2DObject(el);
 }
 
-// 車輪底部貼地要抬多高：模型原點不在輪子底
-// 賽博龐克的警車是懸浮車（2026-12-02 使用者：警車變成飛天車）：載入時幾何整台往上抬 HOVER_LIFT，carLift 不把它壓回地面
-const HOVER_LIFT = 0.2;
-const hoverKits = new WeakSet<KitMesh[]>();
-function hoverCar(meshes: KitMesh[]): KitMesh[] {
-  for (const km of meshes) km.geo.translate(0, HOVER_LIFT / CAR_SCALE, 0);
-  hoverKits.add(meshes);
-  return meshes;
-}
-function carLift(meshes: KitMesh[]) {
-  if (hoverKits.has(meshes)) return 0;
-  const bottom = Math.min(
-    ...meshes.map((km) => {
-      km.geo.computeBoundingBox();
-      return km.geo.boundingBox!.min.y;
-    })
-  );
-  return -bottom * CAR_SCALE;
-}
-
 function disposeModels(set: ModelSet) {
   disposeKit(set.meshes);
   for (const tex of Object.values(set.accents)) tex.dispose();
 }
 
-// orbit 俯瞰；choose 按了「走進城市」、等著點地面選落腳處；walk 第一人稱行走
-export type CityMode = 'orbit' | 'choose' | 'walk';
-
-/** 賽道計時（S88-3）：第幾圈、這圈跑了多久（毫秒）、過了幾個檢查點、上一圈與這趟最佳（還沒有是 null）。 */
-export interface LapTimer {
-  kind: TrackKind;
-  lap: number;
-  time: number;
-  gate: number;
-  gates: number;
-  last: number | null;
-  best: number | null;
-}
-
-export interface CitySceneEvents {
-  combiner?: (view: { mine: Role | null; names: (string | null)[]; left: number | null; running: boolean; title: boolean }) => void; // 合體出擊報到名單與倒數（S207）
-  combinerPilot?: (hud: PilotHud | null) => void; // 合體後駕駛中的 HUD（S207 第 3 段）；結束是 null
-  hopNotice?: (text:string)=>void;
-  homeToast?: (text: string) => void; // 住家的小提示（S200 沖水）
-  qualityDrop?: (q: Quality) => void; // 走路太慢自動降了畫質（2026-12-04）
-  hopCrash?: ()=>void;
-  // 模型載入進度（S75）：done／total 組，載入失敗的也算完成；建構時就會開始發
-  loading: (done: number, total: number) => void;
-  // 點到建築（單號）；點到空白處給 null
-  pick: (key: string | null) => void;
-  // 滑過建築時給 tooltip 用的資料與容器內座標；離開建築給 null
-  hover: (b: Building | null, x: number, y: number) => void;
-  // 警方戰鬥機鎖你（S179）：0 沒在鎖、1 鎖定中、2 鎖上了、3 飛彈在追；有變才發
-  policeLock?: (lv: LockWarn) => void;
-  // 模式或游標鎖定變了（行走時 locked 為 false 代表要點一下畫面才能轉頭）
-  mode: (mode: CityMode, locked: boolean) => void;
-  // 上下車提示變了：enter 附近有車可以按 F 上車、drive 正在開車（按 F 下車）、null 都不是
-  car: (hint: CarHint) => void;
-  temple: (kind: SiteKind) => void; // 在郊區聖地的平台上按了 E（S38）
-  jiaoLanded: () => void; // 自己擲的筊落地停穩了（S38：面板這時才揭曉結果）
-  paperIn: () => void; // 自己燒的金紙進到金爐、火冒起來了（S38：面板這時才出聲）
-  templeAway: () => void; // 面板開著時走離了那座聖地（S38：CityView 收起面板）
-  cleaning: (state: { progress: number; left: number; tool: boolean; sweeping: boolean; wanted: boolean } | null) => void; // 在聖地打掃消通緝的進度（S50-7），不在打掃是 null
-  lapTimer: (state: LapTimer | null) => void; // 賽道計時（S88-3）：開車順著方向衝過終點線開始，開出賽道範圍或下車給 null
-  gossip?: () => void;
-  civic?: () => void; // 市政大樓：俯瞰點大樓、2D 點廣場、走到大門口按 E（S130），CityView 開市政功能選單
-  lab?: () => void; // 市郊高級實驗室（S193）：走到門口按 E，CityView 開實驗室課程
-  flight?: () => void; // 機場航廈入口按 E（S205），CityView 開景點航線
-  springBoard?: () => void;
-  beach: (near: boolean) => void; // 走到沙灘附近（S132，換成海浪環境音），離開給 false
-  swim?: (status: SwimStatus | null) => void;
-  seaAlert?: (kind:'warning'|'roar',monster:'kraken'|'leviathan') => void;
-  seaDefeated?: (name:string,killer:number|null) => void;
-  warshipSignal?: (kind: SignalKind, from: number) => void; // 軍艦（S147）：船上的人收到「需要裝填」「已裝填」
-  seaSound?: (kind: 'cannon' | 'splash') => void;
-  firework: (kind: 'launch' | 'boom', dist: number) => void;
-  bell: (dist: number) => void; // 腳踏車按鈴（S158）：自己按的 dist 是 0，別人按的是離自己多遠 // 海上煙火升空／炸開（S137），dist 是離自己多遠（CityView 照它延遲、調音量）
-  office?: (inside: boolean) => void; // 進出 OFFICE（S162）：HUD 收起武器
-  ageGate?: () => void; // 第一次要進夜店（S195）：CityView 跳 18+ 年齡確認視窗，回答交給 answerAgeGate
-  bouncer?: (what: 'busy' | 'shoved' | 'up') => void; // 保鏢（S195）：都在忙先擋著／被推倒了／爬起來了
-  clubScreen?: (on: boolean) => void; // 夜店銀幕開關變了（S185）：手機的點歌分頁跟著顯示
-  sanctuary: (kind: SiteKind | null) => void; // 走進、開進哪座聖地的平台（S38-6，環境音、收起武器的提示用），離開給 null
-  // 死了（開始死亡畫面，S33）給怎麼死的（S36 跳傘摔死另外一種說法）、復活給 null
-  death: (cause: DeathCause | null) => void;
-  // 誰用什麼把自己弄死了（擊殺通知，CityView 送給大家）
-  kill: (k: Kill) => void;
-  // 血量變了（S35）：hurt 是這次是被打（畫面閃紅），回血、復活是 false
-  hp: (hp: number, hurt: boolean) => void;
-  // 手榴彈蓄力（S96）：0～1 是蓄到多少，null 是沒在蓄（投出或取消）；只給本地 HUD
-  charge?: (power: number | null) => void;
-  // 手上的武器或子彈變了（S35）：ammo 是每種槍彈匣裡剩幾發（S73 起備彈無限）、reloading 是正在換彈匣
-  weapon: (weapon: Weapon, ammo: Partial<Record<Gun, number>>, reloading: boolean) => void;
-  // 換槍選盤（S35-3）：按住 Tab 開著時 open，slot 是滑鼠指到的那格
-  wheel: (open: boolean, slot: WheelPick | null) => void;
-  // 標記輪盤（按住 Alt）：開著時 open，slot 是滑鼠指到的那格；放開選了一格就發 ping（位置是按下 Alt 那刻準心對到的）
-  pingWheel?: (open: boolean, slot: PingKind | null) => void;
-  ping?: (kind: PingKind, at: { x: number; y: number; z: number }) => void;
-  // 狙擊鏡開關（S35-3，按住右鍵）
-  scope: (on: boolean) => void;
-  // 頂樓跳傘的提示變了（S36）
-  tower: (hint: TowerHint) => void;
-  // 打中人（S35 射擊回饋）：kill 是打完一秒內看到他倒地
-  hitMarker: (kill: boolean) => void;
-  // 跟隨別人的視角（S49）：開始給他的連線編號，停止（含他離開、自己走進城市）給 null
-  follow: (id: number | null) => void;
-  // 通緝星數變了、或開始／停止閃（S56）
-  wanted: (stars: number, evading: boolean) => void;
-  // 變身怪獸（S126）：剩幾秒（每秒一次），變回人給 null
-  // 城裡的怪獸（自己或別人變的，S126）：剩幾秒、血量、是不是自己、誰；沒有怪獸給 null（有變才發）
-  kaiju?: (s: { left: number; hp: number; mine: boolean; name: string; energy: number; npc: boolean; titan: boolean; cool: number } | null) => void;
-  // 想變身但已經有人在變身（S126 使用者決定：同時只能一個人，不然太亂）
-  kaijuBusy?: () => void;
-  titanSlain?: () => void; // 自己砍倒了一隻巨人（S197 獎勵：解鎖調查兵團角色）
-  // 按 C 叫車（S131）：ok 叫到了、wait 冷卻中（還要幾秒）、blocked 這裡不能叫、full 身旁沒有空位
-  // 自己按牆上開關切了舞廳燈（2026-11-23）：CityView 沒開「跟著音樂」時提示去手機開
-  disco?: (mode: DiscoMode) => void;
-  // 料理鏡頭開關（S186）：CityView 料理中不顯示「點一下繼續走」
-  cookCam?: (on: boolean) => void;
-  // 客廳電視的歌單自己換到下一首（S184）：CityView 收下並同步給大家，大家同一首同一個進度
-  tv?: (s: HomeTvState) => void;
-  clubTv?: (s: HomeTvState) => void;
-  drink?: (n: number, name: string) => void; // 吧檯點了一杯（S185）：第幾杯（醉的程度取整）、什麼酒
-  blackout?: (on: boolean) => void; // 喝到斷片（S185）：CityView 畫面漸黑，送回家床上時收掉 // 夜店的歌單自己換到下一首（S185），同上
-  summon?: (r: 'ok' | 'ride' | 'wait' | 'blocked' | 'full' | 'lost' | 'busy' | 'none', left?: number) => void;
-  /** 車庫改裝區（S201）：開車停在框裡（可以按 E）有變才發 */
-  carModBay?: (on: boolean) => void;
-  garageLift?: (dir: LiftDir | null) => void; // S222 站在（開車停在）升降平台上：按 E 往下／往上
-  /** 車庫改裝區按 E（S201）：開改裝面板，給正在開的車款名稱 */
-  carMod?: (vehicle: string, mods: Record<string, CarMod>) => void; // S224：每款車各一份，面板可以換車款
-  summonWheel?: (open: boolean, slot: SummonKind | null) => void; // 叫車輪盤（S144）
-  ps6?: () => void; // 打開電玩小屋的 PS6 / PS5《GTA 6》電視畫面（S160）
-  work?: () => void; // 一樓遊戲室電腦：快逃.jpg
-  arcade?: (session: ArcadeSession | null) => void;
-  studyPc?: () => void; // 二樓書房電腦底部控制列（S193）
-  lifeBook?: () => void;
-  sofaBuddy?: () => void; // 二樓書房大書櫃發光的書《出社會要注意的大小事》
-  wildlifeFeed?: (id: number) => void; // 非主機餵食街頭／串門子動物時通知主機跟隨
-  pigReact?: (reaction: 'happy' | 'flee' | 'angry' | 'feed', message: string) => void; // 住家一樓寵物豬互動反應（S199）
-  offboardingScroll?: () => void; // 住家連續攻擊家豬三次掉落神秘卷軸（不永久儲存）
-  catReact?: (message: string) => void; // 住家窗邊 OIIA 貓咪互動反應（S199）
-  homeLight?: (mode: HomeLightMode) => void; // 住家室內燈模式（關／暖黃氛圍／明亮主燈）
-  homeCurtains?: (closed: boolean) => void; // 住家手動窗簾開關狀態
-  pigForm?: (kind: PigFormKind | null) => void; // 目前變身大豬款式（顯示專屬按鍵提示）
-  notebook?: () => void; // 一樓餐桌的筆記本（S171）
-  quitCalc?: () => void; // 電競桌上的計算機：離職投資報酬率（S223）
-  rebuild?: (hud: RebuildHud | null) => void; // 擺盪重蓋（S189）進行中：第幾層、剛剛完美或太歪；null 是結束
-  rebuilt?: (key: string, offsets: Offset[]) => void; // 擺盪重蓋蓋完：每層相對下一層的錯開量
-  resetRebuild?: (key: string) => void; // 準心對到重蓋過的大樓按 L（管理員重置，CityView 判斷權限與確認）
-  loot?: (bag: LootBag, owned: OwnedLoot, notice?: string) => void; // 好市多戰利品狀態變更（S160）
-  promptLabel?: (label: string | null, alone: boolean) => void; // 好市多／住家的動態提示文字變了（坐下、換台時 carHint 不變，畫面原本不會更新）；alone：AI 城捷運提示，沒有 carHint 也要顯示
-  rush?: (info: RushHud | null) => void;
-  rushHit?: (cause: KnockCause) => void; // 被打回起點了：是被什麼打的（S180）
-  rushBell?: (at: number) => void; // 自己按了開賣鈴：電腦時間 at 開搶，CityView 送給大家 // PS5 開賣搶購賽（S180）：只給在賣場裡的人，沒事是 null
-  ufoAbductToAiCity?: (mode: 'labor' | 'city') => void; // 電腦控制 UFO 把玩家吸走強制送往另一座城市或 AI 城勞改集中營
-  ufoWarpCity?: () => void; // 駕駛 UFO 按 R 高速噴射躍遷至 AI 城市（或飛回原城市）
-  ufoAbductPeer?: (targetConnId: number, toVoid: boolean) => void; // 駕駛 UFO 用光束吸走其他在線玩家，通知對方送勞改或異世界蟲洞
-  laborStatus?: (info: LaborHud | null) => void; // AI 城勞改集中營服刑進度 HUD
-  laborAlert?: (text: string, tone?: 'warn' | 'danger') => void; // 星際警衛 RPG 對話警示
-  laborMineFx?: (fx: { gotOre: boolean; chancePct: number; mined: number; quota: number; seq: number }) => void; // 挖礦專屬遊戲畫面揮鎬回饋
-  electricShock?: (durationMs: number) => void; // 集中營卡通高壓電擊 X 光骷髏畫面特效
-  voidMode?: (info: { active: boolean; items: number; portalDist: number; purpleFlash?: boolean } | null) => void; // 異世界無重力垃圾場 HUD 與強烈紫光過場
-}
-
-export interface LaborHud {
-  inmate: boolean;
-  mined: number;
-  quota: number;
-  currentSwings: number;
-  lastChancePct: number | null;
-  mineCooldown: number;
-  mineCooldownMax: number;
-  pickaxeDurability: number;
-  underSpotlight: boolean;
-  rollCallPhase: RollCallPhase;
-  rollCallLeft: number;
-  forceDoorStrikes: number;
-  maxStrikes: number;
-  doorOpen: boolean;
-  doorUnlocking: boolean;
-  guardAggro: boolean;
-  idleSec: number;
-}
-
 const RUSH_SOLO = 999999; // 還沒連上（自己一個人）時自己在比賽裡的編號：不能是負的（負的是 NPC）
-
-/** PS5 搶購賽的畫面資訊（S180）：winner 是連線編號、NPC 是負的，me 是自己的編號。 */
-export interface RushHud {
-  phase: RushPhase;
-  left: number; // 集合：還有幾秒開跑；比賽中：還剩幾秒流標
-  item: string | null;
-  rank: number | null;
-  total: number;
-  winner: number | null;
-  holder: number | null; // 生存模式：拿著 PS5 的人（同 winner 的編法）
-  holderHp: number;
-  holdLeft: number; // 再撐幾秒就贏
-  me: number;
-  dist: number;
-}
-
-// heli：直升機旁邊可以按 F 上機；pilot：開直升機中；ride：坐在別人開的直升機上（S35）
-// plane：小飛機旁邊可以按 F 上機；flying：開飛機中（S40-3）
-export interface RebuildHud { floor: number; total: number; flash: 'perfect' | 'miss' | null }
-/** 駕駛中的 HUD（S207 第 3 段）：機器人血、必殺技能量、三人狀態燈（有人駕駛、按了 F）、自己管哪些部位、剩幾秒。 */
-export interface PilotHud { hp: number; maxHp: number; foe: { hp: number; max: number; name: string } | null; energy: number; lights: { role: Role; name: string | null; f: boolean; online: boolean }[]; mine: Role[]; left: number }
-export type CarHint = 'hop' | 'warship-aa' | 'aa-gun' | 'warship-helm' | 'warship-steer' | 'warship-load' | 'room' | 'room-exit' | 'room-helm' | 'room-sight' | 'room-rack' | 'room-breech' | 'room-carry' | 'cannon' | 'gunnery' | 'sea-monster' | 'civic' | 'lab' | 'terminal' | 'combiner-pad' | 'combiner-wait' | 'combiner-run' | 'combiner-pilot' | 'home-door' | 'home-console' | 'home-bed' | 'home-desk' | 'home-calc' | 'home-life-book' | 'home-arcade' | 'home-notebook' | 'home-chair' | 'home-study-chair' | 'home-study-desk' | 'home-pig' | 'home-pig-bowl' | 'home-pig-pen' | 'home-pig-pen-gate' | 'labor-door' | 'labor-ore' | 'home-sofa-buddy' | 'home-upper-sofa' | 'wildlife' | 'home-cat' | 'home-use' | 'costco-door' | 'costco-lift' | 'rush-bell' | 'costco-ps5' | 'costco-gta6' | 'costco-snatch' | 'costco-checkout' | 'costco-hotdog' | 'army-drive' | 'army-fly' | 'gondola-board' | 'gondola-wait' | 'gondola-ride' | 'gondola-exit' | 'spring-board' | 'gossip' | 'enter' | 'drive' | 'heli' | 'pilot' | 'ride' | 'carride' | 'plane' | 'flying' | 'boat' | 'boating' | 'station' | 'platform' | 'transfer' | 'board' | 'train-stop' | 'temple' | `rite-${SpotId}` | 'tool' | 'sweep' | 'lounge' | 'cafe-seat' | 'lying' | 'office-door' | 'office-exit' | 'office-seat' | 'office-screen' | 'office-bar' | 'chair' | null;
-// hit：被車撞、被打倒（S35 的朗讀都是「你倒下了」）；fall：跳傘摔死（S36）
-export type DeathCause = 'hit' | 'fall' | 'drown';
-// door 站在能上頂樓的門口、up／down 搭電梯中、roof 在頂樓、fall 自由落體、chute 開傘了；floors 是那棟蓋好的層數（空中是 0）
-export type TowerHint = { phase: 'door' | 'up' | 'down' | 'roof' | 'fall' | 'chute'; floors: number } | null;
 
 // 頂樓跳傘（S36）：搭電梯中（start 是 performance.now()，跟 CityView 的樓層數字一樣照真實時間，畫面卡的時候 dt 會被夾住）、站在頂樓、在空中
 type Tower = { phase: 'up' | 'down'; b: Building; start: number } | { phase: 'roof'; b: Building } | { phase: 'air'; fall: Fall };
@@ -2043,17 +1354,6 @@ function geoArea(geo: THREE.BufferGeometry) {
   return sum;
 }
 
-// 模型的一個 mesh：節點位移已烘進幾何
-interface KitMesh {
-  name?: string; // glTF 節點名稱（槍的彈匣用）
-  node?: string; // 多材質的節點 three 拆成好幾個子網格，這是原本節點的名稱（S225 賽博龐克套件分組用）
-  glow?: THREE.Texture; // 只有發光貼圖、沒有顏色貼圖的材質（S225 賽博龐克套件的招牌）
-  mat?: string; // 材質名稱（S222 展廳新車指定車身用）
-  geo: THREE.BufferGeometry;
-  map: THREE.Texture | null;
-  color: THREE.Color;
-  opacity: number;
-}
 // updateLots 的一塊停車場：level 是車停在哪一層（地下車庫展廳 S222 是 ROOM_Y，沒給是地面）
 interface LotZone {
   kind: string;
@@ -2155,25 +1455,7 @@ const SNACK_MODELS: Record<Snack, string> = {
 const VEND_URL = `${import.meta.env.BASE_URL}models/mini-arcade/vending-machine.glb`;
 // 使用者挑的 Poly Pizza 模型（S41 起：直升機、飛機、摩托車、警車、跑車；授權與作者見 License.txt）
 const POLY_URL = `${import.meta.env.BASE_URL}models/poly-pizza/`;
-const CAR_KIT_URL = `${import.meta.env.BASE_URL}models/car-kit/`; // S224 改裝零件（Kenney Car Kit，CC0）：四種輪子、兩種尾翼
-const KIT_WHEELS = { default: 'wheel-default', dark: 'wheel-dark', racing: 'wheel-racing', truck: 'wheel-truck' } as const;
-const KIT_WHEEL_D = 0.6; // Kenney 輪子原檔直徑（軸朝 x）
-const KIT_SPOILER_W = { a: 1.1, b: 1.0 } as const; // 尾翼原檔寬
-// 機車配件（S226 後續，Poly Pizza CC0）：`fitAccessory` 置中、底貼 0、縮到最大邊 1，場景再照 `size`（寬 x、高 y、長 z，世界單位）拉
-const BIKE_ACC = {
-  top: { file: 'bike-topbox', size: [0.13, 0.1, 0.11] },
-  side: { file: 'bike-sidecase', size: [0.035, 0.1, 0.13] },
-  crate: { file: 'bike-crate', size: [0.13, 0.06, 0.12] }
-} as const;
-function fitAccessory(meshes: KitMesh[]): KitMesh[] {
-  const box = new THREE.Box3();
-  for (const km of meshes) { km.geo.computeBoundingBox(); box.union(km.geo.boundingBox!); }
-  const size = box.getSize(new THREE.Vector3());
-  const m = new THREE.Matrix4().makeScale(1 / size.x, 1 / size.y, 1 / size.z).multiply(new THREE.Matrix4().makeTranslation(-(box.min.x + box.max.x) / 2, -box.min.y, -(box.min.z + box.max.z) / 2));
-  for (const km of meshes) { km.geo.applyMatrix4(m); km.geo.computeBoundingBox(); }
-  return meshes;
-}
-type KitRim = Exclude<RimStyle, 'stock'>; // 換成 Kenney 輪子的造型（KIT_WHEELS 的 key）
+
 type AircraftKit = { heli: HeliKit; plane: ModelPart[] };
 const disposeAircraft = (k: AircraftKit) => [k.heli.body, k.heli.rotor, k.plane].forEach(disposeParts);
 const VEND_SCALE = 0.64;
@@ -2190,124 +1472,10 @@ const RACE_CARS = [CAR_MODELS.indexOf('supercar'), CAR_MODELS.indexOf('hatchback
 const LOT_PARKED = 2; // 郊區停車場平常停幾台（格子 6 格，使用者：要留位子給開車來的人）
 const LOT_REFILL = 20; // 郊區停車場空了幾秒補一台
 const LOT_NEAR = 8; // 停車場這麼近有人就先不補（不要在人眼前冒出車來）
-// 汽車模型（S46 起全部是 Poly Pizza，使用者要求；作者見 License.txt）：機頭都朝 +z，載入後照 CAR_SCALE 換算成這個全長。
-// 碰撞一律照汽車車身 1.2 × 0.6（drive.ts），貨車、皮卡畫得比較長一點
-const CAR_LENGTH: Record<string, number> = {
-  sedan: 1.2, taxi: 1.2, suv: 1.25, van: 1.3, 'hatchback-sports': 1.2, police: 1.25, delivery: 1.35, supercar: 1.2,
-  'classic-super': 1.2, 'muscle-modern': 1.3, 'muscle-classic': 1.3, 'jdm-gt': 1.25, 'jdm-rotary': 1.15, 'luxury-sedan': 1.35,
-  // S226 台灣常見車款：碰撞照舊 1.2 × 0.6，公車、垃圾車畫得長（寬剛好約 0.6～0.75）
-  'kei-truck': 1.15, 'one-ton': 1.45, 'city-car': 1.1, 'taxi-tw': 1.22, 'garbage-truck': 1.6, 'city-bus': 1.9
-};
-// 展廳新車（S222）哪幾塊材質是車身（烤漆換這些）：自動挑（carMod.bodyParts）會把深紅的車身當成暗色零件跳過，直接指定
-const SHOWROOM_BODY: Record<string, string[]> = {
-  scooter125: ['HARDblue'], // S226 小綿羊：淺藍那塊是車殼
-  'classic-super': ['bodywork'], 'muscle-modern': ['Body'], 'muscle-classic': ['Red_Chasis'], 'jdm-gt': ['chasis', 'chasis_NONE'], 'jdm-rotary': ['Body_paint'], 'luxury-sedan': ['car']
-};
-// 展廳新車零件很多（Challenger 五十幾塊）：同材質、同貼圖的合成一塊（輪子另外一組，之後改輪框用），draw call 從上百降到每台十幾個；
-// 品牌標誌（RX-7 的 Logos 節點）拿掉；模型帶的燈、鏡頭 loadMeshes 本來就不收
-function showroomCar(meshes: KitMesh[]): KitMesh[] {
-  const wheel = (km: KitMesh) => /wheel|circle|tire|rim/i.test(km.name ?? '');
-  const groups = new Map<string, KitMesh[]>();
-  for (const km of meshes) {
-    if (/logo/i.test(km.name ?? '')) {
-      km.geo.dispose();
-      continue;
-    }
-    const key = wheel(km) ? `w${groups.size}` : `${km.mat ?? ''}|${km.color.getHexString()}|${km.map?.uuid ?? ''}|${km.opacity}`; // 輪子一個一個留著（S224 外傾角、尺寸照每個輪子轉）
-    const list = groups.get(key);
-    if (list) list.push(km);
-    else groups.set(key, [km]);
-  }
-  return [...groups.values()].flatMap((list) => {
-    if (list.length === 1) return list;
-    const geos = list.map((km) => {
-      const g = km.geo.index ? km.geo.toNonIndexed() : km.geo;
-      for (const name of Object.keys(g.attributes)) if (!['position', 'normal', 'uv'].includes(name)) g.deleteAttribute(name);
-      if (!g.getAttribute('uv')) g.setAttribute('uv', new THREE.Float32BufferAttribute(new Float32Array(g.getAttribute('position').count * 2), 2));
-      return g;
-    });
-    const merged = mergeGeometries(geos);
-    if (!merged) {
-      geos.forEach((g, k) => g !== list[k]!.geo && g.dispose());
-      return list; // 屬性型別對不上合不起來：照原本一塊一塊畫（不能丟掉零件）
-    }
-    for (const km of list) km.geo.dispose();
-    return [{ ...list[0]!, geo: merged }];
-  });
-}
-// 車的零件分類（S224 改裝）：輪子（名稱）、輪框（輪子裡比較亮的那塊）、車窗（材質名稱）、大燈（材質名稱，不含尾燈）
-const isWheelPart = (km: KitMesh) => /wheel|circle|tire|rim/i.test(km.name ?? '');
-// 左右兩個輪子做在同一塊的（Quaternius 的後輪）照三角形中心的 x 切成左右兩塊，外傾角、尺寸才能各自繞自己的中心
-function splitWheels(meshes: KitMesh[]): KitMesh[] {
-  return meshes.flatMap((km) => {
-    if (!isWheelPart(km)) return [km];
-    km.geo.computeBoundingBox();
-    const b = km.geo.boundingBox!;
-    if (!(b.min.x < -0.05 * (b.max.x - b.min.x) && b.max.x > 0.05 * (b.max.x - b.min.x)) || b.max.x - b.min.x < (b.max.y - b.min.y) * 1.6) return [km];
-    const [right, left] = splitTriangles(km.geo, (a, c2, d) => a.x + c2.x + d.x > 0);
-    km.geo.dispose();
-    return [{ ...km, name: `${km.name}#L`, geo: left }, { ...km, name: `${km.name}#R`, geo: right }];
-  });
-}
-type CarPart = { kind: 'wheel' | 'rim' | 'glass' | 'light' | 'other'; center: THREE.Vector3; r: number; base: [number, number, number]; textured: boolean };
-// 零件分類與外形照車款原件只算一次（S224 審查：redrawCars 很常被叫，carShape 要掃過全部頂點）
-const carLooks = new WeakMap<KitMesh[], { parts: CarPart[]; wheelR: number; shape: CarShape }>();
-function carLook(meshes: KitMesh[]) {
-  let v = carLooks.get(meshes);
-  if (!v) {
-    const parts = carParts(meshes);
-    v = { parts, wheelR: Math.max(0, ...parts.filter(onWheel).map((p) => p.r)), shape: carShape(meshes, parts) };
-    carLooks.set(meshes, v);
-  }
-  return v;
-}
-const onWheel = (p: CarPart) => p.kind === 'wheel' || p.kind === 'rim'; // 輪胎或輪框（外傾角、尺寸、換造型都照輪子算）
-// 改裝後零件的位移（S224，模型座標）：輪子放大時輪心抬高（輪胎還是貼地）；車身再加上車身高度
-const hubRise = (mod: CarMod, wheelR: number) => (mod.wheel - 1) * wheelR;
-const bodyRise = (mod: CarMod, wheelR: number) => hubRise(mod, wheelR) + mod.height / CAR_SCALE;
-// 外傾角：模型 +x 是車的左邊，左右反向，上緣往車身中間
-const camberTilt = (x: number, mod: CarMod) => (x > 0 ? 1 : -1) * mod.camber;
+
 // 一款車畫出來的那組 InstancedMesh；display：這款是我的車，多留一格畫在展廳轉盤上（S222，只有自己看得到）
 // parts／wheelR／shape 是 S224 改裝用的零件分類、最大輪子半徑、外形，name 是車款名稱
 type CarGroup = { meshes: THREE.InstancedMesh[]; cars: Car[]; lift: number; body: number[]; paint: (hex: string) => THREE.Color; display: boolean; parts: CarPart[]; wheelR: number; shape: CarShape; name: string };
-// 車的外形（S224 放改裝零件用，模型座標）：四個輪子的中心與半徑（同一個輪子的胎、框兩塊合成一個）、車尾頂端（尾翼放這裡）、車寬
-type CarShape = { wheels: { c: THREE.Vector3; r: number }[]; tail: { y: number; z: number } | null; width: number };
-function carShape(meshes: KitMesh[], parts: CarPart[]): CarShape {
-  const wheels: { c: THREE.Vector3; r: number }[] = [];
-  parts.forEach((p) => {
-    if (!onWheel(p)) return;
-    const hit = wheels.find((w) => w.c.distanceTo(p.center) < Math.max(w.r, p.r) * 0.8);
-    if (hit) hit.r = Math.max(hit.r, p.r);
-    else wheels.push({ c: p.center.clone(), r: p.r });
-  });
-  const box = new THREE.Box3();
-  meshes.forEach((km, k) => !onWheel(parts[k]!) && box.union(km.geo.boundingBox!));
-  if (box.isEmpty()) return { wheels, tail: null, width: 0 };
-  const len = box.max.z - box.min.z;
-  let top = -Infinity;
-  const v = new THREE.Vector3();
-  meshes.forEach((km, k) => {
-    if (onWheel(parts[k]!)) return;
-    const pos = km.geo.getAttribute('position');
-    for (let i = 0; i < pos.count; i++) {
-      v.fromBufferAttribute(pos, i);
-      if (v.z < box.min.z + len * 0.12 && v.y > top) top = v.y;
-    }
-  });
-  return { wheels, tail: Number.isFinite(top) ? { y: top, z: box.min.z + len * 0.07 } : null, width: box.max.x - box.min.x };
-}
-function carParts(meshes: KitMesh[]): CarPart[] {
-  return meshes.map((km) => {
-    km.geo.computeBoundingBox();
-    const b = km.geo.boundingBox!;
-    const center = b.getCenter(new THREE.Vector3());
-    const lum = 0.2126 * km.color.r + 0.7152 * km.color.g + 0.0722 * km.color.b;
-    const mat = km.mat ?? '';
-    const wheel = isWheelPart(km);
-    const kind = wheel ? (lum > 0.06 || km.map ? 'rim' : 'wheel') : /window|glass/i.test(mat) ? 'glass' : /head ?light|front_light|^light$|long headlight/i.test(mat) ? 'light' : 'other';
-    return { kind, center, r: (b.max.y - b.min.y) / 2, base: [km.color.r, km.color.g, km.color.b], textured: !!km.map };
-  });
-}
 
 // 摩托車（S43，使用者挑的 Poly Pizza「Motorcycle」by Poly by Google，CC-BY 3.0）排在汽車後面，車款編號是 MOTO_VARIANT；車流只生 CAR_MODELS
 // 腳踏車（S158，Poly Pizza「Bicycle」by jeremy，CC-BY 3.0）排在最後：BICYCLE_VARIANT
@@ -2358,249 +1526,35 @@ const SHOW_FOCUS: Record<string, ShowFocus> = {
   seat: { a: 1.2, r: 1.3, y: 0.5, ly: 0.22 }, // 機車座墊（S226 後續）：斜後上方往下看
   frame: { a: Math.PI / 2, r: 1.4, y: 0.2, ly: 0.14 } // 機車車架：正側面
 };
-const SHOWROOM_CARS = ['classic-super', 'muscle-modern', 'muscle-classic', 'jdm-gt', 'jdm-rotary', 'luxury-sedan'];
+
 // S226 台灣常見車款（使用者挑；只當我的車／我的機車、改裝預覽，不進車流）：第一款小綿羊是兩輪（drive.ts 的 SCOOTER125_VARIANT）；
 // Kenney 的兩款（發財車、垃圾車）在 car-kit，其他在 poly-pizza
 const SCOOTER_ZONES: Record<string, number> = { HARDblue: 1, 'Material.001': 2, HARDorange: 3, gray: 3 }; // 小綿羊材質 → paintMask（1 車殼、2 座墊、3 車架輪框）
-const TAIWAN_CARS = ['scooter125', 'kei-truck', 'one-ton', 'city-car', 'taxi-tw', 'garbage-truck', 'city-bus'];
+
 const TAIWAN_FILES: Record<string, string> = { 'kei-truck': 'car-kit/truck-flat', 'garbage-truck': 'car-kit/garbage-truck' };
-const VEHICLES = [...CAR_MODELS, 'motorcycle', 'ae86', 'nsr250r', 'bicycle', 'scooter', 'officeChair', 'ambulance', 'towtruck', 'horse', ...SHOWROOM_CARS, ...TAIWAN_CARS];
+
 if (VEHICLES.indexOf('scooter125') !== SCOOTER125_VARIANT) throw new Error('drive.ts 的 SCOOTER125_VARIANT 跟 VEHICLES 對不上');
 if (VEHICLES.indexOf('horse') !== HORSE_VARIANT) throw new Error('VEHICLES 的 horse 要跟 HORSE_VARIANT 一樣');
 const AMBULANCE_YAW = Math.PI; // 救護車模型車頭原本朝 −z
 const CHAIR_YAW = Math.PI; // 辦公椅模型原檔椅面朝 −z，轉 180 度（截圖：椅背朝房間、騎的時候椅背在人前面）
 const CHAIR_SEAT = 0.1; // 坐在辦公椅上腳底（坐姿的原點）離地多高
 const CHAIR_SPIN = 6; // 撞牆時打轉多快（照撞擊力道，弧度／秒；可愛的回彈）
-export const CAR_VARIANTS = VEHICLES.length;
-// 開車第一人稱的頭（離路面高 up、往車頭 fwd、往左 left；汽車駕駛座在左邊）
-// 汽車 up 原本 0.3，跟儀表板頂（0.26）幾乎一樣高、前方路面被擋住（2026-11-09 使用者截圖），抬到 0.33：儀表與方向盤落在畫面下三分之一
-const CAR_SEAT = { up: 0.33, fwd: -0.02, left: 0.06 };
+
 const MOTO_SEAT = { up: 0.42, fwd: 0, left: 0 };
 const HORSE_EYE = { up: HORSE_SEAT + 0.3, fwd: 0.02, left: 0 }; // 騎馬第一人稱（S197）：馬背上的眼睛高度，往前看得到馬頭
 const SEAT_Y = 0.1;
 
-// 開車第一人稱的車內（車模型沒有內裝）：本地座標 +x 往左、+z 往車頭、y 離路面，跟著車擺；頭在 CAR_SEAT／MOTO_SEAT
-function makeCockpit(scene: THREE.Scene) {
-  // 車內零件塞在車模型裡面（會被車身蓋住）：不做深度測試、照加入順序畫在最上面（後加的蓋先加的）
-  const mat = (color: string) => new THREE.MeshLambertMaterial({ color, depthTest: false, depthWrite: false });
-  let order = 1000;
-  const trim = mat('#6b707a'); // 比方向盤亮，黑色方向盤才看得出來
-  const black = mat('#15171c');
-  const add = (to: THREE.Object3D, geo: THREE.BufferGeometry, m: THREE.Material, x: number, y: number, z: number, rx = 0, rz = 0) => {
-    const mesh = new THREE.Mesh(geo, m);
-    mesh.position.set(x, y, z);
-    mesh.rotation.set(rx, 0, rz);
-    mesh.renderOrder = order++;
-    to.add(mesh);
-  };
-  const glow = (color: string) => new THREE.MeshBasicMaterial({ color, depthTest: false, depthWrite: false }); // 儀表自己發亮，晚上也看得到
-  const chrome = mat('#b9bec6');
-  // 斜的圓柱（從 a 到 b）：龍頭、前叉、後照鏡桿
-  const rod = (to: THREE.Object3D, r: number, m: THREE.Material, a: THREE.Vector3, b: THREE.Vector3) => {
-    const mesh = new THREE.Mesh(new THREE.CylinderGeometry(r, r, a.distanceTo(b), 8), m);
-    mesh.position.copy(a).add(b).multiplyScalar(0.5);
-    mesh.quaternion.setFromUnitVectors(new THREE.Vector3(0, 1, 0), b.clone().sub(a).normalize());
-    mesh.renderOrder = order++;
-    to.add(mesh);
-  };
-  const v = (x: number, y: number, z: number) => new THREE.Vector3(x, y, z);
-  // 錶：深色錶面、發亮的外圈、紅色指針；tilt 是錶面往後仰多少（0 是直立朝駕駛）
-  const dial = (to: THREE.Object3D, r: number, ring: string, x: number, y: number, z: number, tilt: number) => {
-    const g = new THREE.Group();
-    g.position.set(x, y, z);
-    g.rotation.x = -tilt;
-    const part = (geo: THREE.BufferGeometry, m: THREE.Material, dz: number, rz = 0) => {
-      const mesh = new THREE.Mesh(geo, m);
-      mesh.position.z = dz;
-      mesh.rotation.z = rz;
-      mesh.renderOrder = order++;
-      g.add(mesh);
-    };
-    part(new THREE.CircleGeometry(r, 20).rotateY(Math.PI), glow('#16202b'), 0); // 錶面朝 −z（朝駕駛）
-    part(new THREE.RingGeometry(r * 0.82, r, 20).rotateY(Math.PI), glow(ring), -0.001);
-    part(new THREE.PlaneGeometry(r * 0.1, r * 0.75).translate(0, r * 0.3, 0).rotateY(Math.PI), glow('#ff4a3a'), -0.002); // 指針（driverView 照車速轉）
-    to.add(g);
-    needles.push(g.children[g.children.length - 1]!);
-  };
-  const needles: THREE.Object3D[] = []; // 汽車時速、轉速，機車時速、轉速
-  // 照「後加的蓋先加的」：遠的先加、近的後加
-  const car = new THREE.Group();
-  // 位置照寬螢幕的垂直視角 45 度（walkFov）擺：上下各 22.5 度內才看得到
-  add(car, new THREE.BoxGeometry(0.5, 0.04, 0.12), trim, 0, 0.24, 0.2); // 儀表板
-  add(car, new THREE.BoxGeometry(0.11, 0.035, 0.05), mat('#3a3e46'), CAR_SEAT.left, 0.27, 0.19, -0.3); // 方向盤後面的儀表罩
-  for (const dx of [-0.024, 0.024]) dial(car, 0.015, dx < 0 ? '#8fd3ff' : '#ffc97a', CAR_SEAT.left + dx, 0.275, 0.165, 0.3); // 時速、轉速兩個錶
-  add(car, new THREE.BoxGeometry(0.065, 0.038, 0.005), glow('#142230'), -0.045, 0.265, 0.17, -0.35); // 中控螢幕（暗的）
-  for (const x of [-0.2, 0.22]) add(car, new THREE.BoxGeometry(0.03, 0.2, 0.03), trim, x, 0.33, 0.3, -0.6); // A 柱，往後斜
-  add(car, new THREE.BoxGeometry(0.46, 0.03, 0.05), trim, 0, 0.4, 0.3); // 擋風玻璃上緣
-  add(car, new THREE.BoxGeometry(0.045, 0.015, 0.008), black, 0, 0.38, 0.29); // 後照鏡
-  add(car, new THREE.TorusGeometry(0.04, 0.006, 6, 20), black, CAR_SEAT.left, 0.235, 0.12, -0.5); // 方向盤：露上半圈
-  add(car, new THREE.BoxGeometry(0.08, 0.007, 0.007), black, CAR_SEAT.left, 0.235, 0.12, -0.5);
-  const moto = new THREE.Group();
-  const body = mat('#2b2f36');
-  for (const x of [-0.045, 0.045]) rod(moto, 0.009, chrome, v(x, 0.12, 0.5), v(x, 0.34, 0.37)); // 前叉
-  const cowl = new THREE.Mesh(new THREE.SphereGeometry(0.07, 16, 10, 0, Math.PI * 2, 0, Math.PI / 2), body); // 大燈罩（半球，圓的那面朝前）
-  cowl.position.set(0, 0.33, 0.4);
-  cowl.rotation.x = Math.PI / 2;
-  cowl.scale.set(1, 0.6, 0.7);
-  cowl.renderOrder = order++;
-  moto.add(cowl);
-  add(moto, new THREE.BoxGeometry(0.13, 0.05, 0.035), body, 0, 0.365, 0.36, -0.6); // 儀表座
-  dial(moto, 0.019, '#8fd3ff', -0.028, 0.385, 0.35, 0.7); // 時速錶
-  dial(moto, 0.014, '#ffc97a', 0.03, 0.383, 0.352, 0.7); // 轉速錶
-  for (const sx of [-1, 1]) {
-    rod(moto, 0.006, chrome, v(0, 0.35, 0.34), v(sx * 0.12, 0.36, 0.31)); // 龍頭往兩邊、往後掠
-    rod(moto, 0.003, chrome, v(sx * 0.11, 0.36, 0.32), v(sx * 0.17, 0.43, 0.35)); // 後照鏡桿（往外斜，鏡子在視野邊邊）
-    const mirror = new THREE.Mesh(new THREE.CylinderGeometry(0.02, 0.02, 0.005, 16), black);
-    mirror.position.set(sx * 0.18, 0.44, 0.355);
-    mirror.rotation.set(Math.PI / 2, 0, 0);
-    mirror.scale.set(1, 1, 0.6);
-    mirror.renderOrder = order++;
-    moto.add(mirror);
-    rod(moto, 0.003, chrome, v(sx * 0.1, 0.362, 0.32), v(sx * 0.15, 0.36, 0.33)); // 煞車拉桿
-    rod(moto, 0.011, black, v(sx * 0.12, 0.36, 0.31), v(sx * 0.165, 0.362, 0.3)); // 握把
-  }
-  const root = new THREE.Group();
-  root.add(car, moto);
-  root.visible = false;
-  scene.add(root);
-  return { root, car, moto, needles };
-} // 騎士、後座的腳底離路面多高（坐姿動作的原點在腳底）
 const PILLION_BACK = 0.14; // 後座比騎士往後多少
 const PARKED_LEAN = -0.15; // 停著的摩托車用側柱往左斜
 const BIKE_LAMP_Y = 0.24; // 機車大燈離地高（約 0.9 公尺，S226 後續）
 const FALLEN_LEAN = -1.4; // 摔倒的腳踏車、滑板車（S158）往左躺在地上
 const MOTO_SEATS = 1; // 摩托車除了騎士只坐一個人
 
-// 不是 Kenney 的車：轉 yaw 讓機頭朝 +z、照車的縮放 CAR_SCALE 換算到全長 length、輪子底在 0（摩托車原始機頭朝 −z）
-const fitVehicle = (yaw: number, length: number) => (meshes: KitMesh[]): KitMesh[] => {
-  const fit = fitMatrix(meshes, yaw, length / CAR_SCALE);
-  return meshes.map((km) => ({ ...km, geo: km.geo.applyMatrix4(fit) }));
-};
-const CAR_SCALE = 0.45;
-// 換成類型色的色格（欄, 列；色票 8 欄 × 4 列）：Suburban 的綠屋頂；Commercial 的一樓底座與屋頂面（深灰）、遮雨棚（綠）。
-// 牆的白、窗框的灰紫不動，看起來跟官網一樣，只有點綴帶類型色（查證見設計文件 S21「開工前提查證結果」）
-const ACCENT_CELLS: Record<ModelKit, [number, number][]> = {
-  suburban: [[0, 1]],
-  commercial: [[1, 2], [0, 1]]
-};
-
-const textureDataCache = new WeakMap<THREE.Texture, ImageData | null>();
-
-function textureData(map: THREE.Texture): ImageData | null {
-  if (textureDataCache.has(map)) return textureDataCache.get(map)!;
-  const img = map.image as (CanvasImageSource & { width: number; height: number }) | undefined;
-  if (!img?.width) return null; // 貼圖還沒好：不要記成「沒有」，下次再試
-  const canvas = document.createElement('canvas');
-  canvas.width = img.width;
-  canvas.height = img.height;
-  const g = canvas.getContext('2d', { willReadFrequently: true });
-  if (!g) return null; // 沒有 2D canvas（測試環境）：這棵樹不換季節色，但不能讓整座城市重建中斷
-  g.drawImage(img, 0, 0);
-  const data = g.getImageData(0, 0, img.width, img.height);
-  textureDataCache.set(map, data);
-  return data;
-}
-
-/**
- * 四季換色用的幾何：每個頂點到貼圖上取它那個色格的顏色（這批模型的貼圖是一格一格的色票，頂點的 UV 就落在某一格），
- * 綠的（樹葉、灌木）乘上一個倍率變成 `tone` 給的這一季的顏色，其他（樹幹、花盆）不動，寫進頂點色（材質要開 `vertexColors`）。
- * 樹的葉子與樹幹在同一個網格裡（`tree-large_1` 一塊），所以不能只靠整個網格的 instance 色。沒有綠色頂點回 null。
- */
-const seasonalCache = new WeakMap<KitMesh, Map<string, THREE.BufferGeometry | null>>();
-
-/** `seasonalGeometry` 的快取：顏色只跟網格、季節、秋天的哪一種有關，每次重建城市都重算（clone 幾何、逐頂點取樣）太浪費；用的人拿到的是 clone。 */
-function seasonalGeometryCached(km: KitMesh, key: string, tone: (hex: string) => string): THREE.BufferGeometry | null {
-  let byKey = seasonalCache.get(km);
-  if (!byKey) seasonalCache.set(km, (byKey = new Map()));
-  if (!byKey.has(key)) byKey.set(key, seasonalGeometry(km, tone));
-  return byKey.get(key)?.clone() ?? null;
-}
-
 // AI 城系列模組的幾何（S227）：只跟系列、占地、層數、變體有關，每次整城重建都重做一遍約佔重建的兩成（2026-12-03 量），
 // 記住原件、用的人拿 clone（clearCity 會釋放 city 群組的幾何）
 const LABEL_SCAN = 250;
 const WILDLIFE_SPOTS_EVERY = 1000;
 const PIG_LEGS_NEAR = 40; // 豬圈的豬離鏡頭多近才逐頂點彎腿
-const seriesCache = new Map<string, SeriesGeometry>();
-function seriesGeometryCached(series: Series, o: SeriesOpts): SeriesGeometry {
-  const key = `${series}|${o.w}|${o.d}|${o.h}|${o.seed}|${o.floor}`;
-  let geo = seriesCache.get(key);
-  if (!geo) seriesCache.set(key, (geo = seriesGeometry(series, o)));
-  const out = {} as SeriesGeometry;
-  for (const k of FINISHES) out[k] = geo[k]?.clone() ?? null;
-  return out;
-}
-
-function seasonalGeometry(km: KitMesh, tone: (hex: string) => string): THREE.BufferGeometry | null {
-  const uv = km.geo.getAttribute('uv');
-  const tex = km.map ? textureData(km.map) : null;
-  if (!uv || !km.map || !tex) return null;
-  const geo = km.geo.clone();
-  const colors = new Float32Array(uv.count * 3);
-  const base = new THREE.Color();
-  const target = new THREE.Color();
-  const cache = new Map<number, [number, number, number]>(); // 同一格的頂點很多，每個色格只算一次
-  let leafy = false;
-  for (let i = 0; i < uv.count; i++) {
-    const sx = Math.min(tex.width - 1, Math.max(0, Math.floor(uv.getX(i) * tex.width)));
-    const sy = Math.min(tex.height - 1, Math.max(0, Math.floor((km.map.flipY ? 1 - uv.getY(i) : uv.getY(i)) * tex.height)));
-    const k = (sy * tex.width + sx) * 4;
-    const r = tex.data[k]!;
-    const g = tex.data[k + 1]!;
-    const b = tex.data[k + 2]!;
-    let m = cache.get(r * 65536 + g * 256 + b);
-    if (!m) {
-      m = [1, 1, 1];
-      if (g > r * 1.05 && g > b * 1.1) {
-        base.setRGB(r / 255, g / 255, b / 255, THREE.SRGBColorSpace);
-        target.set(tone(`#${base.getHexString()}`));
-        // 倍率上限 12：原色的紅、藍很小（綠色的葉子），要變成橘或白，倍率常常是 5～10 倍，夾在 4 的話顏色變不過去（第一版截圖：秋天只偏黃綠）
-        m = [Math.min(12, target.r / Math.max(base.r, 0.02)), Math.min(12, target.g / Math.max(base.g, 0.02)), Math.min(12, target.b / Math.max(base.b, 0.02))];
-        leafy = true;
-      }
-      cache.set(r * 65536 + g * 256 + b, m);
-    } else if (m[0] !== 1 || m[1] !== 1 || m[2] !== 1) leafy = true;
-    colors.set(m, i * 3);
-  }
-  if (!leafy) {
-    geo.dispose();
-    return null;
-  }
-  geo.setAttribute('color', new THREE.Float32BufferAttribute(colors, 3));
-  return geo;
-}
-
-// 把色票上指定的色格換成某個顏色：保留格子裡原本的明暗（漸層），格子的平均亮度對到該顏色
-function accentTexture(src: THREE.Texture, cells: [number, number][], color: THREE.Color) {
-  const img = src.image as CanvasImageSource & { width: number; height: number };
-  const canvas = document.createElement('canvas');
-  canvas.width = img.width;
-  canvas.height = img.height;
-  const g = canvas.getContext('2d')!;
-  g.drawImage(img, 0, 0);
-  const hex = color.getHex(); // sRGB
-  const rgb = [(hex >> 16) & 255, (hex >> 8) & 255, hex & 255];
-  const cw = img.width / 8;
-  const ch = img.height / 4;
-  for (const [cx, cy] of cells) {
-    const d = g.getImageData(cx * cw, cy * ch, cw, ch);
-    const lum = (k: number) => 0.3 * d.data[k]! + 0.59 * d.data[k + 1]! + 0.11 * d.data[k + 2]!;
-    let mean = 0;
-    for (let k = 0; k < d.data.length; k += 4) mean += lum(k);
-    mean /= d.data.length / 4;
-    for (let k = 0; k < d.data.length; k += 4) {
-      const s = Math.min(1.3, lum(k) / mean);
-      for (let c = 0; c < 3; c++) d.data[k + c] = Math.min(255, rgb[c]! * s);
-    }
-    g.putImageData(d, cx * cw, cy * ch);
-  }
-  const tex = new THREE.CanvasTexture(canvas);
-  tex.flipY = src.flipY;
-  tex.colorSpace = src.colorSpace;
-  tex.magFilter = src.magFilter;
-  tex.minFilter = src.minFilter;
-  return tex;
-}
 
 // 一組 InstancedMesh：第 i 個 instance 屬於 owners[i]，base[i] 是它原本的顏色
 interface Layer {
@@ -2613,96 +1567,9 @@ interface Layer {
   dim?: THREE.InstancedBufferAttribute;
 }
 
-// 讓貼圖材質能逐棟變淡：每個 instance 一個 instanceDim（0 或 1），在 map_fragment（貼圖取色）之後往天空色混 DIM_MIX，
-// 跟沒貼圖的 layer 把 instance 色往天空色混是同一個效果。sky 在建立時決定（換主題會重建）
-// accent（S35）：給了色格就再加一個 instanceAccent（每棟的屋頂顏色，linear），貼圖落在那些色格（色票 8 欄 × 4 列）時乘上它；
-// 色票的點綴格已換成保留明暗的白色（accentTexture），乘完跟原本「每種顏色換一張色票」一樣
-function dimInShader(mat: THREE.MeshLambertMaterial, sky: THREE.Color, accent?: { cells: [number, number][]; flipY: boolean }) {
-  // three 照 onBeforeCompile 的原始碼快取 shader 程式：兩包的色格不同但函式原始碼一樣，不分開的話大樓會用到住宅的色格（截圖抓到）
-  mat.customProgramCacheKey = () => (accent ? `accent:${JSON.stringify(accent.cells)}:${accent.flipY}` : 'dim');
-  mat.onBeforeCompile = (shader) => {
-    shader.uniforms.dimColor = { value: sky };
-    let vs = 'attribute float instanceDim;\nvarying float vDim;\n';
-    let fs = 'uniform vec3 dimColor;\nvarying float vDim;\n';
-    let set = 'vDim = instanceDim;';
-    let tint = '';
-    let glow = '';
-    if (accent) {
-      vs += 'attribute vec3 instanceAccent;\nvarying vec3 vAccent;\nattribute float glassId;\nvarying float vGlass;\nvarying float vGlassY;\nvarying vec3 vInst;\n';
-      fs += 'varying vec3 vAccent;\nvarying float vGlass;\nvarying float vGlassY;\nvarying vec3 vInst;\nuniform float windowNight;\n';
-      set += ' vAccent = instanceAccent; vGlass = glassId; vGlassY = transformed.y; vInst = instanceMatrix[3].xyz;';
-      shader.uniforms.windowNight = WINDOW_NIGHT;
-      // 色格的列從圖片上方數；貼圖 flipY 時 uv 的 y 從下方數
-      const row = accent.flipY ? '3.0 - floor(vMapUv.y * 4.0)' : 'floor(vMapUv.y * 4.0)';
-      const hit = accent.cells.map(([cx, cy]) => `(cell.x == ${cx.toFixed(1)} && cell.y == ${cy.toFixed(1)})`).join(' || ');
-      const glassCell = `cell.x == ${GLASS_CELL[0].toFixed(1)} && cell.y == ${GLASS_CELL[1].toFixed(1)}`;
-      // 團隊城市主題（S225）：牆（不是點綴、不是玻璃）照 THEME.wall 壓暗
-      const wall = THEME.wall === 1 ? '' : ` else if (!(${glassCell})) diffuseColor.rgb *= ${THEME.wall.toFixed(2)};`;
-      const accentColor = THEME.accentTint === 1 ? 'vAccent'
-        : `mix(vec3(0.11, 0.13, 0.15), vAccent, ${THEME.accentTint.toFixed(2)})`;
-      tint = `\n\tvec2 cell = vec2(floor(vMapUv.x * 8.0), ${row});\n\tif (${hit}) diffuseColor.rgb *= ${accentColor};${wall}`;
-      // 夜間窗戶隨機亮燈（2026-12-01 使用者：生活感、不要每間每層都亮）：玻璃色格，照「哪一棟（instance 位置）× 哪一扇（glassId）」雜湊；
-      // 整片落地玻璃（glassId 小數 .5）再照模型高度切一層一層。每扇各有自己開燈的夜色門檻，天黑時陸續亮起來
-      glow = `
-	if (cell.x == ${GLASS_CELL[0].toFixed(1)} && cell.y == ${GLASS_CELL[1].toFixed(1)} && windowNight > 0.0) {
-		// 常數 varying 內插後會有 1e-6 的誤差，直接 floor 會逐像素跳成斑點（截圖抓到）：先取整
-		vec3 inst = floor(vInst * 10.0 + 0.5) * 0.1;
-		float pane = floor(vGlass + 0.25);
-		float band = fract(vGlass + 0.25) > 0.5 ? floor(vGlassY / ${GLASS_BAND.toFixed(2)}) : 0.0;
-		float home = fract(sin(dot(inst, vec3(12.9898, 78.233, 37.719))) * 43758.5453);
-		vec3 key = inst + vec3(pane * 1.731, band * 7.13, pane * 0.37);
-		float pick = fract(sin(dot(key, vec3(39.346, 11.135, 83.155))) * 43758.5453);
-		float on = step(home, ${THEME.windowHomes.toFixed(2)}) * step(pick, ${THEME.windowLit.toFixed(2)}) * smoothstep(0.0, 0.08, windowNight - (0.3 + 0.4 * fract(pick * 17.0)));
-		vec3 lamp = mix(vec3(${THEME.lamps[0].map((v) => v.toFixed(2)).join(', ')}), vec3(${THEME.lamps[1].map((v) => v.toFixed(2)).join(', ')}), step(0.75, fract(pick * 31.0)));
-		totalEmissiveRadiance += lamp * on * (1.0 - vDim) * ${(THEME.windowGain * lookScale('buildingGlow')).toFixed(2)};
-	}${THEME.accentGlow ? `\n\tif (${hit}) totalEmissiveRadiance += vAccent * ${(THEME.accentGlow * lookScale('buildingGlow')).toFixed(2)} * (1.0 - vDim);` : ''}`;
-    }
-    shader.vertexShader = vs + shader.vertexShader.replace('#include <begin_vertex>', `#include <begin_vertex>\n\t${set}`);
-    shader.fragmentShader =
-      fs +
-      shader.fragmentShader
-        .replace('#include <map_fragment>', `#include <map_fragment>${tint}\n\tdiffuseColor.rgb = mix(diffuseColor.rgb, dimColor, vDim * ${DIM_MIX.toFixed(2)});`)
-        .replace('#include <emissivemap_fragment>', `#include <emissivemap_fragment>${glow}`);
-  };
-}
-
-// 夜間窗戶燈（2026-12-01）：玻璃色格與帷幕切層見 kitModel.ts 的 ensureGlassIds；有人在家的棟、亮燈機率、強度、顏色照城市主題（cityThemes.ts）
-// 團隊城市主題（S225）：換城市是整頁重新載入，建場景前 setCityTheme 設一次，著色器編譯時讀
-let THEME: CityTheme = CITY_THEMES.default;
-const RENDER_OPTIONS = cityRenderOptions(typeof location === 'undefined' ? '' : location.search);
-let FUTURE: FutureLook | null = null; // 俯瞰用（固定）
-let FUTURE_WALK: FutureLook | null = null; // 走進城市用：FUTURE 再蓋 WALK_LOOK
-let QUALITY: Quality = 'standard';
 const SLOW_SETTLE = 15000;
 /** 3D 走路實例剔除的包圍球放大量：邊緣外一點的也畫，轉頭時不會先空一格才冒出來 */
 const WALK_CULL_MARGIN = 1.5;
-export function setCityTheme(t: CityTheme) {
-  THEME = t;
-  QUALITY = loadQuality(); // 兩種城市都照它限畫布像素倍率（QUALITY_PIXEL）；AI 城另外決定光影
-  const { orbit, walk } = cityRenderLooks(t, QUALITY, RENDER_OPTIONS, loadLookOverrides);
-  FUTURE = orbit;
-  FUTURE_WALK = walk;
-  if (FUTURE_WALK) {
-    installFutureShaders(FUTURE_WALK, FUTURE_WALK.localLights ? QUALITY_LIGHTS[QUALITY] : 0);
-  } else uninstallFutureShaders();
-  setActiveLook(FUTURE);
-  setUrbanOnly(t.neon);
-  // AI 城（S227）：高架、匝道、地下道換夜色色票（KR 是模組層級的值，換城市整頁重新載入）
-  if (t.neon) Object.assign(KR, { asphalt: '#2c3b50', line: '#708398', curb: '#8fa0b3', side: '#40556d', pillar: '#40556d', ceiling: '#23344a' });
-}
-// AI 城道路零件的染色：Kenney 貼圖的灰柏油往夜色藍灰帶（#23344A～#40556D），標線跟著變淡藍
-const ROAD_TINT = new THREE.Color(0.52, 0.64, 0.78);
-/** 城市主題的去綠化（S225 2077 美術）：飽和度只留 THEME.green、亮度跟著壓暗一點；green 是 1 原樣回傳 */
-function themeGreen(hex: string): string {
-  if (THEME.green === 1) return hex;
-  const c = new THREE.Color(hex);
-  const hsl = { h: 0, s: 0, l: 0 };
-  c.getHSL(hsl, THREE.SRGBColorSpace);
-  c.setHSL(hsl.h, hsl.s * THEME.green, hsl.l * (0.5 + 0.5 * THEME.green), THREE.SRGBColorSpace);
-  return '#' + c.getHexString(THREE.SRGBColorSpace);
-}
-const WINDOW_NIGHT = { value: 0 }; // 所有建築材質共用的夜色 uniform，場景照 nightShown 更新
-
 
 /**
  * CityScene 把 layoutCity 的結果畫成方塊城市。
@@ -2711,6 +1578,8 @@ const WINDOW_NIGHT = { value: 0 }; // 所有建築材質共用的夜色 uniform�
  * InstancedMesh 的材質整組共用，沒辦法單棟改透明度，所以篩選掉的建築改成「顏色往天空色混」退到背景。
  */
 export class CityScene {
+  private gunKit: GunKit = {};
+  private windowNight = { value: 0 }; // 同一場景的建築材質共用
   private renderer: THREE.WebGLRenderer;
   private labels: CSS2DRenderer;
   private scene = new THREE.Scene();
@@ -3420,7 +2289,7 @@ export class CityScene {
   private held: Held | null = null;
   // 曳光彈（S206）：從起點飛到終點，飛到時跑 land（扣血、噴碎屑、彈孔）；幾何、材質全部共用
   private tracers: { obj: THREE.Object3D; from: THREE.Vector3; dir: THREE.Vector3; len: number; d: number; land: (() => void) | null; beam: boolean }[] = [];
-  private tracerCore = noGlowGain(new THREE.MeshBasicMaterial({ color: THEME.neon ? '#7ff8ff' : '#ffc980', transparent: true, opacity: 0.5, depthWrite: false, blending: THREE.AdditiveBlending }));
+  private tracerCore = noGlowGain(new THREE.MeshBasicMaterial({ color: cityRuntime.theme.neon ? '#7ff8ff' : '#ffc980', transparent: true, opacity: 0.5, depthWrite: false, blending: THREE.AdditiveBlending }));
   private tracerGeo = new THREE.BoxGeometry(0.035, 0.035, 1);
   private tracerGlow: THREE.SpriteMaterial | null = null;
   private tracerPool: THREE.Group[] = []; // 用完的曳光彈物件收回來重複用（火神機砲連發不會一直新建）
@@ -3688,7 +2557,7 @@ export class CityScene {
     this.renderer = new THREE.WebGLRenderer({ antialias: false, alpha: true, stencil: true }); // stencil：合體出擊口在地面挖洞（S207）
     this.renderer.setClearAlpha(1);
     this.renderer.domElement.style.position = 'relative'; // 定位元素才照 DOM 順序疊在電視疊層上面
-    this.renderer.setPixelRatio(Math.min(window.devicePixelRatio, QUALITY_PIXEL[QUALITY]));
+    this.renderer.setPixelRatio(Math.min(window.devicePixelRatio, QUALITY_PIXEL[cityRuntime.quality]));
     // 正式版不逐個檢查著色器編譯錯誤：這個檢查每個材質第一次用時都要同步等編譯完成（getShaderInfoLog），載入時有幾十種材質，量到約佔載入的三成；
     // 關掉後瀏覽器可以平行編譯。開發時留著（寫錯著色器才看得到錯誤）
     // （取捨：關掉後著色器編譯失敗不會有 console 錯誤，只看到東西消失或變黑；要查就暫時改成 true）
@@ -3840,7 +2709,7 @@ export class CityScene {
           km.map?.dispose();
           km.map = null;
         }
-        if (THEME.neon) {
+        if (cityRuntime.theme.neon) {
           // 改造商業模型的樓體網格：中樓向頂部退縮，高樓上段向一側收束。
           // 保留底部入口、建築高度與原始 UV。可疊款從重複樓層上方才開始收束。
           for (const name of names) {
@@ -3878,11 +2747,11 @@ export class CityScene {
     const tiles = Object.keys(ROAD_TILES) as (keyof RoadKit)[];
     this.track(Promise.all(tiles.map((k) => loadMeshes(loader, `${ROAD_URL}${ROAD_TILES[k]}.glb`)))
       .then((all) => {
-        if (THEME.neon) for (const meshes of all) for (const m of meshes) m.color = m.color.clone().multiply(ROAD_TINT);
+        if (cityRuntime.theme.neon) for (const meshes of all) for (const m of meshes) m.color = m.color.clone().multiply(ROAD_TINT);
         this.useKit(Object.fromEntries(tiles.map((k, i) => [k, all[i]!])) as RoadKit, disposeKit, (k) => (this.roadKit = k));
       })
       .catch((err) => console.error('街道零件載入失敗，照舊畫標線', err)));
-    if (THEME.neon) {
+    if (cityRuntime.theme.neon) {
       this.track(loadMeshes(loader, `${import.meta.env.BASE_URL}models/future-downtown/building-small-1.glb`)
         .then((meshes) => {
           const bounds = new THREE.Box3();
@@ -3908,15 +2777,15 @@ export class CityScene {
       .catch((err) => (console.error('摩托車模型載入失敗', err), null));
     const car = (m: string) => loadMeshes(loader, `${POLY_URL}${m}.glb`).then(fitVehicle(0, CAR_LENGTH[m]!)).then(splitWheels);
     // AI 城（S227）：車流與我的車換成原創未來車系；私人載具（S225，2026-12-03 使用者）也換賽博龐克造型（PRIVATE_VEHICLES），拖吊車仍從原模型改
-    const future = (m: string) => (THEME.neon ? futureVehicle(m) : null);
+    const future = (m: string) => (cityRuntime.theme.neon ? futureVehicle(m) : null);
     const futureCar = (m: string, len: number) => { const f = future(m); return f ? Promise.resolve(splitWheels(fitVehicle(0, len)(f))) : null; };
     // 機車照材質分區合成一塊（烤漆只上車殼，同小綿羊）
     const futureBike = (m: string) => { const f = future(m); return f ? Promise.resolve(fitVehicle(0, 2 * MOTO.body.len)(bakeByMaterial(f, PRIVATE_BIKE_ZONES))) : null; };
     const moto = futureBike('motorcycle') ?? motoRaw.then((meshes) => (meshes ? bakeBike(meshes) : null)); // S226：貼圖烤成頂點色、標出車殼（烤漆只上車殼）
     // 賽博龐克的警車浮起來（S225，2026-12-02 使用者：警車變成飛天車）；外觀照 S227 的未來巡邏車
-    const hover = (m: string) => (ms: KitMesh[]) => (THEME.neon && m === 'police' ? hoverCar(ms) : ms);
+    const hover = (m: string) => (ms: KitMesh[]) => (cityRuntime.theme.neon && m === 'police' ? hoverCar(ms) : ms);
     const cars = CAR_MODELS.map((m) => { const f = future(m); return (f ? Promise.resolve(splitWheels(fitVehicle(0, CAR_LENGTH[m]!)(f))) : car(m)).then(hover(m)); });
-    const stock = (m: string) => (THEME.neon && m in FUTURE_VEHICLES ? car(m) : cars[CAR_MODELS.indexOf(m)]!);
+    const stock = (m: string) => (cityRuntime.theme.neon && m in FUTURE_VEHICLES ? car(m) : cars[CAR_MODELS.indexOf(m)]!);
     const ae86 = futureCar('ae86', CAR_LENGTH['hatchback-sports']!) ?? stock('hatchback-sports').then(meshes => mountainVehicle(meshes, 'ae86'));
     const nsr = futureBike('nsr250r') ?? motoRaw.then(meshes => meshes ? mountainVehicle(meshes, 'nsr250r') : null);
     // 腳踏車（S158）載入失敗只是沒有腳踏車
@@ -3978,8 +2847,8 @@ export class CityScene {
       .catch((err) => console.error('飛機模型載入失敗，照舊用基本幾何拼的', err)));
     // 武器模型：載好後重建（武器店櫃台的槍跟著換），手上的槍下一格 swapHeld 換成模型；失敗照舊用方塊
     const guns = Object.keys(GUN_MODELS) as HeldKind[];
-    if (!THEME.neon) this.track(Promise.all(guns.map((g) => loadMeshes(loader, `${POLY_URL}${GUN_MODELS[g]!.file}.glb`).then((m) => fitGun(g, m))))
-      .then((all) => this.useKit(Object.fromEntries(guns.map((g, i) => [g, all[i]!])), disposeKit, (k) => (gunKit = k)))
+    if (!cityRuntime.theme.neon) this.track(Promise.all(guns.map((g) => loadMeshes(loader, `${POLY_URL}${GUN_MODELS[g]!.file}.glb`).then((m) => fitGun(g, m))))
+      .then((all) => this.useKit(Object.fromEntries(guns.map((g, i) => [g, all[i]!])), disposeKit, (k) => (this.gunKit = k)))
       .catch((err) => console.error('武器模型載入失敗，照舊用方塊', err))); // AI 城不載：槍是程序化的賽博龐克造型（cyberGun）
     // S126 的模型不常用：等上面全部載完（載入畫面消失）才開始載，不拖慢進城市；載好前變身沒反應、軍隊畫方塊
     this.afterLoad = () => this.loadRareKits(loader);
@@ -3993,12 +2862,12 @@ export class CityScene {
       })
       .catch((err) => console.error('零食模型載入失敗，改用基本幾何', err)));
     // 警察（S56-2）：模板載好就好（換制服色票、戴帽子），出動時才複製
-    this.track(Promise.all((THEME.neon ? SWAT_AVATARS : COP_AVATARS).map((a) => loader.loadAsync(avatarModelUrl(a))))
+    this.track(Promise.all((cityRuntime.theme.neon ? SWAT_AVATARS : COP_AVATARS).map((a) => loader.loadAsync(avatarModelUrl(a))))
       .then((all) => {
         if (this.disposed) return all.forEach((g) => disposeObject(g.scene));
         this.copKit = all.map((g) => {
           const scale = AVATAR_HEIGHT / new THREE.Box3().setFromObject(g.scene).getSize(new THREE.Vector3()).y;
-          if (THEME.neon) makeSwatTemplate(g.scene, g.animations);
+          if (cityRuntime.theme.neon) makeSwatTemplate(g.scene, g.animations, () => gunModel('rifle', 1, true, this.gunKit));
           else makeCopTemplate(g.scene);
           return { scene: g.scene, clips: g.animations, scale };
         });
@@ -4284,7 +3153,7 @@ export class CityScene {
       this.dropPeerRig(p);
       this.dropPeerCar(p);
       if (!p.heli) {
-        p.heli = THEME.neon ? makeSkyCar() : makeHeli(this.aircraft?.heli);
+        p.heli = cityRuntime.theme.neon ? makeSkyCar() : makeHeli(this.aircraft?.heli);
         p.heli.obj.rotation.order = 'YXZ';
         this.scene.add(p.heli.obj);
       }
@@ -4605,7 +3474,7 @@ export class CityScene {
         // 遠端玩家駕駛 UFO：隱藏人形、顯示 3D 發光飛碟與即時白藍／PPP 紫光柱，並直接結束本輪避免名牌被蓋掉
         if (p.rig) p.rig.root.visible = false;
         if (p.pigView) p.pigView.root.visible = false;
-        if (p.held) p.held = swapHeld(this.scene, p.held, null);
+        if (p.held) p.held = swapHeld(this.scene, p.held, null, cityRuntime.theme.neon, this.gunKit);
         if (!p.ufoView) {
           p.ufoView = createRemoteUfoView();
           this.scene.add(p.ufoView.root);
@@ -4711,7 +3580,7 @@ export class CityScene {
       if (helm) p.tag.visible = false;
       // 別人手上的槍（S35-3）
       const gun = p.rig && p.state.mode === 'walk' && p.state.pose !== 'die' && !helm && !peerPig ? p.state.gun : null;
-      p.held = swapHeld(this.scene, p.held, gun);
+      p.held = swapHeld(this.scene, p.held, gun, cityRuntime.theme.neon, this.gunKit);
       if (p.held && p.rig) placeHeld(p.held.obj, p.rig.root);
       if (p.car) {
         const moto = isMotorcycle(p.car.variant);
@@ -4953,7 +3822,7 @@ export class CityScene {
     this.home = nextHome;
     if (this.home && PLAY) {
       this.homeGarage = { open: 0, hold: 0 };
-      this.homeView = makeHomeView(this.home, retained, THEME.neon);
+      this.homeView = makeHomeView(this.home, retained, cityRuntime.theme.neon);
       this.homePig = createHomePig(this.home);
       this.homeView.syncPig(this.homePig);
       this.homeCat = createHomeCat(this.home);
@@ -5005,7 +3874,7 @@ export class CityScene {
       this.sprayHeld = false;
     }
     this.addStreets(layout);
-    if (this.decorKit && !THEME.neon) this.addTrees(this.decorKit, layout); // AI 城畫全息樹（cyberpunkModel.ts）
+    if (this.decorKit && !cityRuntime.theme.neon) this.addTrees(this.decorKit, layout); // AI 城畫全息樹（cyberpunkModel.ts）
     if (this.carKit) this.addCars(this.carKit, layout);
     this.buildCityBuildings(layout);
 
@@ -5031,11 +3900,11 @@ export class CityScene {
       this.highway.pillars = this.highway.pillars.filter((p) => !p.city || !(inTrench(this.unders, p) || inUnderNode(this.unders, p)));
       // 環狀線要避開郊區公路，所以郊區在這裡先算（遊玩模式才有高架）；草地要挖掉引道，addHighway 前就要有
       const hw = this.highway;
-      const sub = (this.suburbs = suburbsFor(layout, hw, !THEME.attractions));
+      const sub = (this.suburbs = suburbsFor(layout, hw, !cityRuntime.theme.attractions));
       const onBlock = (p: Point) => !!hw.airport?.blocks.some(({ box: q }) => p.x > q.minX - 0.5 && p.x < q.maxX + 0.5 && p.z > q.minZ - 0.5 && p.z < q.maxZ + 0.5);
       // 八卦山（S122）：接外環的平面道路併進郊區公路（畫法、路面高度、能不能下車都照郊區），要在其他郊區查詢之前
       // 景點（八卦山、海邊）照城市主題（S225 賽博龐克沒有）
-      this.leisure = THEME.attractions ? leisureFor(sub.bounds, sub.plazas.find(p => p.kind === 'shrine'), hw.airport?.side, sub) : null;
+      this.leisure = cityRuntime.theme.attractions ? leisureFor(sub.bounds, sub.plazas.find(p => p.kind === 'shrine'), hw.airport?.side, sub) : null;
       if (this.leisure) {
         addBeach(sub, [this.leisure.mountain, ...this.leisure.sites.map((x) => x.box)]); // 沙灘與海（S132）：在八卦山外面
         sub.roads.push(this.leisure.hill.connector);
@@ -5052,7 +3921,7 @@ export class CityScene {
       const L = this.leisure;
       const branchClear = (p: Point) => !!L && clear(p) && mountainRoadDistance(L, p) > L.hill.road.w / 2 + 0.6 && !insideBox(L.hill.lot, p);
       this.branch = this.rail && L ? mountainBranch(this.rail, L.hill.branchStop, L.hill.gondolaBase, branchClear, (p) => !inArea(p) && !onBlock(p)) : null;
-      if (this.rail && THEME.neon) {
+      if (this.rail && cityRuntime.theme.neon) {
         this.rail.guideway = 'monorail';
         const base = sub.base?.area;
         const baseBounds = base?.length ? {
@@ -5098,7 +3967,7 @@ export class CityScene {
       return this.fitOrbit(fitCamera);
     }
     if (!this.highway) {
-      this.suburbs = suburbsFor(layout, null, !THEME.attractions);
+      this.suburbs = suburbsFor(layout, null, !cityRuntime.theme.attractions);
       this.rail = null;
       this.branch = null;
       this.branchTrains = [];
@@ -5107,7 +3976,7 @@ export class CityScene {
     }
     const suburbs = this.suburbs!;
     if (!this.highway) {
-      this.leisure = THEME.attractions ? leisureFor(suburbs.bounds, suburbs.plazas.find(p => p.kind === 'shrine'), undefined, suburbs) : null;
+      this.leisure = cityRuntime.theme.attractions ? leisureFor(suburbs.bounds, suburbs.plazas.find(p => p.kind === 'shrine'), undefined, suburbs) : null;
       if (this.leisure) {
         addBeach(suburbs, [this.leisure.mountain, ...this.leisure.sites.map((x) => x.box)]);
         suburbs.roads.push(this.leisure.hill.connector);
@@ -5129,7 +3998,7 @@ export class CityScene {
     // 軍艦會開到外海（S147）：站在甲板上的人跟著出去，走路範圍要包到開船的範圍（海裡照 keepAshore 擋，走不出去）
     if (suburbs.beach && portOf(suburbs)) this.walkArea = boatBounds(this.walkArea, suburbs.beach);
     // AI 城勞改集中營：必須在整座城市與郊區外框都算完後才建在最外側獨立空地，絕不與任何工單建築或捷運重疊！
-    if (THEME.neon) {
+    if (cityRuntime.theme.neon) {
       const outerBounds = {
         minX: Math.min(this.walkArea.minX, sb.minX, zb.minX, pb.minX),
         maxX: Math.max(this.walkArea.maxX, sb.maxX, zb.maxX, pb.maxX),
@@ -5184,7 +4053,7 @@ export class CityScene {
     this.placeSuburbs();
     this.syncPixelWorld(); // 郊區、高架、八卦山都換成這次的才算城外像素地面（setLayout 開頭的 rebakePixel 看到的還是上一份，審查抓到）
     this.weatherFx.setLeafSources([
-      ...decorSpots(layout).filter(p => p.kind !== 'planter' && !THEME.neon).map(p => ({ x: p.x, z: p.z, ground: PLATE_TOP, height: p.kind === 'tree-large' ? 1.5 : 0.85, radius: 0.25 })),
+      ...decorSpots(layout).filter(p => p.kind !== 'planter' && !cityRuntime.theme.neon).map(p => ({ x: p.x, z: p.z, ground: PLATE_TOP, height: p.kind === 'tree-large' ? 1.5 : 0.85, radius: 0.25 })),
       ...suburbs.plazas.flatMap(plaza => ((plaza.decor.churchTrees ?? []) as Point[]).map(p => ({ x: p.x, z: p.z, ground: plaza.y, height: 2.5, radius: 0.7 })))
     ]);
     this.placeShotProps(layout);
@@ -5350,7 +4219,7 @@ export class CityScene {
   }
 
   clockMinute(): number {
-    return this.clockOverride ?? THEME.clock ?? gameMinute(Date.now());
+    return this.clockOverride ?? cityRuntime.theme.clock ?? gameMinute(Date.now());
   }
 
   /** 遊戲時間此刻的夜色（不是畫面上漸變中的值）：進遊玩模式的 1.5 秒漸變期間，聲音等要照目標不是照畫面。 */
@@ -5423,11 +4292,11 @@ export class CityScene {
       const minute = this.clockMinute();
       // 天氣由遊戲日期決定（gameDay）
       this.weather = weatherAt(w, this.gameDay(), minute);
-      if (THEME.rain) this.weather = { ...this.weather, rain: Math.max(this.weather.rain, THEME.rain), snow: 0 };
+      if (cityRuntime.theme.rain) this.weather = { ...this.weather, rain: Math.max(this.weather.rain, cityRuntime.theme.rain), snow: 0 };
       const overcast = Math.max(this.weather.rain, this.weather.snow * 0.6);
       const a = (this.atm = atmosphereAt(key / 4, { ...seasonEnv(w), overcast, sunsetToward: sea }));
       this.atmColors.sky.set(a.sky);
-      if (THEME.sky) this.atmColors.sky.lerp(this.tmpThemeSky.set(THEME.sky), 0.7);
+      if (cityRuntime.theme.sky) this.atmColors.sky.lerp(this.tmpThemeSky.set(cityRuntime.theme.sky), 0.7);
       this.atmColors.hemiSky.set(a.hemi.sky);
       this.atmColors.hemiGround.set(a.hemi.ground);
       this.atmColors.sun.set(a.sun.color);
@@ -5454,16 +4323,16 @@ export class CityScene {
     this.sunBase.set(lerp(SUN_REST.x, a.sun.x), lerp(SUN_REST.y, a.sun.y), lerp(SUN_REST.z, a.sun.z)); // 太陽方向；位置在 placeSun 照陰影中心加上去
     const night = lerp(p === NIGHT ? 1 : 0, a.night);
     this.nightShown = night;
-    WINDOW_NIGHT.value = night;
+    this.windowNight.value = night;
     for (const fx of this.nightFx) fx(night);
     // 被篩掉的（沒貼圖的）建築是繪製時往天空色混的：天色變得夠多就重畫一次，不然白天混進去的顏色到了晚上很突兀
     if (this.dimmed.size && Math.abs(this.paintSky.r - sky.r) + Math.abs(this.paintSky.g - sky.g) + Math.abs(this.paintSky.b - sky.b) > 0.06) this.paint();
     this.applyFutureAtmosphere();
   }
 
-  /** 目前這個模式的 AI 城光影：走路用 FUTURE_WALK，俯瞰、選落點用 FUTURE */
+  /** 目前這個模式的 AI 城光影：走路用 cityRuntime.walkLook，俯瞰、選落點用 cityRuntime.orbitLook */
   private lookNow() {
-    return this.mode === 'walk' ? FUTURE_WALK : FUTURE;
+    return this.mode === 'walk' ? cityRuntime.walkLook : cityRuntime.orbitLook;
   }
 
   /** AI 城夜間光影（S228）：天空、霧、環境光、月光用固定的設定值（深青綠暗部、不是純黑，也不是整片拉亮）；一般城市不動 */
@@ -5501,7 +4370,7 @@ export class CityScene {
   // 所以這裡不能看 palette——不然有人呼叫它就會把光線換成白天、回俯瞰時漸變的起點錯成白天（審查抓到這個不變式太脆弱）
   private applyPalette() {
     const p = this.lightPalette;
-    this.nightShown = WINDOW_NIGHT.value = p === NIGHT ? 1 : 0; // 俯瞰時夜色是深淺色決定的 0 或 1；遊戲時間模式下由 updateAtmosphere 每格更新
+    this.nightShown = this.windowNight.value = p === NIGHT ? 1 : 0; // 俯瞰時夜色是深淺色決定的 0 或 1；遊戲時間模式下由 updateAtmosphere 每格更新
     this.dimSky.set(p.sky);
     this.scene.background = new THREE.Color(p.sky);
     (this.scene.fog as THREE.Fog).color.set(p.sky);
@@ -7142,12 +6011,12 @@ export class CityScene {
     this.pilotUfo = createPilotUfo({ x: gx, y: startY, z: gz }, startHeading, entrySwoop, this.ufoLight);
     this.scene.add(this.pilotUfo.root);
     if (this.avatar) this.avatar.root.visible = false;
-    const hint = THEME.neon
+    const hint = cityRuntime.theme.neon
       ? '🛸 UFO 駕駛中（AI 城）· WASD 飛行 · Space/Shift 升降 · E 吸人光柱 · 連按 PPP 紫光強制送蟲洞 · R 回原城 · F 離開'
       : '🛸 UFO 駕駛中 · WASD 飛行 · Space/Shift 升降 · E 吸人光柱（25% 送蟲洞）· 連按 PPP 紫光強制送蟲洞 · R 躍遷 AI 城 · F 離開';
     this.events.promptLabel?.(hint, true);
     if (entrySwoop) {
-      this.events.pigReact?.('happy', THEME.neon ? '🛸 已高速噴射抵達 AI 城市！可繼續在空中駕駛 UFO' : '🛸 已高速噴射返回原城市！');
+      this.events.pigReact?.('happy', cityRuntime.theme.neon ? '🛸 已高速噴射抵達 AI 城市！可繼續在空中駕駛 UFO' : '🛸 已高速噴射返回原城市！');
     }
   }
 
@@ -7172,7 +6041,7 @@ export class CityScene {
   private triggerPilotUfoWarp() {
     if (!this.pilotUfo || this.pilotUfo.warping) return;
     this.pilotUfo.startWarp();
-    this.events.pigReact?.('happy', THEME.neon ? '🛸 雙噴射器全開！高速噴射返回原城市…' : '🛸 雙噴射器全開！高速噴射躍遷至 AI 城市…');
+    this.events.pigReact?.('happy', cityRuntime.theme.neon ? '🛸 雙噴射器全開！高速噴射返回原城市…' : '🛸 雙噴射器全開！高速噴射躍遷至 AI 城市…');
   }
 
   private flyPilotUfo(dt: number) {
@@ -8691,14 +7560,14 @@ export class CityScene {
       this.scene.add(next.obj);
       Object.assign(cur, next);
     };
-    if (this.heli && !THEME.neon) swap(this.heli, makeHeli(k.heli)); // AI 城是飛天車，不換
+    if (this.heli && !cityRuntime.theme.neon) swap(this.heli, makeHeli(k.heli)); // AI 城是飛天車，不換
     if (this.plane) swap(this.plane, makeSmallPlane(k.plane));
   }
 
   // 在停機坪上放一台新的直升機（第一次、被擊落後換新）
   private spawnHeli(pad: Building) {
     if (this.heli) dropModel(this.scene, this.heli.obj);
-    const m = THEME.neon ? makeSkyCar() : makeHeli(this.aircraft?.heli); // AI 城：飛天車（2026-12-03 使用者），開法照直升機
+    const m = cityRuntime.theme.neon ? makeSkyCar() : makeHeli(this.aircraft?.heli); // AI 城：飛天車（2026-12-03 使用者），開法照直升機
     m.obj.rotation.order = 'YXZ';
     this.scene.add(m.obj);
     this.heli = { ...m, state: { x: pad.x, y: this.roofTop(pad), z: pad.z, heading: 0, vx: 0, vz: 0, vy: 0, spin: 0, roll: 0 }, spin: 0, wreck: null, parked: true };
@@ -10486,7 +9355,7 @@ export class CityScene {
     const wet = look ? (look.wet ? look.wetness : 0) : 1;
     if (look) setPuddleCover(look.puddleCover);
     setGroundEven(look ? look.wetEven : 0);
-    FX.fxWalk.value = FUTURE && this.mode === 'walk' ? 1 : 0; // 走路模式才把偏黃的燈條換成霓虹（futureShaders.ts）
+    FX.fxWalk.value = cityRuntime.orbitLook && this.mode === 'walk' ? 1 : 0; // 走路模式才把偏黃的燈條換成霓虹（futureShaders.ts）
     FX.fxStrip.value = look?.stripGain ?? 1;
     this.cyber?.setTreeLook(look?.holoTreeGlow ?? 1, look?.holoTreeLines ?? 1);
     setWeatherSurface(g.snow * k, g.wet * k * wet, this.dimSky, list);
@@ -11876,8 +10745,6 @@ export class CityScene {
     if (follow === RITE_CAM.follow) this.camera.rotateY(-RITE_CAM.shift * this.riteSide * (ahead > 0 ? -1 : 1));
   }
 
-
-
   // 轉向建築：角色與鏡頭（第三人稱鏡頭在角色背後）
   // 沙灘躺椅（S132）躺著、咖啡廳坐墊（S133）坐著的時候
   private lying() {
@@ -12494,7 +11361,7 @@ export class CityScene {
     const { range } = WEAPONS[gun];
     const { origin, dir } = this.aimRay();
     // AI 城（2026-12-03 使用者）：智慧步槍的子彈轉向準心附近的目標（中間被牆擋就照原本的準心）
-    if (THEME.neon && gun === 'rifle') {
+    if (cityRuntime.theme.neon && gun === 'rifle') {
       const t = smartAim(origin, dir, this.cyberTargets(), range);
       const v = t && new THREE.Vector3(t.x - origin.x, t.y - origin.y, t.z - origin.z);
       if (v) {
@@ -12506,7 +11373,7 @@ export class CityScene {
         this.raycaster.far = Infinity;
       }
     }
-    const pierce = THEME.neon && gun === 'sniper'; // 磁軌砲穿牆：建築、基地、路燈樹木都不擋
+    const pierce = cityRuntime.theme.neon && gun === 'sniper'; // 磁軌砲穿牆：建築、基地、路燈樹木都不擋
     // 最先打到什麼：建築（three 的射線，順便拿到那一面的方向留彈孔）、人、車、細東西、地面
     this.raycaster.set(origin, dir);
     this.raycaster.far = range;
@@ -12692,12 +11559,12 @@ export class CityScene {
     this.flashAge = 0;
     if (gun !== 'rocket') {
       const from = this.muzzle();
-      this.addTracer(from, end, () => land.forEach((f) => f()), THEME.neon && (gun === 'pistol' || gun === 'sniper')); // AI 城的雷射手槍、磁軌砲是光束
+      this.addTracer(from, end, () => land.forEach((f) => f()), cityRuntime.theme.neon && (gun === 'pistol' || gun === 'sniper')); // AI 城的雷射手槍、磁軌砲是光束
       this.myShots.push([3, ...r2v(from), ...r2v(end)]); // 別人也看得到曳光彈（S206）
     }
     this.spend(gun, left);
     // 電漿加特林會過熱（AI 城）：過熱照換彈匣那套鎖 OVERHEAT_SECONDS（HUD 顯示冷卻中）
-    if (THEME.neon && gun === 'minigun') {
+    if (cityRuntime.theme.neon && gun === 'minigun') {
       const r = heatUp(Math.max(0, this.heat.v - HEAT_COOL * (now - this.heat.at)));
       this.heat = { v: r.heat, at: now };
       if (r.overheated) {
@@ -12790,7 +11657,7 @@ export class CityScene {
   }
 
   private spawnGrenade(pos: THREE.Vector3, vel: THREE.Vector3, ghost: boolean) {
-    const obj = gunModel('grenade', 1.5);
+    const obj = gunModel('grenade', 1.5, cityRuntime.theme.neon, this.gunKit);
     obj.position.copy(pos);
     this.scene.add(obj);
     this.grenades.push({ obj, pos, vel, fuse: GRENADE_FUSE, ghost });
@@ -12820,7 +11687,7 @@ export class CityScene {
         return false;
       }
       // AI 城的智慧榴彈：飛向 SEEK_RANGE 內最近的目標，貼上就爆（別人那份 ghost 照原本彈道，只是畫面）
-      if (THEME.neon && !g.ghost && seekStep(g.pos, g.vel, this.cyberTargets(), dt)) {
+      if (cityRuntime.theme.neon && !g.ghost && seekStep(g.pos, g.vel, this.cyberTargets(), dt)) {
         g.fuse = 0;
         return true;
       }
@@ -12946,7 +11813,7 @@ export class CityScene {
       return;
     }
     const obj = new THREE.Group();
-    const plasma = THEME.neon && how === 'rocket' && !police; // AI 城的電漿脈衝砲（玩家的火箭筒）：發光電漿球、炸得比較大
+    const plasma = cityRuntime.theme.neon && how === 'rocket' && !police; // AI 城的電漿脈衝砲（玩家的火箭筒）：發光電漿球、炸得比較大
     if (plasma) {
       // 白熱核心外面兩層疊加的洋紅、青光球（children[1]、[2] 照尾焰一樣每格閃）
       const orb = (r: number, color: string, opacity: number) => new THREE.Mesh(new THREE.SphereGeometry(r, 12, 8), new THREE.MeshBasicMaterial({ color, transparent: true, opacity, depthWrite: false, blending: THREE.AdditiveBlending }));
@@ -13188,7 +12055,7 @@ export class CityScene {
       obj = new THREE.Group();
       const core = new THREE.Mesh(this.tracerGeo, this.tracerCore);
       core.name = 'core';
-      const glow = new THREE.Sprite((this.tracerGlow ??= new THREE.SpriteMaterial({ map: this.glowMap, color: THEME.neon ? '#00f0ff' : '#ffc861', transparent: true, opacity: 0.45, depthWrite: false, blending: THREE.AdditiveBlending })));
+      const glow = new THREE.Sprite((this.tracerGlow ??= new THREE.SpriteMaterial({ map: this.glowMap, color: cityRuntime.theme.neon ? '#00f0ff' : '#ffc861', transparent: true, opacity: 0.45, depthWrite: false, blending: THREE.AdditiveBlending })));
       glow.scale.setScalar(0.2);
       glow.name = 'glow';
       obj.add(core, glow);
@@ -13455,7 +12322,7 @@ export class CityScene {
   private updateHeld() {
     if (this.cookCam.t > 0) { if (this.held) this.held.obj.visible = false; return; } // 料理鏡頭不拿槍（S186）
     const gun = this.cbRun || this.pilotUfo || this.homeSeated() || this.weapon === 'punch' || this.seaCombat?.active || this.seaPilot || this.kaiju || this.mode !== 'walk' || this.driving || this.inVehicle || this.dead !== null || this.inSanctuary() || this.lying() || this.inOfficeRoom || this.inHall || this.rebuildPlay ? null : this.weapon; // OFFICE（S162）不拿武器
-    const h = (this.held = swapHeld(this.scene, this.held, gun));
+    const h = (this.held = swapHeld(this.scene, this.held, gun, cityRuntime.theme.neon, this.gunKit));
     const fx = this.odmFx;
     if (fx) for (const b of fx.blades) b.visible = false;
     if (!h) return;
@@ -13563,7 +12430,7 @@ export class CityScene {
         return;
       }
     }
-    if (THEME.neon) this.impact(this.eye.clone().addScaledVector(look, WEAPONS[w].range * 0.6).setY(this.eye.y - 0.2), look.clone().negate(), 'metal'); // 義體重拳、能量臂刃揮出去冒電光
+    if (cityRuntime.theme.neon) this.impact(this.eye.clone().addScaledVector(look, WEAPONS[w].range * 0.6).setY(this.eye.y - 0.2), look.clone().negate(), 'metal'); // 義體重拳、能量臂刃揮出去冒電光
     const others = this.fighters().map(([id, p]) => ({ id, ...p.shown }));
     this.resThreats.push({ x: this.eye.x, z: this.eye.z, r: SCARE.melee }); // 打人嚇到旁邊的居民（S53）
     // 巨人的後頸（S188）：刀砍得到就一刀斃命（巨人那邊照距離再驗一次）
@@ -16750,7 +15617,7 @@ export class CityScene {
   private odmView() {
     if (this.odmFx) return this.odmFx;
     // AI 城（2026-12-03 使用者：光害）：落點、後頸標記不吃發光增益、淡一點，不再被泛光糊開
-    const glow = (color: string, opacity = 1) => noGlowGain(new THREE.MeshBasicMaterial({ color, transparent: true, opacity: THEME.neon ? opacity * 0.6 : opacity, depthWrite: false, fog: false }));
+    const glow = (color: string, opacity = 1) => noGlowGain(new THREE.MeshBasicMaterial({ color, transparent: true, opacity: cityRuntime.theme.neon ? opacity * 0.6 : opacity, depthWrite: false, fog: false }));
     const ropeGeo = new THREE.CylinderGeometry(1, 1, 1, 6, 1, true);
     ropeGeo.translate(0, 0.5, 0);
     ropeGeo.rotateX(Math.PI / 2); // 沿 +z 長，lookAt 對準釘點
@@ -16939,7 +15806,6 @@ export class CityScene {
       return Math.hypot(n.x - this.eye.x, n.z - this.eye.z) < LEVI_NEAR && feet > n.y + LEVI_ABOVE;
     });
   }
-
 
   private leviFlash: THREE.Mesh | null = null; // 自己旋轉斬的刀光（第一次轉才建）
 
@@ -19679,7 +18545,7 @@ export class CityScene {
       },
       playerAbducted: (destination) => {
         if (destination === 'void') this.enterVoidMode(true);
-        else if (destination === 'labor' && THEME.neon && this.laborFactory) this.enterLaborFactory(true);
+        else if (destination === 'labor' && cityRuntime.theme.neon && this.laborFactory) this.enterLaborFactory(true);
         else this.events.ufoAbductToAiCity?.(destination);
       }
     });
@@ -20700,7 +19566,7 @@ export class CityScene {
     fog.near = v.fogNear;
     fog.far = v.fogFar;
     // AI 城（S228）：走路的霧照光影設定；分項對照關掉霧時推到看不到
-    const look = v === WALK_VIEW ? FUTURE_WALK : FUTURE;
+    const look = v === WALK_VIEW ? cityRuntime.walkLook : cityRuntime.orbitLook;
     if (look && v === WALK_VIEW) [fog.near, fog.far] = [look.fogNear, look.fogFar];
     if (look && !look.fog) [fog.near, fog.far] = [5000, 6000];
   }
@@ -22392,7 +21258,7 @@ export class CityScene {
     if (!car) return null;
     if (car.lights) car.lights.visible = false;
     // 懸浮警車（S225）車身高度不一樣：閃燈放到車頂上（obj 剛建、還在原點，外框換回模型座標）
-    if (hoverKits.has(this.carKit![VEHICLES[variant]!]!)) {
+    if (isHoverCar(this.carKit![VEHICLES[variant]!]!)) {
       sirenY = new THREE.Box3().setFromObject(car.obj).max.y / CAR_SCALE + 0.05;
       // 底下一片青色光暈，看得出是浮在空中
       const glow = new THREE.Mesh(new THREE.PlaneGeometry(1.6, 3).rotateX(-Math.PI / 2), new THREE.MeshBasicMaterial({ map: this.glowMap, color: '#00f0ff', transparent: true, depthWrite: false, blending: THREE.AdditiveBlending }));
@@ -22437,7 +21303,7 @@ export class CityScene {
 
   // 警用直升機的樣子：機身往深藍混、旋翼不動
   private makeCopterModel(): HeliModel {
-    if (THEME.neon) return makeDropship(); // 賽博龐克：浮空運兵艇（S225）
+    if (cityRuntime.theme.neon) return makeDropship(); // 賽博龐克：浮空運兵艇（S225）
     const model = makeHeli(this.aircraft?.heli);
     model.obj.traverse((o) => {
       if (!(o instanceof THREE.Mesh) || model.rotor === o || model.rotor.children.includes(o)) return;
@@ -22638,7 +21504,7 @@ export class CityScene {
       c.heading = Math.atan2(target.x - c.x, target.z - c.z);
       const dist = Math.hypot(target.x - c.x, target.z - c.z);
       c.fire -= dt;
-      if (THEME.neon) {
+      if (cityRuntime.theme.neon) {
         // 賽博龐克：不發火箭，上一隊都倒了才在你附近放一隊高級武裝警察下來（2026-12-02 使用者）
         const P = this.police;
         // 先飛到你旁邊 DROPSHIP_SIDE、降到 DROPSHIP_ALT，停穩了才放人，放完再停 DROPSHIP_HOLD 秒才爬回去繞
@@ -23196,8 +22062,8 @@ export class CityScene {
     this.dropSuburbs();
     for (const o of this.vendProps) dropModel(this.scene, o);
     if (this.carKit) disposeKit(this.carKit);
-    disposeKit(gunKit);
-    gunKit = {};
+    disposeKit(this.gunKit);
+    this.gunKit = {};
     if (this.roadKit) disposeKit(this.roadKit);
     if (this.aircraft) disposeAircraft(this.aircraft);
     if (this.gondolaKit) disposeGondolaKit(this.gondolaKit);
@@ -23325,7 +22191,7 @@ export class CityScene {
 
     // 市政廣場（市中心）：市政大樓（S130 起開放，俯瞰點它開市政功能選單），路牌只寫名稱
     if (d.civic) {
-      if (THEME.neon) {
+      if (cityRuntime.theme.neon) {
         // 廣場主步道與兩側休息帶平貼於廣場，不佔用行走或工單用地。
         const [, stairs] = cityHallBodies();
         const centerX = d.x + d.width / 2;
@@ -23349,9 +22215,9 @@ export class CityScene {
           border.dispose();
         }
       }
-      const hall = THEME.neon ? makeFutureCityHall(d.depth / 2 - 0.24) : makeCityHall(); // AI 城（S227）：雙塔市政中心，占地同市政大樓
+      const hall = cityRuntime.theme.neon ? makeFutureCityHall(d.depth / 2 - 0.24) : makeCityHall(); // AI 城（S227）：雙塔市政中心，占地同市政大樓
       // 整棟不會動的方塊照材質合併（2026-11-30 效能：原本 93 塊各畫一次）；AI 城市政中心本來就只有三塊，而且牆與窗格玻璃的材質鍵一樣，合了玻璃會變牆
-      if (!THEME.neon) mergeStatic(hall);
+      if (!cityRuntime.theme.neon) mergeStatic(hall);
       hall.position.set(d.x + d.width / 2, PLATE_TOP, d.z + d.depth / 2);
       // 空中也是實體（2026-12-03 使用者：市政大樓應該要是實體）：合併前照每塊方塊的外框記柱狀碰撞，直升機、飛機、跳傘、手榴彈用
       hall.updateMatrixWorld(true);
@@ -23685,7 +22551,7 @@ export class CityScene {
       const mid = { x: (a.x + b.x) / 2, y: (a.y + b.y) / 2, z: (a.z + b.z) / 2 };
       // AI 城軌道梁兩側各一條線色光條（A 青綠、B 琥珀）
       const strip = (y: number, half: number) => {
-        if (THEME.neon) for (const side of [-half, half]) strips.push({ x: mid.x + Math.cos(ry) * side, y, z: mid.z - Math.sin(ry) * side, sx: 0.012, sy: 0.022, sz: seg, ry, rx });
+        if (cityRuntime.theme.neon) for (const side of [-half, half]) strips.push({ x: mid.x + Math.cos(ry) * side, y, z: mid.z - Math.sin(ry) * side, sx: 0.012, sy: 0.022, sz: seg, ry, rx });
       };
       if (suspended) strip(mid.y + SUSPENDED_BEAM_Y + SUSPENDED_BEAM_H * 0.5, 0.196);
       else if (mono) strip(mid.y - 0.07, MONORAIL_HALF + 0.006);
@@ -23723,8 +22589,8 @@ export class CityScene {
       // addDecor 只加入 city，不會像 addHigh 自動標圖層。
       elevated?.layers.enable(HIGH_LAYER);
     };
-    railBatch(lambert(THEME.neon ? '#40556d' : '#b8bcc2'), concrete, true);
-    if (rails.length) railBatch(lambert(THEME.neon ? '#23344a' : '#6b6f75'), rails);
+    railBatch(lambert(cityRuntime.theme.neon ? '#40556d' : '#b8bcc2'), concrete, true);
+    if (rails.length) railBatch(lambert(cityRuntime.theme.neon ? '#23344a' : '#6b6f75'), rails);
     if (strips.length) railBatch(new THREE.MeshBasicMaterial({ color: suspended ? '#f2c46d' : '#4cbbaa', toneMapped: false }), strips);
     unit.dispose();
     // 機場地下段：天花板（地面從下面看不到）、兩側牆、地下車站（比較寬、月台、天花板燈）
@@ -23776,7 +22642,7 @@ export class CityScene {
     const roofMat = lambert('#e7ebef');
     const postMat = lambert('#cfd4da');
     const green = lambert('#2f8a6e');
-    const canopyFrame = THEME.neon ? lambert('#97b2bf') : null;
+    const canopyFrame = cityRuntime.theme.neon ? lambert('#97b2bf') : null;
     const rail = lambert('#5c6670');
     const steps: Decor[] = [];
     // 車站：群組放在站中心、月台面高度，照行車方向轉；本地 z 是站座標 a、x 是 sign × b（月台那側）
@@ -23882,7 +22748,7 @@ export class CityScene {
         }
         // 月台底下的柱子（在外圍道路外緣外）
         for (const a of [-L + 0.4, L - 0.4]) box(0.3, st.floor, 0.3, 1.7, -st.floor / 2, a, postMat);
-        if (THEME.neon && r.guideway) this.addArrivalBoard(r, r.stations.indexOf(st), g, sign * mid, L * 0.45);
+        if (cityRuntime.theme.neon && r.guideway) this.addArrivalBoard(r, r.stations.indexOf(st), g, sign * mid, L * 0.45);
       }
       this.addHigh(g);
       if (st.transfer === 'stairs') this.addTransferSign(st);
@@ -23891,7 +22757,7 @@ export class CityScene {
       const el = document.createElement('div');
       el.className = 'city-peer-tag';
       const lineName = r.name ?? '環狀線';
-      const transfer = THEME.neon ? `${lineName} ${st.name}（轉乘${this.branch?.name ?? ''}）` : `${st.name}（轉乘八卦山支線）`;
+      const transfer = cityRuntime.theme.neon ? `${lineName} ${st.name}（轉乘${this.branch?.name ?? ''}）` : `${st.name}（轉乘八卦山支線）`;
       el.textContent = st.transfer ? transfer : `${lineName} ${st.name}`;
       const tag = new CSS2DObject(el);
       tag.position.set(st.entry.x, st.under ? 1.4 : RAIL_Y + 1.8, st.entry.z);
@@ -23902,7 +22768,7 @@ export class CityScene {
     this.addDecor(new THREE.BoxGeometry(1, 1, 1), deckMat, steps, true);
     const carLine = r.name ?? '環狀線';
     const lineColor = r.guideway === 'monorail' ? '#4cbbaa' : '#d9965b';
-    const routeMap = THEME.neon && r.guideway ? trainRouteMap(r, carLine, lineColor) : null;
+    const routeMap = cityRuntime.theme.neon && r.guideway ? trainRouteMap(r, carLine, lineColor) : null;
     const cars = trainsAt(r, 0).map(() => Array.from({ length: TRAIN_CARS }, (_, c) => this.makeTrainCar(c === 0, c === TRAIN_CARS - 1, r.guideway, routeMap && { line: carLine, color: lineColor, map: routeMap })));
     for (const train of cars) for (const car of train) this.addHigh(car.g);
     for (const o of this.city.children.slice(railStart)) if (!(o instanceof CSS2DObject)) markScenery(o, 'rail');
@@ -23919,9 +22785,9 @@ export class CityScene {
     const part = (w: number, h: number, d: number, x: number, y: number, z: number) => new THREE.BoxGeometry(w, h, d).translate(x, y, z);
     const L = TRAIN_CAR / 2;
     const white: THREE.BufferGeometry[] = [part(0.95, 0.13, TRAIN_CAR, 0, 0.185, 0)];
-    const glass: THREE.BufferGeometry[] = [part(THEME.neon ? 0.45 : 0.95, 0.05, TRAIN_CAR, 0, 0.775, 0)];
+    const glass: THREE.BufferGeometry[] = [part(cityRuntime.theme.neon ? 0.45 : 0.95, 0.05, TRAIN_CAR, 0, 0.775, 0)];
     const windowFrames: THREE.BufferGeometry[] = [];
-    if (THEME.neon) {
+    if (cityRuntime.theme.neon) {
       for (const side of [-1, 1]) {
         const shoulder = new THREE.Shape();
         shoulder.moveTo(side * 0.225, 0.75);
@@ -23951,7 +22817,7 @@ export class CityScene {
         const zc = (z1 + z2) / 2;
         white.push(part(0.03, 0.2, d, x, 0.35, zc), part(0.03, 0.05, d, x, 0.725, zc));
         glass.push(part(0.02, 0.25, d, x, 0.575, zc));
-        if (THEME.neon) {
+        if (cityRuntime.theme.neon) {
           windowFrames.push(part(0.032, 0.028, d, x, 0.449, zc), part(0.032, 0.026, d, x, 0.704, zc));
           for (const offset of [-1, 0, 1]) windowFrames.push(part(0.033, 0.25, 0.026, x, 0.575, zc + offset * (d / 2 - 0.015)));
         }
@@ -23959,20 +22825,20 @@ export class CityScene {
       }
       for (const z of [-TRAIN_DOOR_Z, TRAIN_DOOR_Z]) white.push(part(0.03, 0.05, TRAIN_DOOR_W, x, 0.725, z));
       // 線色帶：AI 城加寬成腰帶加窗下細線（A 青綠、B 琥珀橘），原城照舊一條細線
-      if (THEME.neon) {
+      if (cityRuntime.theme.neon) {
         greens.push(part(0.008, 0.11, TRAIN_CAR, sx * 0.479, 0.3, 0));
         lineGlow.push(part(0.008, 0.014, TRAIN_CAR, sx * 0.479, 0.43, 0));
       }
       else greens.push(part(0.006, 0.06, TRAIN_CAR, sx * 0.478, 0.33, 0));
     }
     for (const [is, z] of [[front, L - 0.015], [rear, -L + 0.015]] as const) {
-      if (!is || THEME.neon) continue;
+      if (!is || cityRuntime.theme.neon) continue;
       white.push(part(0.95, 0.2, 0.03, 0, 0.35, z), part(0.95, 0.05, 0.03, 0, 0.725, z));
       glass.push(part(0.95, 0.25, 0.02, 0, 0.575, z));
     }
     const g = new THREE.Group();
     g.rotation.order = 'YXZ';
-    if (THEME.neon && (front || rear)) {
+    if (cityRuntime.theme.neon && (front || rear)) {
       const cab = new THREE.Shape();
       if (suspended) {
         // B 車頭是圓角膠囊，肩線接入連續弧面。
@@ -24027,16 +22893,16 @@ export class CityScene {
       if (rear) end.rotation.y = Math.PI;
       g.add(end);
     }
-    const glassMat = new THREE.MeshLambertMaterial({ color: THEME.neon ? '#76c4de' : '#9fc4e0', transparent: true, opacity: THEME.neon ? 0.52 : 0.35, depthWrite: false });
+    const glassMat = new THREE.MeshLambertMaterial({ color: cityRuntime.theme.neon ? '#76c4de' : '#9fc4e0', transparent: true, opacity: cityRuntime.theme.neon ? 0.52 : 0.35, depthWrite: false });
     this.litEmissive(glassMat, '#5a5030');
-    const shellParts = THEME.neon ? white.map((geometry) => geometry.index ? geometry.toNonIndexed() : geometry) : white;
+    const shellParts = cityRuntime.theme.neon ? white.map((geometry) => geometry.index ? geometry.toNonIndexed() : geometry) : white;
     if (guideway === 'monorail') {
       const bogie = lambert('#35515d');
       for (const side of [-1, 1]) {
         g.add(new THREE.Mesh(part(0.06, 0.22, TRAIN_CAR * 0.74, side * 0.445, 0.065, 0), bogie));
       }
     }
-    const body = new THREE.Mesh(mergeGeometries(shellParts), lambert(suspended ? '#ece6da' : THEME.neon ? '#dfe5e8' : '#f1f3f5'));
+    const body = new THREE.Mesh(mergeGeometries(shellParts), lambert(suspended ? '#ece6da' : cityRuntime.theme.neon ? '#dfe5e8' : '#f1f3f5'));
     if (suspended) {
       const mounting = lambert('#294d5c');
       for (const z of [-L * 0.53, L * 0.53]) {
@@ -24045,24 +22911,24 @@ export class CityScene {
         g.add(new THREE.Mesh(part(0.35, 0.08, 0.19, 0, SUSPENDED_BEAM_Y - 0.1, z), mounting));
       }
     }
-    if (THEME.neon) {
+    if (cityRuntime.theme.neon) {
       new Set([...white, ...shellParts]).forEach((geometry) => geometry.dispose());
       g.add(new THREE.Mesh(mergeGeometries(windowFrames), lambert('#263b48')));
       windowFrames.forEach((geometry) => geometry.dispose());
     }
     body.castShadow = body.receiveShadow = true;
     // 線色：A 青綠、B 琥珀橘；AI 城夜裡腰帶帶點自發光，窗下細線是光條
-    const lineColor = suspended ? '#d9965b' : THEME.neon ? '#4cbbaa' : '#2f8a6e';
+    const lineColor = suspended ? '#d9965b' : cityRuntime.theme.neon ? '#4cbbaa' : '#2f8a6e';
     const lineBand = lambert(lineColor);
-    if (THEME.neon) lineBand.emissive.set(lineColor).multiplyScalar(0.4);
+    if (cityRuntime.theme.neon) lineBand.emissive.set(lineColor).multiplyScalar(0.4);
     if (lineGlow.length) {
       g.add(new THREE.Mesh(mergeGeometries(lineGlow), new THREE.MeshBasicMaterial({ color: suspended ? '#f2c46d' : '#64cbd3', toneMapped: false })));
       lineGlow.forEach((geometry) => geometry.dispose());
     }
     g.add(body, new THREE.Mesh(mergeGeometries(glass), glassMat), new THREE.Mesh(mergeGeometries(greens), lineBand), new THREE.Mesh(mergeGeometries(seats), lambert('#4f6d8a')));
     g.add(new THREE.Mesh(part(0.1, 0.01, TRAIN_CAR - 0.3, 0, 0.745, 0), new THREE.MeshBasicMaterial({ color: '#fffbe8' })));
-    const leafMat = lambert(THEME.neon ? '#a6c3ce' : '#e3e7eb');
-    const leafWindow = THEME.neon ? lambert('#355e73') : null;
+    const leafMat = lambert(cityRuntime.theme.neon ? '#a6c3ce' : '#e3e7eb');
+    const leafWindow = cityRuntime.theme.neon ? lambert('#355e73') : null;
     const leaves: TrainCar['leaves'] = [];
     for (const sx of [-1, 1]) for (const z of [-TRAIN_DOOR_Z, TRAIN_DOOR_Z]) for (const dz of [-1, 1]) {
       const m = new THREE.Mesh(new THREE.BoxGeometry(0.025, 0.45, TRAIN_DOOR_W / 2), leafMat);
@@ -24419,7 +23285,6 @@ export class CityScene {
     this.updateAvatar(move, dt);
   }
 
-
   private addAirport(ap: Airport) {
     const lambert = (color: string) => new THREE.MeshLambertMaterial({ color });
     const concrete = lambert('#b9b7ae');
@@ -24657,12 +23522,12 @@ export class CityScene {
     // S44-3：有零件時桿子與燈臂用 Kenney 的彎頭路燈（燈臂原本朝 −z，轉到 (dx, dz)），燈頭照舊貼在燈臂末端下面
     const reach = kit ? 0.5 : 0.45;
     const poleH = 2;
-    const poles: Decor[] = kit || (THEME.neon && this.cyberKit) ? [] : lamps.flatMap((l) => [
+    const poles: Decor[] = kit || (cityRuntime.theme.neon && this.cyberKit) ? [] : lamps.flatMap((l) => [
       { x: l.x, y: poleH / 2, z: l.z, sx: 0.07, sy: poleH, sz: 0.07 },
       { x: l.x + (l.dx * reach) / 2, y: poleH, z: l.z + (l.dz * reach) / 2, sx: l.dx ? reach : 0.05, sy: 0.05, sz: l.dz ? reach : 0.05 }
     ]);
     // 賽博龐克（S225）：燈桿燈泡換成 cyberpunkModel.ts 的套件霓虹路燈，這裡只留地上的光暈
-    const cyberLamps = THEME.neon && !!this.cyberKit?.has('Light_Street_1');
+    const cyberLamps = cityRuntime.theme.neon && !!this.cyberKit?.has('Light_Street_1');
     if (kit && !cyberLamps) this.addKit(kit.lamp, lamps.map((l) => ({ x: l.x, y: 0, z: l.z, sx: LAMP_SCALE, sy: LAMP_SCALE, sz: LAMP_SCALE, ry: Math.atan2(-l.dx, -l.dz) })));
     // 施工路障（S44-4，使用者要求）：施工中的建築門口旁邊擺一座混凝土護欄（貼著牆、平行）和兩個三角錐，不擋門口；只是裝飾、不擋人
     if (kit) {
@@ -24797,7 +23662,7 @@ export class CityScene {
     const downtown = this.downtownKit && this.models ? downtownSample({ buildings: shown, districts: layout.districts }) : undefined;
     this.downtownBuilding = downtown && !this.activeRebuild(downtown) ? downtown : undefined;
     // AI 城八系列模組（S227）：代表街廓（?future=all 整城）的完工建築；擺盪重蓋過的照重蓋的畫
-    this.futureSet = THEME.neon ? futureBuildings({ buildings: shown, districts: layout.districts }, FUTURE_SCOPE, this.downtownBuilding?.key) : new Map();
+    this.futureSet = cityRuntime.theme.neon ? futureBuildings({ buildings: shown, districts: layout.districts }, FUTURE_SCOPE, this.downtownBuilding?.key) : new Map();
     for (const b of shown) if (this.futureSet.has(b.key) && this.activeRebuild(b)) this.futureSet.delete(b.key);
     this.addBuildings(shown, layout.districts);
     this.paint();
@@ -24805,7 +23670,7 @@ export class CityScene {
     this.cyber?.dispose();
     // 纜線照全部大樓拉（S227 系列大樓占地是地塊九成、高度照樓層；shortcut: 不看系列的退縮，高樓上段可能懸空一點）
     const seriesFoot = (b: Building) => (this.futureSet.has(b.key) ? { hx: b.size * 0.45, hz: b.size * 0.45, roof: b.builtFloors * FLOOR_HEIGHT } : null);
-    this.cyber = THEME.neon
+    this.cyber = cityRuntime.theme.neon
       ? makeCyberCity({ ...layout, buildings: shown.filter((b) => b !== this.downtownBuilding && !this.futureSet.has(b.key)) }, this.cyberKit, PLATE_TOP, { ...layout, buildings: shown }, seriesFoot)
       : null;
     if (this.cyber) this.scene.add(this.cyber.root);
@@ -25827,7 +24692,7 @@ export class CityScene {
       const a = opts.accent;
       if (a) ensureGlassIds(geo); // addModels 已在原始幾何算過（clone 帶著）；重蓋的切片幾何在這裡補
       if (a) geo.setAttribute('instanceAccent', new THREE.InstancedBufferAttribute(new Float32Array(a.colors.flatMap((c) => [c.r, c.g, c.b])), 3));
-      dimInShader(mat as THREE.MeshLambertMaterial, this.dimSky, a && { cells: a.cells, flipY: a.flipY });
+      dimInShader(mat as THREE.MeshLambertMaterial, this.dimSky, cityRuntime.theme, this.windowNight, a && { cells: a.cells, flipY: a.flipY });
     }
     const mesh = this.addDecor(
       geo,
@@ -25898,7 +24763,7 @@ export class CityScene {
         const off = this.dimmed.has(b.key);
         if (dim) dim.setX(i, off ? 1 : 0);
         else if (off) c.lerp(sky, DIM_MIX);
-        if (!off && this.hovered === b.key && !THEME.neon) c.multiplyScalar(HOVER_GAIN); // AI 城準心對到的不再加亮（2026-12-03 使用者：光害，取消準心的發光）
+        if (!off && this.hovered === b.key && !cityRuntime.theme.neon) c.multiplyScalar(HOVER_GAIN); // AI 城準心對到的不再加亮（2026-12-03 使用者：光害，取消準心的發光）
         mesh.setColorAt(i, c);
       });
       mesh.instanceColor!.needsUpdate = true;
@@ -27220,7 +26085,7 @@ export class CityScene {
 
   /** 這格會不會走泛光（`renderNeon`）；客廳電視要在畫布挖透明洞，泛光的中間圖沒有透明，電視亮著時照舊直接畫 */
   private bloomsNow() {
-    return THEME.neon && (FUTURE || RENDER_OPTIONS.bloom) && !this.tvHole.visible;
+    return cityRuntime.theme.neon && (cityRuntime.orbitLook || RENDER_OPTIONS.bloom) && !this.tvHole.visible;
   }
   private updateFutureDistrict(t: number) {
     const layout = this.layout;
@@ -27279,7 +26144,7 @@ export class CityScene {
     if (!c.group.parent) this.scene.add(c.group);
     this.cullFrustum.setFromProjectionMatrix(this.cullMatrix.multiplyMatrices(this.camera.projectionMatrix, this.camera.matrixWorldInverse));
     c.apply([this.city, this.suburbGroup, this.cyber?.root ?? null], this.cullFrustum, WALK_CULL_MARGIN, {
-      from: this.camera.position, far: FUTURE ? fog.far * 1.35 : fog.far, tallFar: FUTURE ? this.camera.far : Infinity, tall: 12
+      from: this.camera.position, far: cityRuntime.orbitLook ? fog.far * 1.35 : fog.far, tallFar: cityRuntime.orbitLook ? this.camera.far : Infinity, tall: 12
     });
   }
 
@@ -27287,8 +26152,8 @@ export class CityScene {
     const fog = this.scene.fog;
     if (!(fog instanceof THREE.Fog) || this.mode !== 'walk') return [];
     // AI 城的霧（S228）是距離＋高度霧、到 fog.far 約九成：低的東西多放 35% 才藏，高樓（頂端 12 以上）只照鏡頭最遠距離，遠方塔頂不會突然跳出來
-    const far = FUTURE ? fog.far * 1.35 : fog.far;
-    const tallFar = FUTURE ? this.camera.far : Infinity;
+    const far = cityRuntime.orbitLook ? fog.far * 1.35 : fog.far;
+    const tallFar = cityRuntime.orbitLook ? this.camera.far : Infinity;
     const cam = this.camera.position;
     // 名單不用每格重算（走一遍場景每格約 2.5 ms）：鏡頭動超過 FOG_CULL_MOVE、過了 FOG_CULL_EVERY 毫秒、或霧變了才重算；
     // 其他格沿用，只藏當下還看得見的（畫完照樣放回）。剛進霧裡的最多晚一點才出現，那裡是霧的盡頭、幾乎全是天空色
@@ -27688,15 +26553,12 @@ export class CityScene {
     this.slowSecs = slowStep(this.slowSecs, this.fps, walking && now - this.walkSince > SLOW_SETTLE && !qualityManual());
     if (this.slowSecs < SLOW_SECONDS) return;
     this.slowSecs = 0;
-    const next = lowerQuality(QUALITY);
+    const next = lowerQuality(cityRuntime.quality);
     if (!next) return;
-    QUALITY = next;
+    applyLiveQuality(next);
     saveQuality(next);
     // 能當場換的先換：像素倍率、泛光、地面倒影；局部光數量烤在著色器裡，重新整理後才少
     this.renderer.setPixelRatio(Math.min(window.devicePixelRatio, QUALITY_PIXEL[next]));
-    const live = next === 'low' ? { bloom: false, reflection: 0 } : {};
-    if (FUTURE) Object.assign(FUTURE, live);
-    if (FUTURE_WALK) Object.assign(FUTURE_WALK, live);
     this.events.qualityDrop?.(next);
   }
 }

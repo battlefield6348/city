@@ -1,7 +1,8 @@
 import * as THREE from 'three';
 import { GLTFLoader, type GLTF } from 'three/examples/jsm/loaders/GLTFLoader.js';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { CityScene, setCityTheme } from './CityScene';
+import { CityScene } from './CityScene';
+import { setCityTheme } from './cityRuntime';
 import { CitySkyUfo } from './citySkyUfo';
 import { CITY_THEMES } from './cityThemes';
 import { createWildlifeWorld } from './cityWildlife';
