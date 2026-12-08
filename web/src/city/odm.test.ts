@@ -62,10 +62,11 @@ describe('定錨後的動作（2026-12-07）', () => {
   const anchor = { x: 0, y: 20, z: 0 };
   const at = { x: 0, y: 10, z: 10 }; // 釘點在 -z 方向上方
   const zero = { x: 0, y: 0, z: 0 };
-  it('不按 W：不往釘點拉，只剩單擺；按 W 往釘點拉', () => {
-    const idle = stepOdm(at, zero, anchor, 15, { steer: null, reel: false, pull: false }, 0.1);
+  it('沒按 W／A／D：原本在飛也停在原地；按 W 往釘點拉', () => {
+    const idle = stepOdm(at, { x: 5, y: -3, z: 2 }, anchor, 15, { steer: null, reel: false, pull: false }, 0.1);
     const pull = stepOdm(at, zero, anchor, 15, { steer: null, reel: false, pull: true }, 0.1);
-    expect(idle.vel.z).toBeCloseTo(0, 6);
+    expect(idle.vel).toEqual(zero);
+    expect(idle.pos).toEqual(at);
     expect(pull.vel.z).toBeLessThan(-0.5);
   });
   it('A／D：沿跟繩子垂直的方向往左／右擺，繩長不變長', () => {
@@ -74,6 +75,20 @@ describe('定錨後的動作（2026-12-07）', () => {
     expect(r.vel.x).toBeGreaterThan(0.5);
     expect(l.vel.x).toBeLessThan(-0.5);
     expect(dist(r.pos, anchor)).toBeLessThanOrEqual(15 + 1e-6);
+  });
+  it('W 直線飛向釘點（原本的橫向速度與重力不帶弧線，2026-12-08）', () => {
+    let s = { pos: at, vel: { x: 6, y: -4, z: 0 }, rope: 15 };
+    for (let i = 0; i < 20; i++) s = stepOdm(s.pos, s.vel, anchor, s.rope, { steer: null, reel: false, pull: true }, 0.05);
+    expect(Math.abs(s.pos.x)).toBeLessThan(1e-9); // 一直在 at→釘點 這條線上
+    expect(s.pos.y - 10).toBeCloseTo(-(s.pos.z - 10), 6);
+    expect(s.pos.z).toBeLessThan(at.z - 1);
+  });
+  it('A／D 繞釘點圓周運動：跟釘點距離不變（2026-12-08）', () => {
+    const r0 = dist(at, anchor);
+    let s = { pos: at, vel: zero, rope: 15 };
+    for (let i = 0; i < 60; i++) s = stepOdm(s.pos, s.vel, anchor, s.rope, { steer: null, reel: false, pull: false, swing: { x: 1, y: 0, z: 0 } }, 0.05);
+    expect(dist(s.pos, anchor)).toBeCloseTo(r0, 3);
+    expect(Math.abs(s.pos.x)).toBeGreaterThan(3);
   });
 });
 

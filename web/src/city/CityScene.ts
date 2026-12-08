@@ -15861,7 +15861,7 @@ export class CityScene {
       // 沒繩子站在地上、頂上不噴氣（Shift 在地上是跑步：落地滑行時按著 Shift 會一直往前噴、回不到走路，2026-11-27 使用者回報）
       const gas = (this.keys.has('ShiftLeft') || this.keys.has('ShiftRight')) && !standing ? look : null;
       gasOn = !!gas || (!!o.anchor && this.keys.has('Space'));
-      // 定錨後（2026-12-07 使用者）：W（或空白鍵）往釘點拉、A／D 繞釘點往左／右擺、都不按就單擺；WASD 不再當空中微調
+      // 定錨後（2026-12-07／08 使用者）：W（或空白鍵）直線飛向釘點、A／D 繞釘點圓周往左／右、都不按停在原地；WASD 不再當空中微調
       const reel = !!o.anchor && this.keys.has('Space');
       const swing = o.anchor && st ? { ...moveDir(look, 0, st), y: 0 } : null;
       const r = stepOdm({ x: pos.x, y: feet, z: pos.z }, o.vel, o.anchor && { x: o.anchor.x, y: o.anchor.y - EYE_HEIGHT, z: o.anchor.z }, o.rope, { steer: o.anchor ? null : steer, reel, pull: fw > 0 || reel, swing, gas }, dt);
