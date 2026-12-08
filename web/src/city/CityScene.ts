@@ -295,7 +295,7 @@ const TITAN_GONE_MS = 1500; // 巨人變身的音樂（S188）：別人的巨人
 import { inPolygon, roadDist, siteToWorld, underLowDeck } from './suburbs';
 import { FOREST_DEPTH, nearCoach, titanWallFor, WALL_GAP, wallBoxes as titanWallBoxes, type TitanWall } from './titanWall';
 import { makeTitanWall, setGateState, type GateState } from './titanWallModel';
-import { createRaid, GATE_HP, packRaid, parseRaid, raidFromView, raidOfPeer, raidPeerId, raidSpawns, hitRaidTitan, stepRaid, type Raid, type RaidView, type RaidWire } from './titanRaid';
+import { createRaid, GATE_HP, packRaid, parseRaid, raidAttackHits, raidFromView, raidOfPeer, raidPeerId, raidSpawns, hitRaidTitan, stepRaid, stompedBy, SMASH_HURT_R, STRIKE_R, VENT_R, type Raid, type RaidAttack, type RaidView, type RaidWire } from './titanRaid';
 import { giantTrees, treeBoxes as trunkBoxes, type GiantTree } from './giantForest';
 import { makeGiantForest } from './giantForestModel';
 import { CAR_GAP as TRAIN_GAP, CAR_LEN as TRAIN_CAR, CARS as TRAIN_CARS, atRailExit, doorsOpen, FLOOR, PLAT_IN, PLAT_OUT, PLATFORM_LEN, mountainBranch, nextRailStop, railArrival, railFor, railPose, RAIL_Y, type Rail, STAIR_OUT, type Station, stationFloor, suspendedBranch, TRAIN_LEN as TRAIN_LEN_ALL, trainOver, trainsAt, TRANSFER_GAP, UNDER_Y } from './rail';
@@ -590,6 +590,9 @@ const NPC_VENT_EVERY = 7; // 幾秒爆發一次
 const TITAN_GROW = 1.5; // 巨人變身後幾秒長到原大（S188）
 const SHAKE = 0.035; // 爆炸在旁邊時鏡頭震多大（弧度，越遠越小）
 const RAID_SMASH_R = 1.2; // 攻城巨人拆樓的爆炸半徑（加上那棟占地一半，只倒那棟與貼著的）
+// 攻城巨人打到玩家扣多少（S233）：蒸氣爆發與拆樓噴到的、拍打、踩踏；踩踏每 RAID_STOMP_EVERY 秒最多一次
+const RAID_HURT = { vent: 60, smash: 60, strike: 80, stomp: 40 } as const;
+const RAID_STOMP_EVERY = 1.5;
 const RAID_TITAN_NAME = '巨人';
 const GATE_SHAKE_RANGE = 30; // 離城門多近感覺得到巨人撞門
 const SHAKE_RANGE = 5; // 多遠以內會震
@@ -15551,6 +15554,9 @@ export class CityScene {
   private raidGateHp: number[] = [];
   private raidLastId: number | null = null; // 看過的最大巨人編號；第一次收到不敲鐘（晚進城的人看到的是已經在的巨人）
   private raidSpawnPoints: { x: number; z: number }[] | null = null;
+  private raidSeq: number | null = null; // 看過的最大攻擊流水號（S233）；第一次收到的不算（晚進城的人不被剛才那下打到）
+  private raidStompCd = 0;
+  private raidRings = new Map<number, THREE.Mesh>(); // 拍打蓄力中：落點的紅圈（巨人編號 → 圈）
   private wallView: THREE.Group | null = null;
   setScoutUniform(on: boolean) {
     this.scoutUniform = on;
@@ -16119,16 +16125,20 @@ export class CityScene {
   private updateRaid(dt: number) {
     const tw = this.titanWall!;
     if (this.trafficHost) {
-      this.raid ??= this.raidView ? raidFromView(this.raidView, Date.now() | 0, tw, this.raidLastId ?? 0) : createRaid(Date.now() | 0, tw.gates.length);
+      this.raid ??= this.raidView ? raidFromView(this.raidView, Date.now() | 0, tw, this.raidLastId ?? 0, this.raidSeq ?? 0) : createRaid(Date.now() | 0, tw.gates.length);
       const targets = this.layout!.buildings.filter((b) => b.builtFloors > 0 && !this.collapses.has(b.key)).map((b) => ({ key: b.key, x: b.x, z: b.z }));
       this.raidSpawnPoints ??= raidSpawns(tw, FOREST_DEPTH * 0.6);
-      for (const e of stepRaid(this.raid, dt, { wall: tw, spawns: this.raidSpawnPoints, targets })) {
-        if (e.kind !== 'smash') continue;
-        const b = this.layout!.buildings.find((q) => q.key === e.key);
-        if (!b) continue;
+      // titanBlast 一律震，主機離得遠不該震
+      const blast = (x: number, z: number, r: number) => {
         const calm = this.shake;
-        this.titanBlast(new THREE.Vector3(b.x, this.groundAt(b, 0), b.z), RAID_SMASH_R, true);
-        if (Math.hypot(this.eye.x - b.x, this.eye.z - b.z) > GATE_SHAKE_RANGE) this.shake = calm; // titanBlast 一律震，主機離得遠不該震
+        this.titanBlast(new THREE.Vector3(x, this.groundAt({ x, z }, 0), z), r, true);
+        if (Math.hypot(this.eye.x - x, this.eye.z - z) > GATE_SHAKE_RANGE) this.shake = calm;
+      };
+      for (const e of stepRaid(this.raid, dt, { wall: tw, spawns: this.raidSpawnPoints, targets, players: this.raidPlayers() })) {
+        if (e.kind === 'smash') {
+          const b = this.layout!.buildings.find((q) => q.key === e.key);
+          if (b) blast(b.x, b.z, RAID_SMASH_R);
+        } else if (e.kind === 'attack' && e.attack.kind !== 'smash') blast(e.attack.x, e.attack.z, e.attack.kind === 'vent' ? VENT_R : STRIKE_R); // 倒樓照 cl 送給大家
       }
       this.refreshRaidView(this.raid);
     } else if (this.raid) this.raid = null; // 不是主機了：之後照主機送的畫
@@ -16136,6 +16146,93 @@ export class CityScene {
       this.raidTick = 0;
       this.showRaid();
     }
+    this.raidStomp(dt);
+  }
+
+  // 主機給 stepRaid 的玩家（S233）：自己與別人，走路（含盪鉤索、騎馬）、活著的；y 是離地多高
+  private raidPlayers() {
+    const out: { x: number; z: number; y: number }[] = [];
+    if (this.mode === 'walk' && this.dead === null && !this.inHome()) {
+      const me = this.driving ? this.driving.state : this.eye;
+      out.push({ x: me.x, z: me.z, y: this.driving ? 0 : Math.max(0, this.feet() - this.groundAt(me, 0)) });
+    }
+    for (const [id, p] of this.peers) {
+      if (id < 0 || p.kaiju || p.state.pose === 'die' || (p.state.mode !== 'walk' && p.state.mode !== 'drive')) continue;
+      out.push({ x: p.shown.x, z: p.shown.z, y: p.state.mode === 'drive' ? 0 : Math.max(0, p.lift) });
+    }
+    return out;
+  }
+
+  // 攻城巨人出手（S233，主機與別人都照 raidView 的 a）：冒蒸氣、火球（主機的已由 titanBlast 炸過），打到自己就扣血
+  private raidStrike(a: RaidAttack) {
+    const g = this.groundAt(a, 0);
+    const at = new THREE.Vector3(a.x, g + a.y, a.z);
+    if (a.kind === 'vent') {
+      this.titanSteam(at, 30, VENT_R);
+      if (!this.raid) this.ventFx(at, VENT_R);
+    } else if (a.kind === 'smash') this.titanSteam(at, 16, SMASH_HURT_R + 2);
+    else if (!this.raid) this.boom(at, STRIKE_R);
+    const near = Math.hypot(this.eye.x - a.x, this.eye.z - a.z);
+    if (near < GATE_SHAKE_RANGE) this.shake = Math.max(this.shake, SHAKE * (1 - near / GATE_SHAKE_RANGE));
+    const me = this.driving ? this.driving.state : this.eye;
+    const y = this.driving ? 0 : this.feet() - this.groundAt(me, 0);
+    if (raidAttackHits(a, { x: me.x, z: me.z, y })) this.raidHurt(RAID_HURT[a.kind], a.kind === 'strike' ? 'swat' : 'titan');
+  }
+
+  // 被攻城巨人打到（S233）：騎馬時蒸氣、拍打直接陣亡（同開車被炸），踩踏不算；聖地、住家、看面板、死掉不算
+  private raidHurt(damage: number, how: KillHow, stomp = false) {
+    if (this.dead !== null || this.mode !== 'walk' || this.paused || this.inHome()) return;
+    const kill: Kill = { by: null, how };
+    if (this.driving) {
+      if (!stomp) this.dieInCar(kill);
+      return;
+    }
+    if (!this.canFight()) return;
+    this.hp = Math.max(0, this.hp - damage);
+    this.hurtAt = performance.now() / 1000;
+    this.events.hp(this.hp, true);
+    this.shake = Math.max(this.shake, SHAKE);
+    if (!this.hp) this.die('hit', kill);
+  }
+
+  // 踩踏（S233）：每個人照畫出來的巨人自己算；在地上走路的人（盪鉤索、跳起來、頂樓、騎馬的不算）
+  private raidStomp(dt: number) {
+    this.raidStompCd = Math.max(0, this.raidStompCd - dt);
+    const v = this.raidView;
+    if (!v || this.raidStompCd > 0 || this.driving || this.odm || this.tower || this.jumpY > 0.3) return;
+    const shown = v.titans.map((t) => ({ ...t, ...(this.peers.get(raidPeerId(t.id))?.shown ?? t) }));
+    if (stompedBy(shown, this.eye) === null) return;
+    this.raidStompCd = RAID_STOMP_EVERY;
+    this.raidHurt(RAID_HURT.stomp, 'stomp', true);
+  }
+
+  // 蓄力預警（S233）：蒸氣是巨人全身冒煙，拍打是落點一圈紅
+  private raidWarn(windups: NonNullable<RaidView['windups']>) {
+    const live = new Set<number>();
+    for (const w of windups) {
+      const p = this.peers.get(raidPeerId(w.id))?.shown;
+      if (w.kind === 'vent') {
+        if (p) this.titanSteam({ x: p.x, y: this.groundAt(p, 0), z: p.z }, 3, 3);
+        continue;
+      }
+      live.add(w.id);
+      let ring = this.raidRings.get(w.id);
+      if (!ring) {
+        ring = new THREE.Mesh(new THREE.RingGeometry(STRIKE_R * 0.85, STRIKE_R, 40), new THREE.MeshBasicMaterial({ color: '#ff3b2f', transparent: true, opacity: 0.8, depthWrite: false, side: THREE.DoubleSide }));
+        ring.rotation.x = -Math.PI / 2;
+        this.scene.add(ring);
+        this.raidRings.set(w.id, ring);
+      }
+      ring.position.set(w.x, this.groundAt(w, 0) + 0.06, w.z);
+    }
+    for (const [id, ring] of this.raidRings) if (!live.has(id)) this.dropRaidRing(id, ring);
+  }
+
+  private dropRaidRing(id: number, ring: THREE.Mesh) {
+    ring.removeFromParent();
+    ring.geometry.dispose();
+    (ring.material as THREE.Material).dispose();
+    this.raidRings.delete(id);
   }
 
   // 照 raidView 放假巨人、換城門樣子；城門被打（耐久變少）而且人在附近就震一下
@@ -16152,6 +16249,11 @@ export class CityScene {
     }
     for (const id of this.raidShown) if (!seen.has(id)) this.removePeer(id);
     this.raidShown = seen;
+    this.raidWarn(v?.windups ?? []);
+    // 新出手的（流水號比看過的大）：第一次收到的不算
+    const attacks = v?.attacks ?? [];
+    if (this.raidSeq !== null) for (const a of attacks) if (a.seq > this.raidSeq) this.raidStrike(a);
+    if (v) this.raidSeq = Math.max(this.raidSeq ?? 0, ...attacks.map((a) => a.seq));
     // 新一波：城牆上敲三聲鐘、畫面提示（S232-3）
     if (v) {
       const fresh = v.titans.filter((t) => this.raidLastId !== null && t.id > this.raidLastId).length;
@@ -22187,6 +22289,7 @@ export class CityScene {
     if (this.cyberKit) disposeCyberKit(this.cyberKit);
     if (this.downtownKit) disposeKit({ downtown: this.downtownKit.meshes });
     if (this.medievalKit) disposeKit(this.medievalKit);
+    for (const [id, ring] of this.raidRings) this.dropRaidRing(id, ring);
     this.lowRes?.dispose();
     this.culler?.dispose();
     this.walkCuller?.dispose();
