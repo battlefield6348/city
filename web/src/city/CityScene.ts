@@ -20883,9 +20883,8 @@ export class CityScene {
     }
     // 按住不放時系統會連發 keydown：切換類的鍵只認第一下，不然 F 會上車下車一直切
     if (e.repeat && ['KeyQ', 'KeyV', 'KeyF', 'KeyR', 'KeyI', 'KeyP'].includes(e.code)) return;
-    // 立體機動裝置（2026-12-07 使用者）：Q 射繩、定錨中再按一下收繩；這時 Q 不回俯瞰
-    if (e.code === 'KeyQ' && this.odmGear() && this.dead === null) { if (this.odm?.anchor) this.releaseHook(); else this.fireHook(); }
-    else if (e.code === 'KeyQ') { this.exitPilotUfo(); this.exitWalk(); }
+    // 立體機動裝置只用右鍵射繩（2026-12-08 使用者：Q 射繩跟 Q 回俯瞰衝突，拿掉）
+    if (e.code === 'KeyQ') { this.exitPilotUfo(); this.exitWalk(); }
     // 死掉期間只能 Q 回俯瞰
     else if (this.dead !== null) return;
     // 飛行中不切：飛行目的地是起飛時照視角算好的，落地會跳一下
