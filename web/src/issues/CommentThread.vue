@@ -4,7 +4,7 @@ import { NButton, NPopconfirm, NSpace, useMessage } from 'naive-ui';
 
 import { api } from '@/api/client';
 import MentionInput from '@/issues/MentionInput.vue';
-import { leftEditor } from '@/issues/blurSave';
+import { keepFocus, leftEditor } from '@/issues/blurSave';
 import { renderMarkdown } from '@/issues/markdown';
 import { handleAttachmentClick } from '@/issues/attachments';
 import { useAttachmentImages } from '@/issues/attachmentImages';
@@ -57,7 +57,8 @@ watch(
 watch(() => props.refresh, load);
 
 async function post() {
-  if (!draft.value.trim()) return;
+  // Ctrl+Enter 繞過按鈕的停用：送出中、上傳中（佔位文字還在）都不送
+  if (!draft.value.trim() || posting.value || uploading.value > 0) return;
   const key = props.issueKey;
   posting.value = true;
   try {
@@ -73,33 +74,39 @@ async function post() {
   }
 }
 
-function startEdit(c: Comment) {
+async function startEdit(c: Comment) {
+  // 改 A 時直接按 B 的「編輯」：A 失焦存檔先跑完；失敗就留在 A，草稿不被 B 蓋掉
+  if (savingEdit) await savingEdit;
+  if (editingId.value !== null) return;
   editingId.value = c.id;
   editDraft.value = c.body;
 }
 
-// 沒改就直接結束編輯；儲存中不重送（失焦和按「儲存」可能接連觸發）
-let savingEdit = false;
-async function saveEdit(c: Comment) {
-  if (editDraft.value === c.body) {
+// 沒改就直接結束編輯；儲存中不重送（失焦和按「儲存」可能接連觸發）；上傳中不存（佔位文字還在）
+// 存的時候又繼續打字的話，回來時草稿跟送出的不一樣，留在編輯（不然新打的字會不見）
+let savingEdit: Promise<void> | null = null;
+function saveEdit(c: Comment) {
+  if (editingId.value !== c.id || savingEdit || uploading.value > 0) return;
+  const sent = editDraft.value;
+  if (sent === c.body) {
     editingId.value = null;
     return;
   }
-  if (savingEdit) return;
-  savingEdit = true;
-  try {
-    Object.assign(c, await api<Comment>('PATCH', `/comments/${c.id}`, { body: editDraft.value }));
-    editingId.value = null;
-  } catch (e) {
-    message.error((e as Error).message);
-  } finally {
-    savingEdit = false;
-  }
+  savingEdit = (async () => {
+    try {
+      Object.assign(c, await api<Comment>('PATCH', `/comments/${c.id}`, { body: sent }));
+      if (editingId.value === c.id && editDraft.value === sent) editingId.value = null;
+    } catch (e) {
+      message.error((e as Error).message);
+    } finally {
+      savingEdit = null;
+    }
+  })();
 }
 
 // 編輯中的留言失去焦點就存（S241，使用者要求不用捲到下面按儲存）；上傳中、內容清空時不存，留在編輯讓人處理
 function onEditBlur(e: FocusEvent, c: Comment) {
-  if (editingId.value === c.id && leftEditor(e) && uploading.value === 0 && editDraft.value.trim()) saveEdit(c);
+  if (leftEditor(e) && editDraft.value.trim()) saveEdit(c);
 }
 
 async function remove(c: Comment) {
@@ -122,6 +129,12 @@ const draftInput = attach.on(draft);
 const editInput = attach.on(editDraft);
 // 留言裡的附件圖片用 blob 補上（原本留言沒接、只顯示替代文字）；編輯完回到檢視時 div 是新的，所以 editingId 也要算
 const root = ref<HTMLElement | null>(null);
+// 上傳中點到別處沒存：傳完時焦點已經不在編輯區就補存
+watch(uploading, (n) => {
+  const box = root.value?.querySelector('[data-editing]');
+  const c = comments.value.find((x) => x.id === editingId.value);
+  if (n === 0 && c && box && !box.contains(document.activeElement) && editDraft.value.trim()) saveEdit(c);
+});
 useAttachmentImages(root, () => `${editingId.value}|${comments.value.map((c) => c.body).join('\u0000')}`);
 const html = computed(() => new Map(comments.value.map((c) => [c.id, renderMarkdown(c.body)])));
 function onBodyClick(e: MouseEvent) {
@@ -152,7 +165,7 @@ const fmt = (s: string) => new Date(s).toLocaleString('zh-TW', { hour12: false }
           </n-popconfirm>
         </n-space>
       </n-space>
-      <div v-if="editingId === c.id" @focusout="onEditBlur($event, c)">
+      <div v-if="editingId === c.id" data-editing @focusout="onEditBlur($event, c)" @mousedown="keepFocus">
         <mention-input v-model:value="editDraft" autofocus escape v-on="editInput" @submit="saveEdit(c)" @escape="editingId = null" />
         <n-space style="margin-top: 6px" align="center">
           <n-button size="small" type="primary" :disabled="uploading > 0" @click="saveEdit(c)">{{ uploading ? '上傳中…' : '儲存' }}</n-button>

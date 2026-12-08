@@ -46,22 +46,26 @@ onMounted(() => {
   ta?.setSelectionRange(ta.value.length, ta.value.length);
 });
 
+// 選單開著而且有人可選（email 後面那種沒人可選的不算）
+const picking = () => shown.value && options.value.some((o) => filter(pattern.value, o));
+
 function onKey(e: KeyboardEvent) {
+  // 選字中的 Esc 也要擋：抽屜看的是 e.code，不看 isComposing，會整個關掉
+  if (e.key === 'Escape' && props.escape) e.stopPropagation();
   if (e.isComposing) return;
-  if (e.key === 'Enter' && (e.ctrlKey || e.metaKey) && !shown.value) {
+  if (e.key === 'Enter' && (e.ctrlKey || e.metaKey) && !picking()) {
     e.preventDefault();
     emit('submit');
-  } else if (e.key === 'Escape' && props.escape) {
-    e.stopPropagation();
-    // 成員選單開著時 Esc 只當成不選人，不取消整個編輯
-    if (!shown.value) emit('escape');
+  } else if (e.key === 'Escape' && props.escape && !picking()) {
+    // 有人可選時 Esc 只當成不選人，不取消整個編輯
+    emit('escape');
   }
 }
 
 // 選單開著但沒有可選的人時，Enter、上下鍵照一般輸入框走（NMention 會吃掉換行）：在外層 capture 擋住，不讓事件到它手上
 function onKeydown(e: KeyboardEvent) {
   if (!shown.value || e.isComposing || !['Enter', 'ArrowUp', 'ArrowDown'].includes(e.key)) return;
-  if (!options.value.some((o) => filter(pattern.value, o))) e.stopPropagation();
+  if (!picking()) e.stopPropagation();
 }
 </script>
 

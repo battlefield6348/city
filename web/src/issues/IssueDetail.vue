@@ -5,7 +5,7 @@ import IssueTypeHelp from '@/guide/IssueTypeHelp.vue';
 import IssueDetailRow from './IssueDetailRow.vue';
 import IssueSectionHeading from './IssueSectionHeading.vue';
 import MentionInput from './MentionInput.vue';
-import { leftEditor } from './blurSave';
+import { keepFocus, leftEditor } from './blurSave';
 import { computed, h, nextTick, onBeforeUnmount, ref, watch } from 'vue';
 import { useRoute, useRouter } from 'vue-router';
 import {
@@ -338,24 +338,32 @@ function startEditDescription() {
   editingDescription.value = true;
 }
 // 存檔失敗時留在編輯狀態，草稿不會不見；沒改就直接結束編輯；儲存中不重送（失焦和按「儲存」可能接連觸發）
+// 上傳中不存（佔位文字還在；Ctrl+Enter 會繞過按鈕停用）。存的時候又繼續打字、或已換到別張單，回來時不結束編輯
 let savingDescription = false;
 async function saveDescription() {
-  if (descriptionDraft.value === (issue.value?.description ?? '')) {
+  if (!editingDescription.value || savingDescription || pasting.value > 0) return;
+  const sent = descriptionDraft.value;
+  if (sent === (issue.value?.description ?? '')) {
     editingDescription.value = false;
     return;
   }
-  if (savingDescription) return;
+  const key = props.issueKey;
   savingDescription = true;
   try {
-    if (await patch({ description: descriptionDraft.value })) editingDescription.value = false;
+    if ((await patch({ description: sent })) && key === props.issueKey && descriptionDraft.value === sent) editingDescription.value = false;
   } finally {
     savingDescription = false;
   }
 }
-// 描述失去焦點就存（S241，使用者要求）；上傳中不存，留在編輯
+// 描述失去焦點就存（S241，使用者要求）
+const descriptionEditor = ref<HTMLElement | null>(null);
 function onDescriptionBlur(e: FocusEvent) {
-  if (editingDescription.value && leftEditor(e) && pasting.value === 0) saveDescription();
+  if (leftEditor(e)) saveDescription();
 }
+// 上傳中點到別處沒存：傳完時焦點已經不在編輯區就補存
+watch(pasting, (n) => {
+  if (n === 0 && descriptionEditor.value && !descriptionEditor.value.contains(document.activeElement)) saveDescription();
+});
 
 // 父層候選：依目前類型能掛的類型，打開下拉時才載入
 const parentCandidates = ref<IssueSummary[]>([]);
@@ -635,7 +643,7 @@ async function remove() {
                 <n-button v-if="!editingDescription && auth.canEdit" size="tiny" quaternary @click="startEditDescription">編輯</n-button>
               </template>
             </issue-section-heading>
-            <div v-if="editingDescription" @focusout="onDescriptionBlur">
+            <div v-if="editingDescription" ref="descriptionEditor" @focusout="onDescriptionBlur" @mousedown="keepFocus">
               <issue-type-help :type="issue.type" />
               <mention-input
                 v-model:value="descriptionDraft"
