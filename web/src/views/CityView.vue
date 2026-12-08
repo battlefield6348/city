@@ -1859,6 +1859,13 @@ function receiveCityEvent(e: CityEvent) {
     lastHits.set(key, r.budget);
     if (r.ok) scene.value?.hitNpcKaiju(w, cop);
   }
+  // 打攻城的巨人（S232，自己是主機才有用）：照每隻的編號收，一樣擋太快的
+  for (const id of scene.value?.raidPeerIds() ?? []) for (const { w } of parseHits(e.data, id)) {
+    const key = `${e.from}:rd${id}:${w}`;
+    const r = allowHit(lastHits.get(key), now, w);
+    lastHits.set(key, r.budget);
+    if (r.ok) scene.value?.hitRaidTitan(id, w);
+  }
   // 打到自己的警察（2026-11-03）：同一人同一種武器一樣擋太快的（撞的照拳頭算）
   for (const h of parsePoliceHits(e.data, connectionId() ?? -1)) {
     const w = h.w === 'car' ? 'punch' : h.w;
@@ -2028,6 +2035,8 @@ function publishPresence() {
     // 直升機（S35）：同時只有一台，主機帶它停在哪、是不是殘骸，晚進城的人才對得上
     const hl = sc.heliSync();
     if (hl) state.hl = hl;
+    const rd = sc.raidSnapshot(); // 巨人攻城（S232）
+    if (rd) (state as { rd?: unknown }).rd = rd;
   }
   // PS5 搶購賽（S180）：主機另外一則、每 0.2 秒送整份（約 4 KB；跟車流擠同一則可能超過後端 32 KB 上限）
   rushTick = !rushTick;

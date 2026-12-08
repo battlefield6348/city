@@ -34,7 +34,7 @@ export function receiveCityHop(
   return true;
 }
 
-type WorldScene = Pick<CityScene, 'applyTraffic' | 'applySnacks' | 'applyResidents' | 'applyWildlife' | 'applyHeli'>;
+type WorldScene = Pick<CityScene, 'applyTraffic' | 'applySnacks' | 'applyResidents' | 'applyWildlife' | 'applyHeli' | 'applyRaid'>;
 
 /** 快照只由已選出的主機應用；其他玩家的輸入與事件由頁面另行處理。 */
 export function applyHostWorld(
@@ -42,12 +42,13 @@ export function applyHostWorld(
   setLamps: (lamps: Lamp[]) => void, setCandles: (candles: Candle[]) => void
 ) {
   if (!scene || authority.me || from !== authority.host) return;
-  const d = data as { t?: unknown; rs?: unknown; wl?: unknown; hl?: unknown };
+  const d = data as { t?: unknown; rs?: unknown; wl?: unknown; hl?: unknown; rd?: unknown };
   if (d.t) scene.applyTraffic(d.t);
   const snacks = parseSnacks(data);
   if (snacks) scene.applySnacks(snacks);
   if (d.rs !== undefined) scene.applyResidents(d.rs);
   if (d.wl !== undefined) scene.applyWildlife(d.wl);
+  scene.applyRaid(d.rd); // 巨人攻城（S232），沒帶就不動
   const lamps = parseLamps(data);
   if (lamps) setLamps(lamps);
   const candles = parseCandles(data);

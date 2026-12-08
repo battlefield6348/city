@@ -294,7 +294,8 @@ const TRACK_CARS = 2; // 賽道入口停車場（S134）：前兩格停跑車（
 const TITAN_GONE_MS = 1500; // 巨人變身的音樂（S188）：別人的巨人一時沒收到狀態多久才算消失（毫秒）
 import { inPolygon, roadDist, siteToWorld, underLowDeck } from './suburbs';
 import { FOREST_DEPTH, nearCoach, titanWallFor, WALL_GAP, wallBoxes as titanWallBoxes, type TitanWall } from './titanWall';
-import { makeTitanWall } from './titanWallModel';
+import { makeTitanWall, setGateState } from './titanWallModel';
+import { createRaid, GATE_HP, packRaid, parseRaid, raidFromView, raidOfPeer, raidPeerId, raidSpawns, hitRaidTitan, stepRaid, type Raid, type RaidView, type RaidWire } from './titanRaid';
 import { giantTrees, treeBoxes as trunkBoxes, type GiantTree } from './giantForest';
 import { makeGiantForest } from './giantForestModel';
 import { CAR_GAP as TRAIN_GAP, CAR_LEN as TRAIN_CAR, CARS as TRAIN_CARS, atRailExit, doorsOpen, FLOOR, PLAT_IN, PLAT_OUT, PLATFORM_LEN, mountainBranch, nextRailStop, railArrival, railFor, railPose, RAIL_Y, type Rail, STAIR_OUT, type Station, stationFloor, suspendedBranch, TRAIN_LEN as TRAIN_LEN_ALL, trainOver, trainsAt, TRANSFER_GAP, UNDER_Y } from './rail';
@@ -588,6 +589,9 @@ const NPC_VENT_RANGE = 12; // 離目標這麼近就爆發（跟半徑一樣，�
 const NPC_VENT_EVERY = 7; // 幾秒爆發一次
 const TITAN_GROW = 1.5; // 巨人變身後幾秒長到原大（S188）
 const SHAKE = 0.035; // 爆炸在旁邊時鏡頭震多大（弧度，越遠越小）
+const RAID_SMASH_R = 1.2; // 攻城巨人拆樓的爆炸半徑（加上那棟占地一半，只倒那棟與貼著的）
+const RAID_TITAN_NAME = '巨人';
+const GATE_SHAKE_RANGE = 30; // 離城門多近感覺得到巨人撞門
 const SHAKE_RANGE = 5; // 多遠以內會震
 const FIRE_HOT = new THREE.Color('#ffd23a');
 const FIRE_COOL = new THREE.Color('#d8320c');
@@ -4030,8 +4034,11 @@ export class CityScene {
       for (const p of tw.pieces) if (p.bottom === 0) this.hallSolids.push({ box: p.box, top: p.top });
       // 沒標 decor 的網格是實體（子彈擋得住）
       this.wallMeshes = [];
-      const view = makeTitanWall(tw, this.palette === NIGHT);
+      const view = (this.wallView = makeTitanWall(tw, this.palette === NIGHT));
       this.city.add(view);
+      this.raidGateHp = []; // 新的門要重新套一次樣子
+      this.raidSpawnPoints = null;
+      this.raidTick = SEND_EVERY;
       view.traverse((m) => m instanceof THREE.Mesh && !m.userData.decor && this.wallMeshes.push(m));
       // 牆外到外環的巨木森林（S229-4）
       const trees = (this.giantTrees = giantTrees(tw, suburbs, 229));
@@ -15298,7 +15305,7 @@ export class CityScene {
     const k = this.kaiju;
     let s: { left: number; hp: number; mine: boolean; name: string; energy: number; npc: boolean; titan: boolean; cool: number } | null = null;
     if (k) s = { left: kaijuLeft(k.until, Date.now()), hp: k.hp, mine: true, name: '', energy: k.energy, npc: false, titan: k.titan, cool: k.titan ? Math.ceil(k.vent) : 0 }; // cool：蒸氣爆發還要冷卻幾秒（S188）
-    else for (const [id, p] of this.peers) if (p.kaiju && p.state.kaiju > 0) s = { left: p.state.kaiju, hp: p.state.kaijuHp, mine: false, name: p.name.textContent ?? '', energy: 0, npc: npcKaijuOwner(id) !== null, titan: p.state.titan, cool: 0 };
+    else for (const [id, p] of this.peers) if (p.kaiju && p.state.kaiju > 0 && raidOfPeer(id) === null) s = { left: p.state.kaiju, hp: p.state.kaijuHp, mine: false, name: p.name.textContent ?? '', energy: 0, npc: npcKaijuOwner(id) !== null, titan: p.state.titan, cool: 0 };
     const key = s ? `${Math.ceil(s.left)}|${Math.round(s.hp)}|${s.mine}|${s.name}|${Math.round(s.energy * 50)}|${s.npc}|${s.titan}|${s.cool}` : '';
     if (key === this.kaijuHudSent) return;
     this.kaijuHudSent = key;
@@ -15536,6 +15543,13 @@ export class CityScene {
   private uniforms = new Map<THREE.Object3D, () => void>();
   private scoutUniform = false;
   private slayWatch: { id: number; until: number } | null = null;
+  // S232 巨人攻城：車流主機算 raid、帶 rd 廣播；大家照 raidView 在 peers 放假的巨人（raidPeerId）、換城門樣子
+  private raid: Raid | null = null;
+  private raidView: RaidView | null = null;
+  private raidTick = 0; // 距離上次把巨人放進 peers 幾秒（同送狀態 SEND_EVERY）
+  private raidShown = new Set<number>(); // 現在放在 peers 裡的巨人（raidPeerId）
+  private raidGateHp: number[] = [];
+  private wallView: THREE.Group | null = null;
   setScoutUniform(on: boolean) {
     this.scoutUniform = on;
     if (!on && this.odmChosen) this.leaveOdmChoice(); // 換掉調查兵團角色：立體機動裝置跟著拿掉
@@ -16097,6 +16111,79 @@ export class CityScene {
     if (this.mode === 'walk') this.settle();
   }
 
+  // ── 巨人攻城（S232，規則在 titanRaid.ts）──
+  // 車流主機每格 stepRaid：拆樓走 titanBlast（倒塌照 cl 送給大家）；別人收 rd（applyRaid）只畫。
+  // 換主機時新主機照最後收到的 raidView 接著算（raidFromView）
+  private updateRaid(dt: number) {
+    const tw = this.titanWall!;
+    if (this.trafficHost) {
+      this.raid ??= this.raidView ? raidFromView(this.raidView, Date.now() | 0) : createRaid(Date.now() | 0, tw.gates.length);
+      const targets = this.layout!.buildings.filter((b) => b.builtFloors > 0 && !this.collapses.has(b.key)).map((b) => ({ key: b.key, x: b.x, z: b.z }));
+      this.raidSpawnPoints ??= raidSpawns(tw, FOREST_DEPTH * 0.6);
+      for (const e of stepRaid(this.raid, dt, { wall: tw, spawns: this.raidSpawnPoints, targets })) {
+        if (e.kind !== 'smash') continue;
+        const b = this.layout!.buildings.find((q) => q.key === e.key);
+        if (b) this.titanBlast(new THREE.Vector3(b.x, this.groundAt(b, 0), b.z), RAID_SMASH_R, true);
+      }
+      this.raidView = parseRaid(packRaid(this.raid), tw.gates.length);
+    } else if (this.raid) this.raid = null; // 不是主機了：之後照主機送的畫
+    if ((this.raidTick += dt) >= SEND_EVERY) {
+      this.raidTick = 0;
+      this.showRaid();
+    }
+  }
+  private raidSpawnPoints: { x: number; z: number }[] | null = null;
+
+  // 照 raidView 放假巨人、換城門樣子；城門被打（耐久變少）而且人在附近就震一下
+  private showRaid() {
+    const v = this.raidView;
+    const seen = new Set<number>();
+    for (const t of v?.titans ?? []) {
+      const id = raidPeerId(t.id);
+      // left 壓在 KAIJU_SECONDS − 3 以下：不播 S188 變身的落雷火球（攻城的巨人是從森林走出來的，晚進城的人也不會在半路看到落雷）
+      const st = this.npcPeerState({ x: t.x, z: t.z, heading: t.heading, left: KAIJU_SECONDS - 5, hp: t.phase === 'down' ? 0 : KAIJU_HP, breath: null, titan: true });
+      if (!st) continue;
+      seen.add(id);
+      this.setPeer(id, RAID_TITAN_NAME, AVATARS[0]!, st);
+    }
+    for (const id of this.raidShown) if (!seen.has(id)) this.removePeer(id);
+    this.raidShown = seen;
+    const tw = this.titanWall;
+    if (!tw || !this.wallView) return;
+    const alive = v?.titans.some((t) => t.phase !== 'down') ?? false;
+    tw.gates.forEach((g, i) => {
+      const hp = v?.gates[i] ?? GATE_HP;
+      setGateState(this.wallView!, i, hp <= 0 ? 'broken' : alive ? 'shut' : 'open');
+      const before = this.raidGateHp[i];
+      if (before !== undefined && hp < before && Math.hypot(this.eye.x - g.at.x, this.eye.z - g.at.z) < GATE_SHAKE_RANGE) this.shake = Math.max(this.shake, hp <= 0 ? SHAKE : SHAKE / 4);
+      this.raidGateHp[i] = hp;
+    });
+  }
+
+  /** 主機要廣播的攻城狀態（CityView 跟車流一起帶 rd） */
+  raidSnapshot(): RaidWire | null {
+    return this.trafficHost && this.raid ? packRaid(this.raid) : null;
+  }
+
+  /** 主機送來的 rd（CityView 確認是主機送的才給）：壞掉不收 */
+  applyRaid(data: unknown) {
+    if (!this.titanWall || this.trafficHost || data === undefined) return;
+    const v = parseRaid(data, this.titanWall.gates.length);
+    if (v) this.raidView = v;
+  }
+
+  /** 現在攻城巨人在 peers 裡的編號（CityView 收打擊用） */
+  raidPeerIds(): number[] {
+    return [...this.raidShown];
+  }
+
+  /** 攻城的巨人被打（S232）：只有主機算、只有刀砍得倒（同 S188 巨人，砍後頸距離由砍的人量） */
+  hitRaidTitan(peer: number, w: Weapon) {
+    const id = raidOfPeer(peer);
+    if (!this.raid || id === null || w !== 'knife') return;
+    if (hitRaidTitan(this.raid, id)) this.raidView = parseRaid(packRaid(this.raid), this.raid.gates.length);
+  }
+
   // ── 電腦控制的怪獸（S129，使用者要求：反過來的秘技叫出一隻，無差別隨機攻擊建築、行人、軍隊、玩家）──
   // 召喚的人的分頁算（跟變身時的軍隊一樣），狀態併在自己的狀態裡送 nk；每個人（含自己）在 peers 放一位編號 npcKaijuId 的假怪獸，
   // 畫面、射擊、爆炸、鎖定、拆樓的 hold、血條都照「別人變的怪獸」那套走；打牠的打擊照這個編號送給召喚的人（CityView → hitNpcKaiju）
@@ -16147,6 +16234,7 @@ export class CityScene {
   private hitKaiju(id: number, w: Weapon) {
     if (w === 'knife' && this.peers.get(id)?.kaiju?.titan) this.slayWatch = { id, until: performance.now() + SLAY_WATCH_MS }; // 等牠真的倒下才算（S197 獎勵）
     if (id === this.npc?.id) this.hitNpcKaiju(w);
+    else if (this.raid && raidOfPeer(id) !== null) this.hitRaidTitan(id, w); // 自己是主機：攻城的巨人直接算
     else this.hits.push({ to: id, w });
   }
 
@@ -16989,6 +17077,7 @@ export class CityScene {
   private scarBelow(p: THREE.Vector3) {
     this.raycaster.set(p.clone().setY(p.y + 1), new THREE.Vector3(0, -1, 0));
     this.raycaster.far = 7;
+    this.raycaster.camera = this.camera; // 城裡有 Sprite（路燈光暈），Sprite.raycast 要鏡頭；俯瞰還沒瞄準過時是 null 會丟例外（S232 實測）
     const hit = this.raycaster.intersectObject(this.city, true).find((h) => this.scarFace(h));
     this.raycaster.far = Infinity;
     if (hit) this.addScar(hit.point, this.scarFace(hit)!);
@@ -26548,6 +26637,7 @@ export class CityScene {
     this.updateHeld();
     this.fadeTracers(dt);
     if (this.npc) this.stepNpc(dt);
+    if (cityRuntime.theme.walled && PLAY && this.titanWall && this.layout) this.updateRaid(dt);
     this.updateLock(dt);
     this.updateEffects(dt);
     this.updateReapers();

@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { titanWallFor } from './titanWall';
-import { createRaid, stepRaid, hitRaidTitan, raidSpawns, GATE_HP, GATE_REPAIR, MAX_RAID_TITANS, TITAN_LIFE, WAVE_MAX, WAVE_MIN, type Raid, type RaidEvent, type RaidWorld } from './titanRaid';
+import { createRaid, stepRaid, hitRaidTitan, raidSpawns, packRaid, parseRaid, raidFromView, GATE_HP, GATE_REPAIR, MAX_RAID_TITANS, TITAN_LIFE, WAVE_MAX, WAVE_MIN, type Raid, type RaidEvent, type RaidWorld } from './titanRaid';
 
 const wall = titanWallFor({ minX: -30, maxX: 30, minZ: -20, maxZ: 20 });
 const targets = [
@@ -118,5 +118,26 @@ describe('巨人攻城（S232）', () => {
     const eb = run(b, 900);
     expect(ea).toEqual(eb);
     expect(a).toEqual(b);
+  });
+
+  it('線上格式：打包拆開一樣，壞資料整包不收', () => {
+    const r = createRaid(9);
+    r.nextWave = 0;
+    run(r, 30);
+    expect(r.titans.length).toBeGreaterThan(0);
+    const v = parseRaid(JSON.parse(JSON.stringify(packRaid(r))), 4)!;
+    expect(v.titans.map((t) => [t.id, t.phase])).toEqual(r.titans.map((t) => [t.id, t.phase]));
+    expect(v.titans[0]!.x).toBeCloseTo(r.titans[0]!.x, 1);
+    expect(parseRaid({ g: [60, 60, 60], s: [] }, 4)).toBeNull(); // 城門數不對
+    expect(parseRaid({ g: [60, 60, 60, 60], s: [[1, 0, 0, 0, 9]] }, 4)).toBeNull(); // 階段不認得
+    expect(parseRaid({ g: [60, 60, 60, 60], s: [[1, 0, 0, 0, 0], [1, 2, 2, 0, 0]] }, 4)).toBeNull(); // 編號重複
+    expect(parseRaid({ g: [60, 60, 60, 99], s: [] }, 4)).toBeNull(); // 耐久超出
+  });
+
+  it('換主機照收到的樣子接著算：破的城門照樣會修好、編號接著用', () => {
+    const v = { gates: [0, 60, 30, 60], titans: [{ id: 5, x: 0, z: 0, heading: 0, phase: 'inside' as const }] };
+    const r = raidFromView(v, 1);
+    expect(r.nextId).toBe(6);
+    expect(run(r, GATE_REPAIR + 1).some((e) => e.kind === 'gateRepaired' && e.gate === 0)).toBe(true);
   });
 });

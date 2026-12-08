@@ -58,7 +58,7 @@ describe('城市房間同步', () => {
   });
 
   it('拒絕舊主機的世界快照，依現任主機同步交通、居民、鳥群和直升機', () => {
-    const s = { applyTraffic: vi.fn(), applySnacks: vi.fn(), applyResidents: vi.fn(), applyWildlife: vi.fn(), applyHeli: vi.fn() };
+    const s = { applyTraffic: vi.fn(), applySnacks: vi.fn(), applyResidents: vi.fn(), applyWildlife: vi.fn(), applyHeli: vi.fn(), applyRaid: vi.fn() };
     const frame = { t: ['cars'], rs: ['residents'], wl: ['birds'], hl: ['heli'] };
     applyHostWorld(s, 5, frame, { host: 4, me: false }, vi.fn(), vi.fn());
     applyHostWorld(s, 4, frame, { host: 4, me: true }, vi.fn(), vi.fn());

@@ -22,6 +22,7 @@ export const LEAVE_OUT = 26; // 離場走到門外多遠才消失
 export const SMASH_REACH = 5; // 離大樓多近開始拆
 export const SMASH_EVERY = 6; // 拆完一棟後停幾秒再找下一棟
 const ARRIVE = 0.5;
+export const SPREAD = 3; // 同一座門的巨人照編號往兩旁錯開（−1、0、+1 格），不疊在一起
 
 export type RaidPhase = 'march' | 'siege' | 'enter' | 'inside' | 'leave' | 'down';
 export interface RaidTitan extends Point {
@@ -157,7 +158,8 @@ export function stepRaid(r: Raid, dt: number, w: RaidWorld): RaidEvent[] {
     }
     const g = w.wall.gates[t.gate]!;
     const gate = r.gates[t.gate]!;
-    const front = { x: g.at.x + g.out.x * SIEGE_STAND, z: g.at.z + g.out.z * SIEGE_STAND };
+    const off = ((t.id % 3) - 1) * SPREAD; // 沿門的左右（out 轉 90 度）
+    const front = { x: g.at.x + g.out.x * SIEGE_STAND - g.out.z * off, z: g.at.z + g.out.z * SIEGE_STAND + g.out.x * off };
     switch (t.phase) {
       case 'march':
         if (walk(t, front, dt)) t.phase = 'siege';
@@ -180,7 +182,7 @@ export function stepRaid(r: Raid, dt: number, w: RaidWorld): RaidEvent[] {
         }
         break;
       case 'enter':
-        if (walk(t, { x: g.at.x - g.out.x * ENTER_DEPTH, z: g.at.z - g.out.z * ENTER_DEPTH }, dt)) t.phase = 'inside';
+        if (walk(t, { x: g.at.x - g.out.x * ENTER_DEPTH - g.out.z * off, z: g.at.z - g.out.z * ENTER_DEPTH + g.out.x * off }, dt)) t.phase = 'inside';
         break;
       case 'inside': {
         if (t.target && !w.targets.some((b) => b.key === t.target)) t.target = null;
@@ -221,3 +223,54 @@ export function hitRaidTitan(r: Raid, id: number): boolean {
   t.downFor = 0;
   return true;
 }
+
+// ── 線上格式（S232-2）：車流主機每 0.1 秒帶 rd，別人照它畫巨人與城門 ──
+export const RAID_PHASES: readonly RaidPhase[] = ['march', 'siege', 'enter', 'inside', 'leave', 'down'];
+export interface RaidView {
+  titans: { id: number; x: number; z: number; heading: number; phase: RaidPhase }[];
+  gates: number[]; // 城門耐久；0 是破了
+}
+export interface RaidWire {
+  g: number[];
+  s: number[][]; // [編號, x, z, 朝向, 階段 RAID_PHASES 的索引]
+}
+
+export function packRaid(r: Raid): RaidWire {
+  const r2 = (n: number) => Math.round(n * 100) / 100;
+  return {
+    g: r.gates.map((g) => (g.broken !== null ? 0 : Math.max(1, Math.ceil(g.hp)))),
+    s: r.titans.map((t) => [t.id, r2(t.x), r2(t.z), r2(t.heading), RAID_PHASES.indexOf(t.phase)]),
+  };
+}
+
+/** 別人送的不可信：城門數要對、數字有限、編號正整數不重複、最多 MAX_RAID_TITANS 隻站著加同樣多隻倒地；壞掉整包 null */
+export function parseRaid(data: unknown, gates: number): RaidView | null {
+  if (typeof data !== 'object' || data === null) return null;
+  const d = data as { g?: unknown; s?: unknown };
+  if (!Array.isArray(d.g) || d.g.length !== gates || !Array.isArray(d.s) || d.s.length > MAX_RAID_TITANS * 2) return null;
+  if (!d.g.every((n) => typeof n === 'number' && Number.isFinite(n) && n >= 0 && n <= GATE_HP)) return null;
+  const titans: RaidView['titans'] = [];
+  const ids = new Set<number>();
+  for (const t of d.s) {
+    if (!Array.isArray(t) || t.length !== 5 || !t.every((n) => typeof n === 'number' && Number.isFinite(n))) return null;
+    const [id, x, z, heading, ph] = t as number[];
+    if (!Number.isInteger(id) || id! <= 0 || ids.has(id!) || Math.abs(x!) > 5000 || Math.abs(z!) > 5000 || !Number.isInteger(ph) || ph! < 0 || ph! >= RAID_PHASES.length) return null;
+    ids.add(id!);
+    titans.push({ id: id!, x: x!, z: z!, heading: heading!, phase: RAID_PHASES[ph!]! });
+  }
+  return { titans, gates: d.g as number[] };
+}
+
+/** 換主機時新主機照最後收到的樣子接著算（目標、拆過哪些、登場多久不知道：當成剛到這個階段） */
+export function raidFromView(v: RaidView, seed: number): Raid {
+  const r = createRaid(seed, v.gates.length);
+  r.gates = v.gates.map((hp) => (hp <= 0 ? { hp: 0, broken: 0 } : { hp, broken: null }));
+  r.titans = v.titans.map((t) => ({ ...t, gate: 0, target: null, smashed: [], age: t.phase === 'leave' ? TITAN_LIFE : 0, cd: 0, downFor: 0, outside: false }));
+  r.nextId = Math.max(0, ...v.titans.map((t) => t.id)) + 1;
+  return r;
+}
+
+// 場景裡每隻巨人是一位假的在線怪獸（同 S129 的電腦怪獸），編號往下避開 npcKaijuId（−1000 − 連線編號）
+const RAID_ID_BASE = -1_000_000;
+export const raidPeerId = (id: number) => RAID_ID_BASE - id;
+export const raidOfPeer = (peer: number): number | null => (peer <= RAID_ID_BASE ? RAID_ID_BASE - peer : null);

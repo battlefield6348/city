@@ -5,9 +5,39 @@ import { GATE_H, GATE_W, TOWER, TOWER_H, WALL_H, WALL_T, type TitanWall } from '
 
 const PLINTH_H = 1.1; // 牆腳的粗石帶
 
+export type GateState = 'open' | 'shut' | 'broken';
+interface GateLeaf {
+  mesh: THREE.Mesh;
+  open: { x: number; z: number; ry: number };
+  shut: { x: number; z: number; ry: number };
+}
+interface GateView {
+  leaves: GateLeaf[];
+  rubble: THREE.Group;
+  state: GateState;
+}
+const gateViews = new WeakMap<THREE.Group, GateView[]>();
+
+/** 換一座城門的樣子（S232）：open 平常、shut 巨人來了、broken 被打破 */
+export function setGateState(wall: THREE.Group, i: number, state: GateState) {
+  const v = gateViews.get(wall)?.[i];
+  if (!v || v.state === state) return;
+  v.state = state;
+  v.rubble.visible = state === 'broken';
+  for (const l of v.leaves) {
+    l.mesh.visible = state !== 'broken';
+    const p = state === 'shut' ? l.shut : l.open;
+    l.mesh.position.x = p.x;
+    l.mesh.position.z = p.z;
+    l.mesh.rotation.y = p.ry;
+  }
+}
+
 export function makeTitanWall(w: TitanWall, night: boolean): THREE.Group {
   const g = new THREE.Group();
   g.name = 'titan-wall';
+  const gates: GateView[] = [];
+  gateViews.set(g, gates);
   const mat = (color: string) => new THREE.MeshLambertMaterial({ color: night ? new THREE.Color(color).multiplyScalar(0.6) : color });
   const stone = mat('#a69d8c');
   const dark = mat('#8a8173');
@@ -59,20 +89,49 @@ export function makeTitanWall(w: TitanWall, night: boolean): THREE.Group {
   crenel.castShadow = true;
   crenel.userData.decor = true;
   g.add(crenel);
-  // 城門：兩扇木門往城裡打開，貼著門洞兩側
-  for (const gate of w.gates) {
+  // 城門：兩扇木門，平常往城裡打開貼著門洞兩側；巨人攻城時關上、被打破換成一堆碎石（S232，setGateState）
+  w.gates.forEach((gate, i) => {
     const inward = { x: -gate.out.x, z: -gate.out.z };
     const side = { x: -gate.out.z, z: gate.out.x };
+    const leaves: GateLeaf[] = [];
     for (const s of [-1, 1]) {
       const leaf = new THREE.Mesh(new THREE.BoxGeometry(0.18, GATE_H - 0.1, GATE_W / 2 - 0.05), wood);
       const hinge = { x: gate.at.x + side.x * s * (GATE_W / 2) + inward.x * (WALL_T / 2), z: gate.at.z + side.z * s * (GATE_W / 2) + inward.z * (WALL_T / 2) };
-      leaf.position.set(hinge.x + inward.x * (GATE_W / 4), (GATE_H - 0.1) / 2, hinge.z + inward.z * (GATE_W / 4));
-      leaf.rotation.y = Math.atan2(inward.x, inward.z) + Math.PI / 2; // 開到跟牆垂直，貼著塔內側
+      // 門扇的長邊是本地 z：開著順著 inward（跟牆垂直），關著順著 −side × s（擋住門洞）
+      const open = { x: hinge.x + inward.x * (GATE_W / 4), z: hinge.z + inward.z * (GATE_W / 4), ry: Math.atan2(inward.x, inward.z) };
+      const shut = { x: hinge.x - side.x * s * (GATE_W / 4), z: hinge.z - side.z * s * (GATE_W / 4), ry: Math.atan2(side.x, side.z) };
+      leaf.position.set(open.x, (GATE_H - 0.1) / 2, open.z);
+      leaf.rotation.y = open.ry;
       leaf.userData.decor = true;
       leaf.castShadow = true;
       g.add(leaf);
+      leaves.push({ mesh: leaf, open, shut });
     }
-  }
+    // 碎石：門洞裡一堆歪掉的石塊加兩片倒在地上的門板，破了才顯示
+    const rubble = new THREE.Group();
+    rubble.userData.decor = true;
+    const rock = new THREE.BoxGeometry(1, 1, 1);
+    for (let k = 0; k < 9; k++) {
+      const a = (k * 2.4) % (Math.PI * 2);
+      const r = 0.4 + ((k * 0.37) % 1) * 1.4;
+      const s = 0.4 + ((k * 0.53) % 1) * 0.6;
+      const piece = new THREE.Mesh(rock, k % 3 ? stone : dark);
+      piece.scale.set(s, s * 0.7, s);
+      piece.position.set(gate.at.x + Math.cos(a) * r, s * 0.3, gate.at.z + Math.sin(a) * r);
+      piece.rotation.set(a, a * 1.7, 0);
+      rubble.add(piece);
+    }
+    for (const s of [-1, 1]) {
+      const board = new THREE.Mesh(new THREE.BoxGeometry(GATE_W / 2 - 0.05, 0.18, GATE_H - 0.6), wood);
+      board.position.set(gate.at.x + side.x * s * 0.9 + inward.x * 1.6, 0.12, gate.at.z + side.z * s * 0.9 + inward.z * 1.6);
+      board.rotation.y = Math.atan2(inward.x, inward.z) + s * 0.4;
+      rubble.add(board);
+    }
+    rubble.traverse((o) => { o.userData.decor = true; o.castShadow = true; });
+    rubble.visible = false;
+    g.add(rubble);
+    gates[i] = { leaves, rubble, state: 'open' };
+  });
   // 驛馬車站：灰泥站房、紅瓦雙坡屋頂、門口一台馬車
   const { hut, at } = w.coach;
   box(hut, 0, 2.2, plaster);
