@@ -551,6 +551,7 @@ const CAR_HINT_TEXT: Record<NonNullable<CarHint>, string> = {
   civic: '市政大樓大門口 · 按 E 進去看看',
   lab: '高級實驗室 · 按 E 進入課程',
   terminal: '機場航廈 · 按 E 選航線（景點、其他團隊城市）',
+  coach: '驛馬車站 · 按 E 搭車前往其他團隊的城市',
   'combiner-pad': '合體出擊平台 · 按 E 待命（三座平台都有人就出擊）· 按 R 直接出擊（缺的部位交給頭胸控制）',
   'combiner-wait': '待命中 · 按 R 不等了直接出擊（名單上的人一起去，缺的交給頭胸）· 再按 E 或走開取消',
   'combiner-run': '合體出擊中 · 合體時按住空白鍵跳過',
@@ -763,7 +764,7 @@ onMounted(async () => {
     gossip: () => { gossipOpen.value = true; },
     civic: () => { civicOpen.value = true; },
     lab: () => { labOpen.value = true; },
-    flight: () => { flightOpen.value = true; },
+    flight: (coach) => { flightCoach.value = coach; flightOpen.value = true; },
     ps6: () => { ps6Open.value = true; },
     work: () => { workOpen.value = true; },
     arcade: session => { arcadeSession.value = session; },
@@ -1093,6 +1094,7 @@ const civicOpen = ref(false);
 // 市郊實驗室的課程（S193）：門口按 E 打開，看到哪一課哪一步記著，下次打開接著看
 const labOpen = ref(false);
 const flightOpen = ref(false); // 機場景點航線（S205）
+const flightCoach = ref(false); // 巨人城驛馬車站（S229）：只列其他團隊的城市
 watch(flightOpen, (on) => scene.value?.setSuspended(on)); // 搭機時城市整個停掉，下飛機接著跑、人還在航廈入口
 const labAt = ref({ lesson: 'http', step: 0 });
 const guildOpen = ref(false);
@@ -2354,7 +2356,7 @@ onBeforeUnmount(offChange);
         <CitySpringScan v-if="springScanning" :pixel="view2d" @arrive="springScanArrive" @done="springScanning = false" />
         <CityCivic v-if="civicOpen" @close="civicOpen = false" @open="openCivicFeature" />
         <CityAgeGate v-if="ageGateOpen" @answer="answerAgeGate" />
-        <CityFlight v-if="flightOpen" :team="cityTeam" :backdrop="(r, q, f) => scene?.flightBackdrop(r, q, f) ?? false" @close="flightOpen = false" />
+        <CityFlight v-if="flightOpen" :team="cityTeam" :coach="flightCoach" :backdrop="(r, q, f) => scene?.flightBackdrop(r, q, f) ?? false" @close="flightOpen = false" />
         <div v-if="labOpen" class="city-lab" role="dialog" aria-label="實驗室課程" data-testid="city-lab">
           <button type="button" class="city-lab-close" aria-label="離開實驗室" @click="labOpen = false">✕ 離開實驗室（Esc）</button>
           <LabCourse :lesson-id="labAt.lesson" :step="labAt.step" @go="(lesson, step) => (labAt = { lesson, step })" />

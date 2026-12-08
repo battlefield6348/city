@@ -292,6 +292,8 @@ import { TRACK_ROAD_W, type TrackKind } from './raceTrack';
 const TRACK_CARS = 2; // 賽道入口停車場（S134）：前兩格停跑車（updateLots 補），後兩格是機車停車點（bikes）
 const TITAN_GONE_MS = 1500; // 巨人變身的音樂（S188）：別人的巨人一時沒收到狀態多久才算消失（毫秒）
 import { inPolygon, roadDist, siteToWorld, underLowDeck } from './suburbs';
+import { FOREST_DEPTH, nearCoach, titanWallFor, WALL_GAP, wallBoxes as titanWallBoxes, type TitanWall } from './titanWall';
+import { makeTitanWall } from './titanWallModel';
 import { CAR_GAP as TRAIN_GAP, CAR_LEN as TRAIN_CAR, CARS as TRAIN_CARS, atRailExit, doorsOpen, FLOOR, PLAT_IN, PLAT_OUT, PLATFORM_LEN, mountainBranch, nextRailStop, railArrival, railFor, railPose, RAIL_Y, type Rail, STAIR_OUT, type Station, stationFloor, suspendedBranch, TRAIN_LEN as TRAIN_LEN_ALL, trainOver, trainsAt, TRANSFER_GAP, UNDER_Y } from './rail';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import { SACRED_SPOTS, spotPath } from './sacredSpots';
@@ -1622,6 +1624,8 @@ export class CityScene {
   private hallObj: THREE.Object3D | null = null; // 市政大樓（S130：俯瞰點它開市政功能選單）
   private hallSolids: { box: Box; top: number }[] = []; // 市政大樓與夜店的柱狀碰撞（空中用；地面照 cityHallBlockers）
   private hallMeshes: THREE.Object3D[] = []; // 市政大樓與夜店的網格（子彈、飛彈打得到）
+  private titanWall: TitanWall | null = null; // S229 巨人城的城牆（擋人車、子彈、鉤索打得到）
+  private wallMeshes: THREE.Object3D[] = [];
   private home: Home | null = null; // 市區住家（S160）
   private homeView: HomeView | null = null;
   private arcadeCamera: {
@@ -3968,7 +3972,8 @@ export class CityScene {
       return this.fitOrbit(fitCamera);
     }
     if (!this.highway) {
-      this.suburbs = suburbsFor(layout, null, !cityRuntime.theme.attractions);
+      // 巨人城（S229）：外環推到城牆加森林外面
+      this.suburbs = suburbsFor(layout, null, !cityRuntime.theme.attractions, cityRuntime.theme.walled ? WALL_GAP + FOREST_DEPTH : undefined);
       this.rail = null;
       this.branch = null;
       this.branchTrains = [];
@@ -3976,6 +3981,20 @@ export class CityScene {
       this.railWalk = null;
     }
     const suburbs = this.suburbs!;
+    // 住家（含車庫、豬圈）貼在城市南邊外面，一起圈進牆裡
+    const homeExtent = this.home ? [this.home.box, this.home.garage, ...homePigPenBoxes(this.homePigPen, 0)] : [];
+    this.titanWall = cityRuntime.theme.walled ? titanWallFor(this.cityArea, homeExtent) : null;
+    if (this.titanWall) {
+      const tw = this.titanWall;
+      this.propBoxes.push(...titanWallBoxes(tw, PLAYER_RADIUS), ...grow([tw.coach.hut], { x: PLAYER_RADIUS, z: PLAYER_RADIUS }));
+      this.driveBoxes.push(...titanWallBoxes(tw, 0), tw.coach.hut);
+      // 空中（直升機、手榴彈落點、跳傘）照牆頂；門楣不放（門洞底下的地面才是地面）
+      for (const p of tw.pieces) if (p.bottom === 0) this.hallSolids.push({ box: p.box, top: p.top });
+      const view = makeTitanWall(tw, this.palette === NIGHT);
+      this.city.add(view);
+      this.wallMeshes = [];
+      view.traverse((m) => m instanceof THREE.Mesh && !m.userData.decor && this.wallMeshes.push(m));
+    }
     if (!this.highway) {
       this.leisure = cityRuntime.theme.attractions ? leisureFor(suburbs.bounds, suburbs.plazas.find(p => p.kind === 'shrine'), undefined, suburbs) : null;
       if (this.leisure) {
@@ -5512,7 +5531,7 @@ export class CityScene {
       const cleaning = this.cleanHint();
       const rw = this.railWalk;
       const t = rw?.kind === 'train' ? trainsAt(this.activeRail!, this.railClock())[rw.k] : null;
-      hint = this.cbPilot ? 'combiner-pilot' : this.cbRun ? 'combiner-run' : this.seaPilot ? 'sea-monster' : this.atHelm ? 'warship-steer' : this.aaGun ? 'aa-gun' : this.seaCombat?.active ? 'gunnery' : !this.warship && this.seaCombat?.near(this.eye, this.feet()) ? 'cannon' : this.interior ? this.roomHint() : this.atDoor('helm') ? 'warship-helm' : this.atDoor('turret') ? 'warship-load' : this.atDoor('aa') ? 'warship-aa' : this.armyRide ? (this.armyRide.kind === 'jet' ? 'army-fly' : 'army-drive') : rw ? (rw.kind === 'station' ? (this.openTrainAt(rw.st) !== null ? 'board' : this.activeRail?.stations[rw.st]?.transfer ? 'transfer' : 'platform') : t && doorsOpen(t) > 0 ? 'train-stop' : null) : this.boating ? 'boating' : this.nearBoat() || this.nearPeerBoat() ? 'boat' : this.flying ? 'flying' : this.nearPlane() ? 'plane' : this.piloting ? 'pilot' : this.riding ? (this.riding.kind === 'car' ? 'carride' : 'ride') : this.nearHeli() || this.nearPeerHeli() ? 'heli' : this.nearPeerPlane() ? 'plane' : this.sweeping ? null : this.nearSpringBoard() ? 'spring-board' : (this.inOfficeRoom && !this.driving && atOfficeExit(this.eye) && !this.lying() ? 'office-exit' : this.inOfficeRoom && !this.driving && atClubSwitch(this.eye) ? 'office-screen' : this.inOfficeRoom && !this.driving && atBar(this.eye) && this.blackoutAt === null ? 'office-bar' : !this.inOfficeRoom && atOfficeDoor(this.officeAt, this.eye) ? 'office-door' : null) ?? this.costcoOrHomeHint() ?? (this.nearCityHall() ? 'civic' : null) ?? (this.nearLab() ? 'lab' : null) ?? (this.cbPadHere() ? (this.cbRole ? 'combiner-wait' : 'combiner-pad') : null) ?? (this.nearGate() ? 'terminal' : null) ?? (this.leisureHere()?.kind === 'gossip' ? 'gossip' : null) ?? (cleaning ? cleaning : this.lying() ? 'lying' : this.loungerHere() ? (this.loungerHere()!.kind === 'lie' ? 'lounge' : this.inOfficeRoom ? 'office-seat' : 'cafe-seat') : this.riteSpot() ? `rite-${this.riteSpot()!.id}` : this.nearTemple() ? 'temple' : this.tower ? null : this.driving ? (isChair(this.driving.car.variant) ? 'chair' : 'drive') : this.nearPeerCar() || this.nearestCar() || this.nearCruiser() || this.nearArmyUnit() ? 'enter' : this.nearStation() ? 'station' : null);
+      hint = this.cbPilot ? 'combiner-pilot' : this.cbRun ? 'combiner-run' : this.seaPilot ? 'sea-monster' : this.atHelm ? 'warship-steer' : this.aaGun ? 'aa-gun' : this.seaCombat?.active ? 'gunnery' : !this.warship && this.seaCombat?.near(this.eye, this.feet()) ? 'cannon' : this.interior ? this.roomHint() : this.atDoor('helm') ? 'warship-helm' : this.atDoor('turret') ? 'warship-load' : this.atDoor('aa') ? 'warship-aa' : this.armyRide ? (this.armyRide.kind === 'jet' ? 'army-fly' : 'army-drive') : rw ? (rw.kind === 'station' ? (this.openTrainAt(rw.st) !== null ? 'board' : this.activeRail?.stations[rw.st]?.transfer ? 'transfer' : 'platform') : t && doorsOpen(t) > 0 ? 'train-stop' : null) : this.boating ? 'boating' : this.nearBoat() || this.nearPeerBoat() ? 'boat' : this.flying ? 'flying' : this.nearPlane() ? 'plane' : this.piloting ? 'pilot' : this.riding ? (this.riding.kind === 'car' ? 'carride' : 'ride') : this.nearHeli() || this.nearPeerHeli() ? 'heli' : this.nearPeerPlane() ? 'plane' : this.sweeping ? null : this.nearSpringBoard() ? 'spring-board' : (this.inOfficeRoom && !this.driving && atOfficeExit(this.eye) && !this.lying() ? 'office-exit' : this.inOfficeRoom && !this.driving && atClubSwitch(this.eye) ? 'office-screen' : this.inOfficeRoom && !this.driving && atBar(this.eye) && this.blackoutAt === null ? 'office-bar' : !this.inOfficeRoom && atOfficeDoor(this.officeAt, this.eye) ? 'office-door' : null) ?? this.costcoOrHomeHint() ?? (this.nearCityHall() ? 'civic' : null) ?? (this.nearLab() ? 'lab' : null) ?? (this.cbPadHere() ? (this.cbRole ? 'combiner-wait' : 'combiner-pad') : null) ?? (this.nearGate() ? 'terminal' : this.nearCoach() ? 'coach' : null) ?? (this.leisureHere()?.kind === 'gossip' ? 'gossip' : null) ?? (cleaning ? cleaning : this.lying() ? 'lying' : this.loungerHere() ? (this.loungerHere()!.kind === 'lie' ? 'lounge' : this.inOfficeRoom ? 'office-seat' : 'cafe-seat') : this.riteSpot() ? `rite-${this.riteSpot()!.id}` : this.nearTemple() ? 'temple' : this.tower ? null : this.driving ? (isChair(this.driving.car.variant) ? 'chair' : 'drive') : this.nearPeerCar() || this.nearestCar() || this.nearCruiser() || this.nearArmyUnit() ? 'enter' : this.nearStation() ? 'station' : null);
     }
     const bay = this.inCarModBay();
     if (bay !== this.carModBayOn) {
@@ -11896,7 +11915,7 @@ export class CityScene {
   // 從 from 往 dir（單位向量）far 以內最先撞到的實體（建築、基地圍牆瞭望塔、路燈樹木花台）的距離；沒有是 null
   // 擋子彈、飛彈的建築：點得到的那些扣掉藍圖樓層
   private solidMeshes(): THREE.Object3D[] {
-    return [...this.layers.filter((l) => l.pickable && !l.ghost).map((l) => l.mesh), ...this.hallMeshes];
+    return [...this.layers.filter((l) => l.pickable && !l.ghost).map((l) => l.mesh), ...this.hallMeshes, ...this.wallMeshes];
   }
 
   private missileWall(from: THREE.Vector3, dir: THREE.Vector3, far: number): number | null {
@@ -15767,6 +15786,7 @@ export class CityScene {
       out.push(s);
     }
     for (const [key, lm] of this.landmarks) if (!this.collapses.has(key)) out.push({ box: grow([lm.box], { x: r, z: r })[0]!, bottom: -Infinity, top: lm.y + lm.top });
+    for (const p of this.titanWall?.pieces ?? []) out.push({ box: grow([p.box], { x: r, z: r })[0]!, bottom: p.bottom ? p.bottom : -Infinity, top: p.top });
     return out;
   }
 
@@ -20352,10 +20372,16 @@ export class CityScene {
     return this.eye.y - EYE_HEIGHT < 0.5 && atGate(this.highway.airport, this.eye);
   }
 
+  /** 站在巨人城的驛馬車站前（S229）：換城選單同航廈。 */
+  private nearCoach() {
+    if (!this.titanWall || this.mode !== 'walk' || this.driving || this.inVehicle || this.flight || this.tower || this.dead !== null) return false;
+    return this.eye.y - EYE_HEIGHT < 0.5 && nearCoach(this.titanWall, this.eye);
+  }
+
   private openGate() {
-    if (this.paused || !this.events.flight || !this.nearGate()) return false;
+    if (this.paused || !this.events.flight || !(this.nearGate() || this.nearCoach())) return false;
     this.stopAiming(); this.keys.clear(); this.look.unlock();
-    this.events.flight();
+    this.events.flight(this.nearCoach());
     return true;
   }
 
@@ -24785,6 +24811,7 @@ export class CityScene {
     this.clubObj = null;
     this.hallSolids = [];
     this.hallMeshes = [];
+    this.wallMeshes = [];
     this.pixelCovered = null;
     this.pixelFlat = null;
     this.nightFx = []; // 發光件的登記跟著城市重建（舊的材質已經釋放）

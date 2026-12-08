@@ -11,7 +11,8 @@ import { FlightView, type Backdrop } from './flight/flightScene';
 import { phaseLabel, ROUTES, type FlightPhase, type FlightRoute } from './flight/route';
 
 // backdrop：起降時窗外畫城市（CityView 給城市場景的 flightBackdrop）；team：現在在哪座團隊城市（S225，null 是預設城市）
-const props = defineProps<{ backdrop?: Backdrop; team: number | null }>();
+// coach（S229 巨人城驛馬車站）：只列其他團隊的城市，沒有景點航線
+const props = defineProps<{ backdrop?: Backdrop; team: number | null; coach?: boolean }>();
 
 // 飛往別隊城市（S225）：整頁重新載入那座城市（等於重新讀檔），不放航程動畫
 const router = useRouter();
@@ -92,19 +93,26 @@ onBeforeUnmount(() => {
 <template>
   <div class="flight" :class="{ flying: !!route }" data-testid="city-flight">
     <div v-if="!route" class="flight-pick" role="dialog" aria-label="選擇景點航線">
-      <h3>✈ IINI 機場 · 景點航線</h3>
-      <p class="flight-sub">選一條航線，坐在靠窗位欣賞窗外。</p>
-      <button v-for="r in ROUTES" :key="r.id" type="button" class="flight-route" :data-testid="`flight-route-${r.id}`" @click="route = r">
+      <template v-if="coach">
+        <h3>🐎 驛馬車站</h3>
+        <p class="flight-sub">搭馬車前往其他團隊的城市（會重新載入）</p>
+        <p v-if="!cities.length" class="flight-sub">目前沒有其他團隊的城市。</p>
+      </template>
+      <template v-else>
+        <h3>✈ IINI 機場 · 景點航線</h3>
+        <p class="flight-sub">選一條航線，坐在靠窗位欣賞窗外。</p>
+      </template>
+      <button v-for="r in coach ? [] : ROUTES" :key="r.id" type="button" class="flight-route" :data-testid="`flight-route-${r.id}`" @click="route = r">
         <strong>{{ r.title }}</strong>
         <span>{{ r.blurb }}</span>
       </button>
       <template v-if="cities.length">
-        <p class="flight-sub">飛往其他團隊的城市（會重新載入）</p>
+        <p v-if="!coach" class="flight-sub">飛往其他團隊的城市（會重新載入）</p>
         <button v-for="c in cities" :key="c.id" type="button" class="flight-route" :data-testid="`flight-city-${c.id}`" @click="flyTo(c.id)">
           <strong>前往{{ c.name }}</strong>
         </button>
       </template>
-      <button type="button" class="flight-leave" @click="emit('close')">離開航廈（Esc）</button>
+      <button type="button" class="flight-leave" @click="emit('close')">{{ coach ? '離開車站' : '離開航廈' }}（Esc）</button>
     </div>
     <template v-else>
       <div ref="stage" class="flight-stage" />
