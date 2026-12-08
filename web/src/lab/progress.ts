@@ -3,7 +3,7 @@
 import { ref } from 'vue';
 import { ApiError } from '@/api/client';
 import { getMyLabProgress, putLabProgress, type LabLessonRecord, type LabReport } from '@/api/lab';
-import { readStore, writeStore } from '@/issues/safeStorage';
+import { readStore, removeStore, writeStore } from '@/issues/safeStorage';
 import { useAuthStore } from '@/stores/auth';
 import type { Lesson } from './lessons';
 
@@ -69,6 +69,9 @@ export async function loadMine() {
     if (!readStore(importedKey(uid))) {
       await importLocal();
       writeStore(importedKey(uid), '1');
+      // 第一個帳號拿走就刪掉，同一台電腦之後登入的人不會再收到（使用者 2026-12-08 選）
+      removeStore(OLD_DONE);
+      removeStore(OLD_PRACTICE);
     }
     const server = await getMyLabProgress();
     if (loadedFor !== uid) return; // 載入途中又換了帳號

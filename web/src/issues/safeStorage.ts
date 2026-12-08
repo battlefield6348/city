@@ -15,3 +15,11 @@ export const writeStore = (k: string, v: string) => {
     // 存不了只是重新整理後回到預設
   }
 };
+
+export const removeStore = (k: string) => {
+  try {
+    localStorage.removeItem(k);
+  } catch {
+    // 刪不掉只是下次還讀得到
+  }
+};

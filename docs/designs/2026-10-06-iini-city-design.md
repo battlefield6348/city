@@ -3561,6 +3561,7 @@ headless（SwiftShader）基準：3D 城中心 4.5 FPS（每格 209 ms，其中 
 - 2026-12-08 使用者：要看實驗室的觀看紀錄（原本只有存在瀏覽器的「看完」勾與練習答對），「管理員可以看每個人的紀錄，自己只能看自己的」。使用者選：記看到第幾步＋看完＋練習答對（含最後時間）、放在實驗室裡的「學習紀錄」頁（每課進度條，管理員多選人與全員總表）、舊的 localStorage 紀錄第一次使用時上傳到帳號。
 - 後端 `api/internal/labprogress`：表 `lab_progress`（每人每課一列，migration `202612081300_create_lab_progress`），`GET /api/lab/progress` 自己的、`GET /api/lab/progress/all` 管理員看全部在職成員（沒紀錄的也列）、`PUT /api/lab/progress/:lesson` 合併（步數取大、看完時間留第一次、答對題目聯集），所以重送、舊分頁都不會倒退；檢視者也能記自己的；API token 不能用（`SessionOnly`），所以 `docs/api.md` 不寫。
 - 前端 `lab/progress.ts`：`LabCourse`（網頁與城市實驗室共用）換步驟就記、最後一步記看完，`LabPractice` 答對記；畫面先更新、送不出去不提示（下次再看會補）。`views/LabRecordsView.vue`（`/lab/records`），實驗室課程目錄上方「📊 學習紀錄」。
+- 使用者 2026-12-08 再選：同一台電腦的舊紀錄只給第一個登入的帳號，併入後刪掉舊 key；「看完」維持顯示過最後一步就算（練習沒做也算）。
 - 已知限制：舊紀錄併入時看完時間記成併入當下、看到第幾步是 0；「最後一次有進度」回頭複習不會更新。
 - 指南影響：`guide/articles.ts` 實驗室那句加「可以看自己的學習紀錄」；管理員看全員只在頁面上，沒寫進給所有人看的文章。
 
