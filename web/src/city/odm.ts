@@ -1,5 +1,5 @@
 // 鉤索裝置（S188，純函式）：城裡有人變成巨人時，其他走路的人武器換成鉤索加刀。
-// Q 射繩（再按一下收繩；右鍵按住照舊），定錨後 W 往釘點飛（2026-11-25 使用者：改成往錨點前進）、A／D 繞釘點往左／右擺、都不按就停在原地（2026-12-07 使用者）；W 是直線、A／D 是繞釘點的圓周（2026-12-08 使用者），NPC 鉤索兵保留原本速度飛弧線；
+// Q 射繩（再按一下收繩；右鍵按住照舊），定錨後 W 往釘點飛（2026-11-25 使用者：改成往錨點前進）、A／D 繞釘點往左／右擺、都不按就照慣性盪（2026-12-08 使用者）；W 是直線、A／D 是繞釘點的圓周（2026-12-08 使用者），NPC 鉤索兵保留原本速度飛弧線；
 // 繩子只會變短不會變長（拉直時照單擺約束），放開右鍵就沿當下的速度（切線）飛出去；
 // 空中受重力；左鍵砍得到後頸（napeInReach）一刀就倒（其他攻擊打巨人沒用）。
 type V3 = { x: number; y: number; z: number };
@@ -21,13 +21,12 @@ export function napeInReach(dist: number, behind: boolean) {
   return dist <= NAPE_CLOSE || (dist <= NAPE_REACH && behind);
 }
 export const ODM_GAS = 8; // 空中按 Shift 往視線方向噴氣的加速度
-export const HOOK_YANK = 7; // 在地上射釘，先往釘點拉一下（直接進入擺盪）
 
 /**
  * 空中走一步：重力、WASD 微調、噴氣、往釘點拉，再照繩子拉直的約束（不能比繩長遠：位置拉回球面、往外的速度消掉；繩長跟著縮到目前距離）。
  * 回傳新的位置、速度與繩長（anchor 是 null 時就是自由飛行）。
  */
-// pull：往釘點拉（沒給當作要拉，NPC 鉤索兵用）；pull 與 swing 都沒有時停在原地。
+// pull：往釘點拉（沒給當作要拉，NPC 鉤索兵用）；pull 與 swing 都沒有時只剩重力與繩子約束（保留慣性）。
 // swing：繞釘點側擺的水平方向（玩家 Q 定錨後按 A／D：鏡頭左／右），取跟繩子垂直的分量（2026-12-07 使用者）。
 export function stepOdm(pos: V3, vel: V3, anchor: V3 | null, rope: number, input: { steer: { x: number; z: number } | null; reel: boolean; pull?: boolean; swing?: V3 | null; gas?: V3 | null }, dt: number) {
   const v = { x: vel.x, y: vel.y - ODM_GRAVITY * dt, z: vel.z };
@@ -36,8 +35,8 @@ export function stepOdm(pos: V3, vel: V3, anchor: V3 | null, rope: number, input
     const len = Math.hypot(d.x, d.y, d.z);
     const pull = input.pull ?? true;
     const player = input.pull !== undefined; // NPC 鉤索兵不給 pull：照舊受重力、一直往釘點加速飛弧線
-    if (player && !pull && !input.swing) v.x = v.y = v.z = 0; // 定錨後沒按 W／A／D：停在原地，不靠慣性或單擺自己動（2026-12-07 使用者）
-    else if (len > ODM_MIN_ROPE) {
+    // 玩家定錨後沒按 W／A／D：照重力、慣性與繩長約束盪（2026-12-08 使用者：空中慣性要留著，不能卡在半空）
+    if (len > ODM_MIN_ROPE && (pull || input.swing)) {
       if (player) {
         // 玩家（2026-12-08 使用者）：W 直線往釘點飛、A／D 繞釘點圓周運動；只留按著的方向上的速度、不受重力，所以不會飛成弧線
         const n = { x: d.x / len, y: d.y / len, z: d.z / len };

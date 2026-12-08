@@ -62,11 +62,11 @@ describe('定錨後的動作（2026-12-07）', () => {
   const anchor = { x: 0, y: 20, z: 0 };
   const at = { x: 0, y: 10, z: 10 }; // 釘點在 -z 方向上方
   const zero = { x: 0, y: 0, z: 0 };
-  it('沒按 W／A／D：原本在飛也停在原地；按 W 往釘點拉', () => {
-    const idle = stepOdm(at, { x: 5, y: -3, z: 2 }, anchor, 15, { steer: null, reel: false, pull: false }, 0.1);
+  it('沒按 W／A／D：慣性保留、不往釘點拉（2026-12-08）；按 W 往釘點拉', () => {
+    const idle = stepOdm(at, { x: 5, y: 0, z: 0 }, anchor, 15, { steer: null, reel: false, pull: false }, 0.1);
     const pull = stepOdm(at, zero, anchor, 15, { steer: null, reel: false, pull: true }, 0.1);
-    expect(idle.vel).toEqual(zero);
-    expect(idle.pos).toEqual(at);
+    expect(idle.vel.x).toBeCloseTo(5, 6);
+    expect(idle.vel.y).toBeLessThan(0); // 受重力
     expect(pull.vel.z).toBeLessThan(-0.5);
   });
   it('A／D：沿跟繩子垂直的方向往左／右擺，繩長不變長', () => {

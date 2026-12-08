@@ -189,7 +189,7 @@ import { gltfLoader } from './gltfLoader';
 import { clone as cloneSkinned } from 'three/examples/jsm/utils/SkeletonUtils.js';
 import { BREATH_BOOM, KAIJU_BODY, BREATH_MIN, BREATH_RANGE, BREATH_TICK, stepEnergy, KAIJU_DEATH, KAIJU_HP, KAIJU_REGEN, KAIJU_REGEN_DELAY, kaijuDamage, kaijuDistance, rayKaiju, KAIJU_CAM, KAIJU_HEIGHT, KAIJU_RUN, KAIJU_SECONDS, KAIJU_WALK, KONAMI, KONAMI_REVERSE, kaijuLeft, konami, NPC_KAIJU_FOCUS, NPC_KAIJU_NAME, NPC_KAIJU_REACH, npcKaijuId, npcKaijuOwner, pickPrey, TITAN_ARRIVAL_R, TITAN_CAM, TITAN_CODE, TITAN_CODE_REVERSE, TITAN_RUN, TITAN_WALK, VENT_CHARGE, VENT_COOLDOWN, VENT_MIN, VENT_SHOW, VENT_MAX_R, ventRadius, CLAW_AHEAD, CLAW_COOLDOWN, CLAW_R, CLAW_REACH, CLAW_SHOW } from './kaiju';
 import { disposeBolt, makeBolt, makeTitan, stepBolt, titanTemplate } from './titanModel';
-import { HOOK_YANK, NAPE_BACK, NAPE_REACH, ODM_MAX_SPEED, ODM_RANGE, napeInReach, stepOdm } from './odm';
+import { NAPE_BACK, NAPE_REACH, ODM_MAX_SPEED, ODM_RANGE, napeInReach, stepOdm } from './odm';
 import { SCOUT_AREA, SCOUT_COUNT, SCOUT_DEAD_KEEP, SCOUT_RESPAWN, blastScouts, hookPoint, spawnScout, spawnScouts, stepScout, type Scout, type TitanFrame } from './scouts';
 import { aimRope, scoutRope } from './scoutModel';
 import { HORSE_SEAT, dropHorse, horseKit, makeHorse, poseHorse, type HorseKit, type HorseRig } from './horseModel';
@@ -15724,18 +15724,16 @@ export class CityScene {
     return this.odm;
   }
 
-  // 右鍵射釘：射中就以那點為圓心，當下的距離是繩長；站在地上（或屋頂）射的話先往釘點拉一下，直接盪起來
+  // 右鍵射釘：射中就以那點為圓心，當下的距離是繩長；站在地上射不會先被拉走，按 W／A／D 才動（2026-12-08 使用者）
   private fireHook() {
     if (!this.odmGear() || this.tower || !this.look.isLocked) return;
     const t = this.hookTarget(ODM_RANGE);
     if (!t || t.at.distanceTo(this.eye) > ODM_RANGE) return;
     if (this.driving) this.getOut(false, false); // 騎馬時射繩（S197）：直接從馬上飛走，馬留在原地（人飛遠了就消失，updateHorses）
-    const grounded = !this.odm || this.odm.vel.lengthSq() < 0.01;
     const o = this.startOdm();
     o.anchor = t.at;
     o.on = t.on;
     o.rope = t.at.distanceTo(this.eye);
-    if (grounded) o.vel.copy(t.at).sub(this.eye).normalize().multiplyScalar(HOOK_YANK);
   }
 
   // 放開右鍵：繩子收掉，照當下的速度（切線）飛出去
@@ -15861,7 +15859,7 @@ export class CityScene {
       // 沒繩子站在地上、頂上不噴氣（Shift 在地上是跑步：落地滑行時按著 Shift 會一直往前噴、回不到走路，2026-11-27 使用者回報）
       const gas = (this.keys.has('ShiftLeft') || this.keys.has('ShiftRight')) && !standing ? look : null;
       gasOn = !!gas || (!!o.anchor && this.keys.has('Space'));
-      // 定錨後（2026-12-07／08 使用者）：W（或空白鍵）直線飛向釘點、A／D 繞釘點圓周往左／右、都不按停在原地；WASD 不再當空中微調
+      // 定錨後（2026-12-07／08 使用者）：W（或空白鍵）直線飛向釘點、A／D 繞釘點圓周往左／右、都不按照慣性盪；WASD 不再當空中微調
       const reel = !!o.anchor && this.keys.has('Space');
       const swing = o.anchor && st ? { ...moveDir(look, 0, st), y: 0 } : null;
       const r = stepOdm({ x: pos.x, y: feet, z: pos.z }, o.vel, o.anchor && { x: o.anchor.x, y: o.anchor.y - EYE_HEIGHT, z: o.anchor.z }, o.rope, { steer: o.anchor ? null : steer, reel, pull: fw > 0 || reel, swing, gas }, dt);
