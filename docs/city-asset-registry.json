@@ -541,6 +541,21 @@
       "retro": "沿用",
       "check": "通過",
       "notes": "17 個 glTF 合成一個 cyberpunk-kit.glb，清單在授權檔"
+    },
+    {
+      "id": "kenney-fantasy-town-kit",
+      "name": "Fantasy Town Kit",
+      "author": "Kenney",
+      "source": "https://kenney.nl/assets/fantasy-town-kit",
+      "license": "CC0",
+      "version": "2.0（2025-08-03）",
+      "path": "models/fantasy-town-kit",
+      "licenseFile": "models/fantasy-town-kit/License.txt",
+      "use": "巨人城（S230）工單建築的中世紀房子與石塔（零件拼）",
+      "classic": "使用中",
+      "retro": "沿用",
+      "check": "通過",
+      "notes": "只放用到的 13 個零件 glb 與 Textures/colormap.png，清單在授權檔"
     }
   ]
 }

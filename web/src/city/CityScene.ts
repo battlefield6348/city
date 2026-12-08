@@ -224,6 +224,7 @@ import { DECOR_MODELS, decorSpots, type DecorKind } from './decor';
 import { downtownSample, skylineTowers, spanBoxes, spanHit, wallPipeBoxes } from './cyberpunk';
 import { futureBuildings, keySeed, type FutureScope, type Series } from './futureCity';
 import { FINISHES, glassHook, holoMaterial, ownerDimHook, type Finish } from './futureBuildings';
+import { MEDIEVAL_PARTS, medievalPlan, medievalShape, type MedievalPart, type MedievalPlan } from './medievalCity';
 import { FUTURE_VEHICLES, futureVehicle, PRIVATE_BIKE_ZONES } from './futureVehicles';
 import { CYBER_KIT_URL, cyberKit, disposeCyberKit, futureShopFacade, makeFutureCityHall, makeCyberCity, makeDropship, makeSkyCar, type CyberCity, type CyberKit } from './cyberpunkModel';
 import { DOOR_DIR, FLOOR_HEIGHT, MODELS, STACKS, doorSide, pickModel, type Kit as ModelKit, type ModelPlacement, type Side } from './model';
@@ -1559,6 +1560,30 @@ const MOTO_SEATS = 1; // 摩托車除了騎士只坐一個人
 const LABEL_SCAN = 250;
 const WILDLIFE_SPOTS_EVERY = 1000;
 const PIG_LEGS_NEAR = 40; // 豬圈的豬離鏡頭多近才逐頂點彎腿
+// 巨人城中世紀房子（S230）：同外觀、同占地的合併幾何只做一次，用的拿 clone（同 seriesCache）
+type MedievalKit = Record<MedievalPart, KitMesh[]>;
+const medievalCache = new Map<string, THREE.BufferGeometry>();
+function medievalGeometry(kit: MedievalKit, plan: MedievalPlan, shape: string, hs: number): THREE.BufferGeometry {
+  const key = `${shape}|${hs}`;
+  let geo = medievalCache.get(key);
+  if (!geo) {
+    const m = new THREE.Matrix4();
+    const q = new THREE.Quaternion();
+    const up = new THREE.Vector3(0, 1, 0);
+    const parts = plan.parts.flatMap((p) => kit[p.name].map((km) => {
+      m.compose(new THREE.Vector3(p.x * hs, p.y * FLOOR_HEIGHT, p.z * hs), q.setFromAxisAngle(up, p.ry), new THREE.Vector3((p.sx ?? 1) * hs, (p.sy ?? 1) * FLOOR_HEIGHT, (p.sz ?? 1) * hs));
+      const g = km.geo.clone().applyMatrix4(m);
+      for (const name of Object.keys(g.attributes)) if (name !== 'position' && name !== 'normal' && name !== 'uv') g.deleteAttribute(name);
+      return g;
+    }));
+    const same = parts.every((g) => g.index) ? parts : parts.map((g) => (g.index ? g.toNonIndexed() : g)); // 有的有索引、有的沒有不能合
+    geo = mergeGeometries(same) ?? new THREE.BufferGeometry();
+    for (const g of new Set([...parts, ...same])) g.dispose();
+    medievalCache.set(key, geo);
+  }
+  return geo.clone();
+}
+
 
 // 一組 InstancedMesh：第 i 個 instance 屬於 owners[i]，base[i] 是它原本的顏色
 interface Layer {
@@ -1616,6 +1641,7 @@ export class CityScene {
   private futureSet = new Map<string, Series>(); // AI 城換成系列模組的工單建築（S227）
   private futureMats: Record<Finish, THREE.Material> | null = null;
   private downtownKit: { meshes: KitMesh[]; size: THREE.Vector3 } | null = null;
+  private medievalKit: MedievalKit | null = null; // 巨人城中世紀房子的零件（S230，只在主題 walled 時載）
   private cyber: CyberCity | null = null;
   private cyberT = 0; // 飛行車照的時間（update 那格）
   private snackKit: SnackKit | null = null;
@@ -2758,6 +2784,11 @@ export class CityScene {
         this.useKit(Object.fromEntries(tiles.map((k, i) => [k, all[i]!])) as RoadKit, disposeKit, (k) => (this.roadKit = k));
       })
       .catch((err) => console.error('街道零件載入失敗，照舊畫標線', err)));
+    if (cityRuntime.theme.walled) {
+      this.track(Promise.all(MEDIEVAL_PARTS.map((n) => loadMeshes(loader, `${import.meta.env.BASE_URL}models/fantasy-town-kit/${n}.glb`)))
+        .then((all) => this.useKit(Object.fromEntries(MEDIEVAL_PARTS.map((n, i) => [n, all[i]!])) as MedievalKit, disposeKit, (k) => (this.medievalKit = k)))
+        .catch((err) => console.error('中世紀房子零件載入失敗，照舊畫一般建築', err)));
+    }
     if (cityRuntime.theme.neon) {
       this.track(loadMeshes(loader, `${import.meta.env.BASE_URL}models/future-downtown/building-small-1.glb`)
         .then((meshes) => {
@@ -22040,6 +22071,7 @@ export class CityScene {
     this.cyber?.dispose();
     if (this.cyberKit) disposeCyberKit(this.cyberKit);
     if (this.downtownKit) disposeKit({ downtown: this.downtownKit.meshes });
+    if (this.medievalKit) disposeKit(this.medievalKit);
     this.lowRes?.dispose();
     this.culler?.dispose();
     this.walkCuller?.dispose();
@@ -24297,6 +24329,7 @@ export class CityScene {
     const groups = new Map<string, ({ b: Building } & Omit<Decor, 'color'>)[]>();
     const rebuilt = new Map<Building, Offset[]>(); // 重蓋過的：每層離地基中心的位置
     const future = new Map<string, { series: Series; variant: number; items: { b: Building; x: number; y: number; z: number; ry: number; color: THREE.Color }[] }>();
+    const medieval = new Map<string, { plan: MedievalPlan; shape: string; items: { b: Building; ry: number }[] }>();
     for (const b of list) {
       const d = byKey.get(b.districtKey);
       const door = d ? doorSide(b, d) : 's';
@@ -24339,6 +24372,13 @@ export class CityScene {
         rebuilt.set(b, rb);
         continue;
       }
+      // 巨人城（S230）：零件拼的中世紀房子／石塔，同外觀、同一塊區域一組
+      if (cityRuntime.theme.walled && this.medievalKit) {
+        const shape = medievalShape(b.builtFloors, b.key);
+        const k = `${shape}|${b.size.toFixed(2)}|${Math.floor(b.x / MODEL_CHUNK) * 1000 + Math.floor(b.z / MODEL_CHUNK)}`;
+        (medieval.get(k) ?? medieval.set(k, { plan: medievalPlan(b.builtFloors, b.key), shape, items: [] }).get(k)!).items.push({ b, ry: p.rotY });
+        continue;
+      }
       for (const [model, dy] of modelParts(p)) {
         const items = groups.get(model) ?? [];
         items.push({ b, x: b.x, y: PLATE_TOP + dy * p.sy, z: b.z, ry: p.rotY, sx: p.sx, sy: p.sy, sz: p.sz });
@@ -24346,6 +24386,7 @@ export class CityScene {
       }
     }
     for (const g of future.values()) this.addFutureGroup(g.series, g.variant, g.items);
+    if (medieval.size) this.addMedieval([...medieval.values()]);
     const white = new THREE.Color('#ffffff');
     for (const [model, items] of groups) {
       const kit = MODELS[model.split('#')[0]!]!.kit;
@@ -24403,6 +24444,31 @@ export class CityScene {
       if (k !== 'holo') g.setAttribute('instanceOwner', new THREE.InstancedBufferAttribute(owners.slice(), 3));
       this.addLayer(g, mats[k], items, { pickable: k !== 'holo', ownDim: k !== 'holo' });
     }
+  }
+
+  /**
+   * 巨人城中世紀房子（S230）：每組（同外觀、同占地、同區塊）一份合併幾何、一組 instance，正面（−z）朝門；
+   * 負責人顏色在正面的旗幟上（另一組、instance 色），點選、篩選、倒塌照 layers
+   */
+  private addMedieval(groups: { plan: MedievalPlan; shape: string; items: { b: Building; ry: number }[] }[]) {
+    const kit = this.medievalKit!;
+    const mat = new THREE.MeshLambertMaterial({ map: kit.wall[0]!.map }); // 零件共用同一張色票，這次重建的各組共用
+    const white = new THREE.Color('#ffffff');
+    const banners: ({ b: Building; color: THREE.Color } & Decor)[] = [];
+    for (const { plan, shape, items } of groups) {
+      const hs = items[0]!.b.size * 0.45; // 兩格模組占地九成
+      this.addLayer(medievalGeometry(kit, plan, shape, hs), mat,
+        items.map(({ b, ry }) => ({ b, x: b.x, y: PLATE_TOP, z: b.z, ry, color: white })), { pickable: true, dimInShader: true });
+      const f = plan.banner;
+      for (const { b, ry } of items) {
+        const lx = f.x * hs;
+        const lz = f.z * hs;
+        banners.push({ b, x: b.x + lx * Math.cos(ry) + lz * Math.sin(ry), y: PLATE_TOP + f.y * FLOOR_HEIGHT, z: b.z - lx * Math.sin(ry) + lz * Math.cos(ry),
+          ry: ry + f.ry, sx: hs, sy: FLOOR_HEIGHT, sz: hs, color: this.roofColor(b) });
+      }
+    }
+    const flag = kit['banner-red'][0]!;
+    this.addLayer(flag.geo.clone(), new THREE.MeshLambertMaterial(), banners, { pickable: true });
   }
 
   /** 系列模組四種表面全城共用（同一個著色器程式）；換佈局不重建，dispose 才釋放 */
