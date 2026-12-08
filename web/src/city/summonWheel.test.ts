@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 
-import { RANDOM_CARS, SUMMON_SLOTS, randomCar, summonAngle, summonSlot } from './summonWheel';
+import { RANDOM_CARS, SUMMON_SLOTS, randomCar, summonAngle, summonSlot, summonSlots } from './summonWheel';
 
 describe('叫車輪盤（S144）', () => {
   it('中間不選；往每一格的角度拖就選到那一格', () => {
@@ -14,5 +14,14 @@ describe('叫車輪盤（S144）', () => {
     expect(randomCar(() => 0)).toBe(RANDOM_CARS[0]);
     expect(randomCar(() => 0.9999)).toBe(RANDOM_CARS[RANDOM_CARS.length - 1]);
     expect(randomCar(() => 1)).toBe(RANDOM_CARS[RANDOM_CARS.length - 1]);
+  });
+});
+
+describe('巨人城的叫車輪盤（S231）', () => {
+  it('只有馬，不管是不是調查兵團角色；其他城市不變', () => {
+    expect(summonSlots(false, true).map((s) => s.kind)).toEqual(['horse']);
+    expect(summonSlots(true, true).map((s) => s.kind)).toEqual(['horse']);
+    expect(summonSlot(0, -50, summonSlots(false, true))).toBe('horse');
+    expect(summonSlots(false, false)).toBe(SUMMON_SLOTS);
   });
 });

@@ -656,7 +656,7 @@ const pingWheel = ref<PingKind | null | undefined>(undefined); // 標記輪盤�
 const summonWheel = ref<SummonKind | null | undefined>(undefined); // 叫車輪盤（S144）：undefined 是沒開、null 是在中間（放開叫我的車）
 // 調查兵團角色（S197）多一格馬，格數變了角度跟著重排（場景用同一份 summonSlots）
 const SUMMON_ITEMS = computed(() => {
-  const slots = summonSlots(isScout(auth.user));
+  const slots = summonSlots(isScout(auth.user), cityTheme.value.walled); // 巨人城（S231）只有馬
   return slots.map((s, i) => ({ ...s, style: { left: `${50 + 36 * Math.sin(summonAngle(i, slots.length))}%`, top: `${50 - 36 * Math.cos(summonAngle(i, slots.length))}%` } }));
 });
 const scoped = ref(false);
@@ -667,7 +667,7 @@ const hitMark = ref({ n: 0, kill: false });
 // S35 起七格：盤放大、格子縮小，相鄰兩格才不會疊在一起
 // 調查兵團角色（S197）多一格立體機動裝置，格數變了角度跟著重排（場景的 wheelSlot 用同一份 wheelSlots）
 const WHEEL_ITEMS = computed(() => {
-  const slots = wheelSlots(isScout(auth.user));
+  const slots = wheelSlots(isScout(auth.user), cityTheme.value.walled); // 巨人城（S231）只有立體機動裝置
   return slots.map((w, i) => ({ w, style: { left: `${50 + 36 * Math.sin(wheelAngle(i, slots.length))}%`, top: `${50 - 36 * Math.cos(wheelAngle(i, slots.length))}%` } }));
 });
 const weaponLabels = computed(() => (cityTheme.value.neon ? CYBER_LABELS : WEAPON_LABELS)); // AI 城的武器名（cyberArms.ts）
@@ -2308,7 +2308,7 @@ onBeforeUnmount(offChange);
             <div v-if="'note' in it" class="wheel-ammo">{{ it.note }}</div>
           </div>
           <div class="wheel-slot" style="left: 50%; top: 50%" :class="{ 'wheel-slot--on': summonWheel === null }">
-            <div class="wheel-ammo">放開：叫我的車</div>
+            <div class="wheel-ammo">{{ cityTheme.walled ? '放開：叫馬' : '放開：叫我的車' }}</div>
           </div>
         </div>
         <!-- 標記輪盤：按住 Alt，滑鼠往左問號、往右前往這裡，放開才標 -->
