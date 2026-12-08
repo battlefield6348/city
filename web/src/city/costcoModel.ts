@@ -1947,13 +1947,33 @@ export function makeHomeView(home: Home, arcades = new HomeArcades(), futureLook
     for (const x of [-0.6, -0.53, -0.46]) ext(0.025, 0.78, 0.03, '#88694c', x, 0, z - 0.66);
     if (futureLook) ext(1.35, 0.012, 0.02, '#f2c46d', 0, 0.772, z - 0.69, true);
   }
-  // S227 AI 城住家外觀：屋頂與樓層腰帶、車庫屋簷、北面兩角加青色燈條，門前兩棵全息樹；只加外觀，牆體、碰撞、屋內不動
+  // AI-03：屋簷與車庫的外部裝飾以原有樓層、門窗和碰撞為基準。
   if (futureLook) {
     const CY = '#64cbd3';
+    const bronze = '#b38d62';
+    const charcoal = '#302f31';
+    const warmEdge = '#dca76d';
+    // 北側屋簷由門廊向東延伸，側翼逐段退縮。下緣高於二樓窗，不遮擋視線。
+    const canopyWidth = R + 1.12;
+    const canopyX = (R - 1.12) / 2;
+    ext(canopyWidth, 0.135, 0.58, charcoal, canopyX, H + 0.045, oz - 0.16);
+    ext(canopyWidth - 0.18, 0.036, 0.035, bronze, canopyX, H + 0.108, oz - 0.46);
+    ext(canopyWidth - 0.3, 0.009, 0.016, warmEdge, canopyX, H + 0.043, oz - 0.43, true);
+    ext(0.3, 0.115, 1.6, charcoal, R + 0.09, H + 0.045, oz + 0.98);
+    ext(0.043, 0.03, 1.47, bronze, R + 0.242, H + 0.103, oz + 0.98);
+
+    // 車庫上緣和門楣採相同金屬包覆，飾條落在捲門機構以上。
+    ext(gw + 0.27, 0.055, gd + 0.22, charcoal, gcx - 0.07, GH + 0.12, gcz);
+    ext(0.065, 0.044, gd + 0.16, bronze, gx0 - 0.217, GH + 0.125, gcz);
+    ext(0.016, 0.011, Math.min(gdw + 0.15, gd), warmEdge, gx0 - 0.255, GH + 0.117, gdcz, true);
+    for (let slat = 0; slat < 7; slat++) {
+      ext(0.033, H * 0.78, 0.018, slat % 2 ? '#6c4b38' : '#886148',
+        R + T / 2 + 0.024, 0.09, -2.36 + slat * 0.047);
+    }
     const ring = (w: number, d: number, cx: number, cz: number, y: number, faces: ('n' | 's' | 'e' | 'w')[]) => {
       for (const f of faces) {
-        if (f === 'n' || f === 's') ext(w, 0.022, 0.012, CY, cx, y, cz + (f === 'n' ? -1 : 1) * (d / 2 + 0.006), true);
-        else ext(0.012, 0.022, d, CY, cx + (f === 'w' ? -1 : 1) * (w / 2 + 0.006), y, cz, true);
+        if (f === 'n' || f === 's') ext(w, 0.014, 0.012, warmEdge, cx, y, cz + (f === 'n' ? -1 : 1) * (d / 2 + 0.006), true);
+        else ext(0.012, 0.014, d, warmEdge, cx + (f === 'w' ? -1 : 1) * (w / 2 + 0.006), y, cz, true);
       }
     };
     ring(W + E + 0.3, D + 0.3, E / 2, 0, H + 0.035, ['n', 's', 'e', 'w']);

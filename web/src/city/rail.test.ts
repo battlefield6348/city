@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 import type { IssueSummary } from '@/api/issues';
 import { layoutCity, type CityLayout } from './layout';
 import { highwayFor, highwayHeight } from './highway';
+import { mapRailRoute } from './mapRailRoute';
 import { atRailExit, DWELL, nextRailStop, PLAT_IN, PLAT_OUT, PLATFORM_LEN, railArrival, railFor, railPose, RAIL_Y, suspendedBranch, TRAIN_LEN, trainOver, trainsAt, UNDER_Y } from './rail';
 
 // 固定種子的亂數城市（同 highway.test）
@@ -150,4 +151,21 @@ it('到站資訊循環，月台等待區不屬於出站口', () => {
   expect(railArrival(route, 0, route.period - 4)).toBeCloseTo(4);
   expect(nextRailStop(route, trainsAt(route, 1)[0]!)?.name).toBe(route.stations[1]!.name);
   expect(nextRailStop(route, trainsAt(route, DWELL + 1)[0]!)?.name).toBe(route.stations[1]!.name);
+});
+
+it('maps forward travel over the loop seam and transfers onto the suspended line', () => {
+  const highway = highwayFor(cities(1)[0]!)!;
+  const clear = (point: Parameters<typeof highwayHeight>[1]) => highwayHeight(highway, point) === null;
+  const ring = railFor(highway, clear)!;
+  const branch = suspendedBranch(ring, clear, () => true)!;
+  const from = ring.stations[ring.stations.length - 1]!;
+  const to = ring.stations[0]!;
+  const [wrapped] = mapRailRoute([ring], from.entry, to.entry);
+  expect(wrapped?.points).toContainEqual(railPose(ring, 0));
+  const branchEnd = branch.stations.find((station) => !station.transfer)!;
+  const origin = ring.stations.find((station) => !station.transfer)!;
+  const legs = mapRailRoute([ring, branch], origin.entry, branchEnd.entry);
+  expect(legs.map((leg) => leg.line)).toEqual([0, 1]);
+  expect(legs[0]?.to.transfer).toBe('stairs');
+  expect(legs[1]?.from.transfer).toBe('platform');
 });

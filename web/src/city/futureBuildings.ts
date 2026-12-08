@@ -112,7 +112,7 @@ export function chamfer(w: number, d: number, c: number): P2[] {
 const rect = (w: number, d: number): P2[] => [[w / 2, d / 2], [-w / 2, d / 2], [-w / 2, -d / 2], [w / 2, -d / 2]];
 const shift = (pts: P2[], dx: number, dz: number, s = 1, sz = s): P2[] => pts.map(([x, z]) => [x * s + dx, z * sz + dz]);
 
-class Builder {
+export class Builder {
   private parts: Record<Finish, THREE.BufferGeometry[]> = { solid: [], glass: [], glow: [], holo: [] };
   private color = new THREE.Color();
   /** 照物件身分比對：用這個顏色畫的零件標 ownerMask 1 */
@@ -154,6 +154,15 @@ class Builder {
     g.scale(1, squash, 1);
     this.push('holo', g.translate(x, y + r * squash, z), HOLO_PLANT);
     this.push('glow', new THREE.OctahedronGeometry(r * 0.16, 0).translate(x, y + r * squash, z), HOLO_CORE);
+  }
+
+  /** 自然樹（不是全息）：樹幹加兩團低面數樹冠，s 是大小倍率 */
+  tree(x: number, y: number, z: number, s = 1, tone = 0) {
+    this.cyl('solid', '#5c4a42', 0.03 * s, 0.045 * s, 0.38 * s, x, y, z, 6);
+    const g1 = new THREE.IcosahedronGeometry(0.24 * s, 0).scale(1, 0.85, 1);
+    this.push('solid', g1.translate(x, y + 0.5 * s, z), GREEN[tone % 3]!);
+    const g2 = new THREE.IcosahedronGeometry(0.16 * s, 0);
+    this.push('solid', g2.translate(x + 0.09 * s, y + 0.68 * s, z - 0.05 * s), GREEN[(tone + 1) % 3]!);
   }
 
   dome(finish: Finish, hex: string, r: number, x: number, y: number, z: number) {
@@ -246,7 +255,7 @@ function entrance(b: Builder, o: SeriesOpts, pal: Palette, owner: THREE.Color, z
   b.box('glass', '#3e5864', width * 0.7, top * 0.85, 0.02, 0, y, zFront + 0.005);
 }
 // 光條：沿輪廓一圈的細燈帶（塔冠、裙樓頂、段落交界），用途色、每棟一兩條，不包滿整棟
-function lightRing(b: Builder, hex: string, pts: P2[], y: number, grow = 1.03) {
+export function lightRing(b: Builder, hex: string, pts: P2[], y: number, grow = 1.03) {
   const cx = pts.reduce((s, p) => s + p[0], 0) / pts.length;
   const cz = pts.reduce((s, p) => s + p[1], 0) / pts.length;
   b.prism('glow', hex, pts.map(([x, z]): P2 => [cx + (x - cx) * grow, cz + (z - cz) * grow]), y - 0.012, y + 0.012);

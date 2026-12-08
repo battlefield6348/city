@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { poleRoadClearance, GONDOLA_POLE_CLEARANCE, cableAt, boardAt, BOARD_POINT, CABIN, cabinAt, cabinStep, doorsAt, DOOR_PASS, fenceAt, fenceOut, fromCabin, gondolaFor, GONDOLA_CABINS, GONDOLA_LANE, GONDOLA_PERIOD, GONDOLA_TRAVEL, GONDOLA_TURN, GONDOLA_DWELL, openCabinAt, stationLocal, toCabin } from './gondola';
+import { gondolaMapRoute, poleRoadClearance, GONDOLA_POLE_CLEARANCE, cableAt, boardAt, BOARD_POINT, CABIN, cabinAt, cabinStep, doorsAt, DOOR_PASS, fenceAt, fenceOut, fromCabin, gondolaFor, GONDOLA_CABINS, GONDOLA_LANE, GONDOLA_PERIOD, GONDOLA_TRAVEL, GONDOLA_TURN, GONDOLA_DWELL, openCabinAt, stationLocal, toCabin } from './gondola';
 import { leisureFor, leisureHeight } from './leisure';
 import { ROAD_LIFT, SUMMIT_Y } from './mountain';
 import { highwayFor, highwayHeight, type Side } from './highway';
@@ -206,4 +206,15 @@ describe('纜車車廂走進走出（S122）', () => {
     for (let i = 0; i < 40 && !out; i++) ({ l: m, out } = cabinStep(m, { x: 0.05, z: 0 }, true));
     expect(fenceAt(g, fromCabin(c, m))).toBeNull();
   });
+});
+
+it('uses the real stations and reverses the cable points for downhill navigation', () => {
+  const gondola = gondolaFor(leisureFor({ minX: -100, maxX: 100, minZ: -80, maxZ: 80 }));
+  const [base, summit] = gondola.stops;
+  expect(gondolaMapRoute(gondola, base.exit, base.exit)).toBeNull();
+  expect(gondolaMapRoute(gondola, base.exit, summit.exit)?.points).toEqual(gondola.poles);
+  const downhill = gondolaMapRoute(gondola, summit.exit, base.exit);
+  expect(downhill?.start).toEqual(summit.exit);
+  expect(downhill?.end).toEqual(base.exit);
+  expect(downhill?.points).toEqual([...gondola.poles].reverse());
 });

@@ -5,8 +5,24 @@ import type { SiteKind } from './suburbs';
 // 'spring'（S122）：溫泉大姐泡在池裡只露頭肩；2026-11-12 起上身照臉的膚色（露肩），頭上包白毛巾（`towelWrap`）
 // 'bouncer'／'bouncer-ear'（S195）：夜店門口保鏢的黑西裝、白襯衫、黑領帶、墨鏡；-ear 多一副耳麥
 // 'scout'（S197）：巨人身邊的鉤索兵，棕色短外套、白褲、胸前皮帶，背上綠披風（scoutModel.ts）
-export type NpcOutfit = SiteKind | 'spring' | 'bouncer' | 'bouncer-ear' | 'scout';
+const STREET_OUTFITS = {
+  'street-tech': { shirt: '#36756f', pants: '#303741' },
+  'street-audio': { shirt: '#dedcda', pants: '#333047' },
+  'street-utility': { shirt: '#be7544', pants: '#464d56' },
+  'street-commute': { shirt: '#4d5363', pants: '#292d37' },
+  'street-graphic': { shirt: '#74559b', pants: '#42394e' },
+  'street-sport': { shirt: '#587ca1', pants: '#34444d' },
+};
+type StreetOutfit = keyof typeof STREET_OUTFITS;
+const STREET_KEYS = Object.keys(STREET_OUTFITS) as StreetOutfit[];
+
+export function residentStreetOutfit(id: number): StreetOutfit | null {
+  const pick = (Math.imul(id, 0x9e3779b1) >>> 0) % 8;
+  return STREET_KEYS[pick] ?? null;
+}
+export type NpcOutfit = SiteKind | 'spring' | 'bouncer' | 'bouncer-ear' | 'scout' | StreetOutfit;
 const CLOTHES: Record<NpcOutfit, { shirt: string; pants: string }> = {
+  ...STREET_OUTFITS,
   mazu: { shirt: '#193b70', pants: '#171a20' },
   sansa: { shirt: '#777b7a', pants: '#777b7a' },
   church: { shirt: '#181a20', pants: '#181a20' },
@@ -223,6 +239,19 @@ export function dressNpc(root: THREE.Object3D, kind: NpcOutfit) {
   } else if (kind === 'scout') {
     for (const x of [-0.06, 0.06]) box(torso, '#2b2017', [0.022, 0.26, 0.012], [x, 0.05, 0.172]); // 胸前兩條皮帶
     scoutCloak(torso);
+  } else if (kind === 'street-tech') {
+    box(torso, '#9ed5c5', [0.035, 0.21, 0.012], [-0.07, 0.06, 0.162]);
+  } else if (kind === 'street-audio' && h) {
+    bouncerGear(root, head, h, true);
+  } else if (kind === 'street-utility') {
+    box(torso, '#6c5442', [0.09, 0.072, 0.04], [0.085, -0.02, 0.135]);
+  } else if (kind === 'street-commute') {
+    box(torso, '#c1ccdc', [0.04, 0.055, 0.012], [0.08, 0.09, 0.165]);
+  } else if (kind === 'street-graphic') {
+    const graphic = box(torso, '#eed492', [0.11, 0.026, 0.012], [0, 0.065, 0.166]);
+    graphic.rotation.z = 0.42;
+  } else if (kind === 'street-sport') {
+    for (const x of [-0.083, 0.083]) box(torso, '#c7d794', [0.02, 0.17, 0.01], [x, 0.07, 0.161]);
   } else if (kind === 'pyramid') {
     // male-f 的頭頂在 head 節點局部 y 約 0.33；原本 y 0.15 的頭巾埋在頭髮裡。
     box(head, '#235287', [0.47, 0.09, 0.37], [0, 0.34, 0]);
