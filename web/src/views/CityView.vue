@@ -714,6 +714,8 @@ const towerText = computed(() => {
 const myAvatar = computed(() => (PLAY && auth.user ? avatarOf(auth.user) : null));
 // 選了調查兵團（S197 獎勵）或打開制服開關（S235，其他角色也套上）：一直穿制服與披風
 watch([() => isScout(auth.user) || !!auth.user?.scout_uniform, scene], ([on, sc]) => sc?.setScoutUniform(on), { immediate: true });
+// 立體機動裝置與馬只給選了調查兵團角色的人（制服開關只換外觀），跟下面武器盤、叫車盤畫的格子同一個條件
+watch([() => isScout(auth.user), scene], ([on, sc]) => sc?.setScoutKit(on), { immediate: true });
 watch(
   () => auth.user,
   () => myAvatar.value && scene.value?.setAvatar(myAvatar.value)

@@ -13,6 +13,7 @@ const saving = ref(false);
 // 目前用的角色（沒選過時是依 id 輪流到的那個）
 const current = computed(() => (!auth.user ? null : isScout(auth.user) ? SCOUT : avatarOf(auth.user)));
 const slayer = computed(() => !!auth.user?.titan_slayer); // 砍倒過巨人才解鎖調查兵團（S197）
+const scoutChosen = computed(() => current.value === SCOUT); // 選了調查兵團角色：本來就穿制服
 
 // 調查兵團制服開關（S235）：解鎖後任何角色都能穿；選調查兵團角色時本來就穿，開關停用
 async function toggleUniform(on: boolean) {
@@ -77,14 +78,14 @@ async function choose(avatar: string | null) {
     </button>
     <label v-if="slayer" class="avatar-uniform">
       <n-switch
-        :value="current === SCOUT || !!auth.user?.scout_uniform"
-        :disabled="saving || current === SCOUT"
+        :value="scoutChosen || !!auth.user?.scout_uniform"
+        :disabled="saving || scoutChosen"
         data-testid="avatar-uniform"
         @update:value="toggleUniform"
       />
       <span>
         穿調查兵團制服
-        <small>{{ current === SCOUT ? '調查兵團角色本來就穿著' : '任何角色都套上制服與披風，別人也看得到' }}</small>
+        <small>{{ scoutChosen ? '調查兵團角色本來就穿著' : '任何角色都套上制服與披風，別人也看得到' }}</small>
       </span>
     </label>
     <n-button v-if="auth.user?.avatar" size="small" quaternary :disabled="saving" @click="choose(null)">

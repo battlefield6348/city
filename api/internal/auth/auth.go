@@ -402,11 +402,12 @@ func changeScoutUniform(db *gorm.DB) gin.HandlerFunc {
 			abort(c, http.StatusBadRequest, "scout_uniform 要是 true 或 false")
 			return
 		}
-		if *req.ScoutUniform && !user.Current(c).TitanSlayer {
+		me := user.Current(c)
+		if *req.ScoutUniform && !me.TitanSlayer {
 			abort(c, http.StatusForbidden, "要先在城市裡砍倒一隻巨人才能穿調查兵團制服")
 			return
 		}
-		id := user.Current(c).ID
+		id := me.ID
 		var u user.User
 		if err := db.Model(&user.User{}).Where("id = ?", id).Update("scout_uniform", *req.ScoutUniform).Error; err != nil ||
 			db.First(&u, id).Error != nil {

@@ -5744,7 +5744,7 @@ export class CityScene {
     if (!this.wheel && !this.pingWheel) this.look.enabled = true;
     this.events.summonWheel?.(false, null);
     if (!choose) return;
-    const kind = summonSlot(sw.dx, sw.dy, summonSlots(this.scoutUniform, cityRuntime.theme.walled));
+    const kind = summonSlot(sw.dx, sw.dy, summonSlots(this.scoutKit, cityRuntime.theme.walled));
     if (!kind) return this.summonCar(cityRuntime.theme.walled ? HORSE_VARIANT : this.myVehicle); // 巨人城（S231）只有馬
     if (kind === 'moto') return this.summonCar(this.myMoto); // S226 我的機車
     if (kind === 'horse') return this.summonCar(HORSE_VARIANT); // 調查兵團（S197）：叫一匹馬到身旁，F 騎上去
@@ -15559,6 +15559,7 @@ export class CityScene {
   // 選了調查兵團角色（S197 獎勵）的人不管有沒有巨人都一直穿：自己照 setScoutUniform、別人照狀態的 sc
   private uniforms = new Map<THREE.Object3D, () => void>();
   private scoutUniform = false;
+  private scoutKit = false; // 選了調查兵團角色才有立體機動裝置與馬（S235：制服開關只換外觀，2026-12-08 使用者決定）
   private slayWatch: { id: number; until: number } | null = null;
   // S232 巨人攻城：車流主機算 raid、帶 rd 廣播；大家照 raidView 在 peers 放假的巨人（raidPeerId）、換城門樣子
   private raid: Raid | null = null;
@@ -15579,6 +15580,9 @@ export class CityScene {
   private wallView: THREE.Group | null = null;
   setScoutUniform(on: boolean) {
     this.scoutUniform = on;
+  }
+  setScoutKit(on: boolean) {
+    this.scoutKit = on;
     if (!on && this.odmChosen) this.leaveOdmChoice(); // 換掉調查兵團角色：立體機動裝置跟著拿掉
   }
   private updateUniforms(titans: boolean) {
@@ -15698,7 +15702,7 @@ export class CityScene {
   // 有沒有：自己不是巨人、不在合體出擊／駕駛中（S207，不然駕駛艙裡一直畫綠色落點）、城裡有活著的別人變的巨人、走路、不在載具裡、不是 2D
   // S197：調查兵團角色在選盤挑了立體機動裝置（odmChosen）時，沒有巨人也有；巨人城（S231）一直有
   private odmGear() {
-    return !this.kaiju && !this.cbRun && !this.pixelOn && this.mode === 'walk' && !this.inVehicle && (!this.driving || isHorse(this.driving.car.variant)) && this.dead === null && (cityRuntime.theme.walled || this.liveTitans().length > 0 || (this.scoutUniform && this.odmChosen));
+    return !this.kaiju && !this.cbRun && !this.pixelOn && this.mode === 'walk' && !this.inVehicle && (!this.driving || isHorse(this.driving.car.variant)) && this.dead === null && (cityRuntime.theme.walled || this.liveTitans().length > 0 || (this.scoutKit && this.odmChosen));
   }
 
   // 從立體機動裝置換回一般武器（選盤挑了別的、換掉調查兵團角色）：繩子收掉、手上先放回原本的武器；有巨人時照樣只有刀
@@ -21033,18 +21037,18 @@ export class CityScene {
     if (sw) {
       sw.dx += e.movementX;
       sw.dy += e.movementY;
-      this.events.summonWheel?.(true, summonSlot(sw.dx, sw.dy, summonSlots(this.scoutUniform, cityRuntime.theme.walled)));
+      this.events.summonWheel?.(true, summonSlot(sw.dx, sw.dy, summonSlots(this.scoutKit, cityRuntime.theme.walled)));
     }
     if (!this.wheel) return;
     this.wheel.dx += e.movementX;
     this.wheel.dy += e.movementY;
-    this.events.wheel(true, wheelSlot(this.wheel.dx, this.wheel.dy, wheelSlots(this.scoutUniform, cityRuntime.theme.walled)));
+    this.events.wheel(true, wheelSlot(this.wheel.dx, this.wheel.dy, wheelSlots(this.scoutKit, cityRuntime.theme.walled)));
   };
 
   // 關選盤：choose 為 true 時換成指到的那格
   private closeWheel(choose: boolean) {
     if (!this.wheel) return;
-    const slot = wheelSlot(this.wheel.dx, this.wheel.dy, wheelSlots(this.scoutUniform, cityRuntime.theme.walled));
+    const slot = wheelSlot(this.wheel.dx, this.wheel.dy, wheelSlots(this.scoutKit, cityRuntime.theme.walled));
     this.wheel = null;
     if (!this.summonWheel && !this.pingWheel) this.look.enabled = true;
     this.events.wheel(false, null);

@@ -3506,6 +3506,8 @@ headless（SwiftShader）基準：3D 城中心 4.5 FPS（每格 209 ms，其中 
 
 使用者：解鎖調查兵團後，其他角色也能選要不要穿制服；調查兵團角色保留。
 
+- 決定（2026-12-08 審查後問使用者）：制服開關只換外觀；立體機動裝置（武器盤）與馬（C 叫車盤）在一般城市仍只給選了調查兵團角色的人。場景拆成 `setScoutUniform`（外觀）與 `setScoutKit`（裝備，跟 CityView 畫的格子同條件）。
+
 - **S235-1** 後端：`users.scout_uniform`（migration，預設 false）、`user.User.ScoutUniform`、`PUT /me/scout-uniform`（`{scout_uniform: bool}`，沒解鎖送 true 回 403、沒送欄位回 400、只接受登入 session）；`docs/api.md` 若列了 /me 端點一起補。驗證：`auth_test.go` 先寫失敗的測試，`go test ./internal/auth/...`，curl 打一次。commit：`feat: 存調查兵團制服開關（S235-1）`
 - **S235-2** 前端：`User.scout_uniform`、`auth.setScoutUniform`、`AvatarModal` 解鎖後多「穿調查兵團制服」開關（選調查兵團角色時本來就穿，開關停用）、`CityView` 照 `isScout || scout_uniform` 給 `scene.setScoutUniform`（別人照現有的 `sc` 看得到）。驗證：`npm test && npm run build`，playwright 開關後城裡自己的角色換上制服。commit：`feat: 選角色時可以穿調查兵團制服（S235-2）`
 

@@ -24,4 +24,4 @@
 
 - `CityLoadingTips.vue`（城市 loading 的探索提示，`CityView` 在遊玩模式的載入畫面用）：文案在 `city/loadingTips.ts` 的 `LOADING_TIPS`；每次載入照 `tipOrder` 洗牌、避開上次開頭（localStorage `iini.city.tip`，讀寫包 try/catch），5 秒輪播、「下一則」手動切換後重新計時。文案原則見 `docs/designs/2026-11-13-city-loading-tips.md`
 - S197：`AvatarModal` 多一格「調查兵團」（`data-testid="avatar-scout"`，送 `scout`），`auth.user.titan_slayer` 是 false 時鎖住並寫怎麼解鎖。
-- S235：`AvatarModal` 解鎖調查兵團（`titan_slayer`）的人多一個「穿調查兵團制服」開關（`data-testid="avatar-uniform"`，`toggleUniform` → `auth.setScoutUniform`）：任何角色都套上制服與披風；目前角色就是調查兵團時一定穿、開關停用。
+- S235：`AvatarModal` 解鎖調查兵團（`titan_slayer`）的人多一個「穿調查兵團制服」開關（`data-testid="avatar-uniform"`，`toggleUniform` → `auth.setScoutUniform`）：任何角色都套上制服與披風；目前角色就是調查兵團時一定穿、開關停用（`scoutChosen`）。開關只換外觀，不給立體機動裝置與馬。
