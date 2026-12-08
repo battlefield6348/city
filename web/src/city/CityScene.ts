@@ -22299,7 +22299,10 @@ export class CityScene {
       }
       // AI 城（S227）：雙塔市政中心；巨人城（S230）：零件拼的市政廳加鐘樓；占地都同市政大樓
       const medieval = cityRuntime.theme.walled && this.medievalKit;
-      const hall = cityRuntime.theme.neon ? makeFutureCityHall(d.depth / 2 - 0.24) : medieval ? this.makeMedievalHall(this.medievalKit!) : makeCityHall();
+      let hall: THREE.Group;
+      if (cityRuntime.theme.neon) hall = makeFutureCityHall(d.depth / 2 - 0.24);
+      else if (medieval) hall = this.makeMedievalHall(medieval);
+      else hall = makeCityHall();
       // 整棟不會動的方塊照材質合併（2026-11-30 效能：原本 93 塊各畫一次）；AI 城市政中心本來就只有三塊，而且牆與窗格玻璃的材質鍵一樣，合了玻璃會變牆；
       // 巨人城的主樓與鐘樓已經各合成一塊，分開留著空中碰撞才是兩根柱子（合了鐘樓的高度會蓋滿整棟）
       if (!cityRuntime.theme.neon && !medieval) mergeStatic(hall);
@@ -24482,7 +24485,7 @@ export class CityScene {
   }
 
   /** 巨人城市政廳（S230-2）：主樓、鐘樓各一塊（材質這棟自己的，clearCity 一起放） */
-  private makeMedievalHall(kit: MedievalKit) {
+  private makeMedievalHall(kit: MedievalKit): THREE.Group {
     const { body, tower } = medievalHall();
     const mat = new THREE.MeshLambertMaterial({ map: kit.wall[0]!.map });
     const hall = new THREE.Group();

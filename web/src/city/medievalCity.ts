@@ -67,7 +67,7 @@ function lookOf(key: string): Look {
 /** 同一組外觀的房子共用一份幾何：場景照它分組 */
 export function medievalShape(floors: number, key: string) {
   const l = lookOf(key);
-  return floors >= TOWER_FROM ? `tower|${floors}` : `house|${floors}|${l.door}|${+l.green}|${+l.cross}`;
+  return floors >= TOWER_FROM ? `tower|${floors}|${l.door}` : `house|${floors}|${l.door}|${+l.green}|${+l.cross}`;
 }
 
 // 一層的四面牆：每格的外側邊各一片，pick 照那片的方向與是不是正面挑零件
@@ -143,7 +143,10 @@ export function medievalHall(): { body: PartAt[]; tower: PartAt[] } {
         if (k === 0) faces.push('nz');
         if (k === nz - 1) faces.push('pz');
         for (const f of faces) {
-          const name: MedievalPart = y === 0 ? (f === 'pz' || f === 'nz' ? 'wall-window-stone' : 'wall') : f === 'nz' || f === 'pz' ? 'wall-wood-window-shutters' : 'wall-wood-detail-cross';
+          const front = f === 'nz' || f === 'pz';
+          let name: MedievalPart;
+          if (y === 0) name = front ? 'wall-window-stone' : 'wall';
+          else name = front ? 'wall-wood-window-shutters' : 'wall-wood-detail-cross';
           wallAt(body, cx, cz, y * HALL_FLOOR, f, name, cw, cd, HALL_FLOOR);
         }
       }
@@ -167,7 +170,9 @@ export function medievalHall(): { body: PartAt[]; tower: PartAt[] } {
         const faces: Face[] = [i ? 'px' : 'nx', k ? 'pz' : 'nz'];
         for (const f of faces) {
           if (f === 'nz' && y < 2) continue; // 背面貼著主樓
-          const name: MedievalPart = y === 0 && f === 'pz' ? (i === 0 ? 'wall-door' : 'wall-window-stone') : y % 2 ? 'wall-window-small' : 'wall';
+          let name: MedievalPart;
+          if (y === 0 && f === 'pz') name = i === 0 ? 'wall-door' : 'wall-window-stone';
+          else name = y % 2 ? 'wall-window-small' : 'wall';
           wallAt(tower, cx, cz, y * HALL_FLOOR, f, name, tw, td, HALL_FLOOR);
         }
       }
