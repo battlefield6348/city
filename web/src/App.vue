@@ -211,6 +211,11 @@ body {
 .app {
   min-height: 100vh;
 }
+/* naive-ui 的 overflow hidden 會讓外框變成捲動容器、頁首 sticky 失效；clip 一樣切掉溢出但不是捲動容器 */
+.app,
+.app > .n-layout-scroll-container {
+  overflow: clip;
+}
 .header {
   display: flex;
   align-items: center;
@@ -218,6 +223,10 @@ body {
   box-sizing: border-box;
   min-height: var(--iini-header-h); /* 窄螢幕擠不下時寧可長高、不切掉 */
   padding: 0 24px;
+  /* 長工單捲到底也能直接換頁：頁首黏在視窗頂端 */
+  position: sticky;
+  top: 0;
+  z-index: 10;
 }
 @media (max-width: 600px) {
   .header {
