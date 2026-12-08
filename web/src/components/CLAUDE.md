@@ -26,4 +26,4 @@
 - S197：`AvatarModal` 多一格「調查兵團」（`data-testid="avatar-scout"`，送 `scout`），`auth.user.titan_slayer` 是 false 時鎖住並寫怎麼解鎖。
 - S237：`AvatarModal` 解鎖調查兵團（`titan_slayer`）的人多一個「穿調查兵團制服」開關（`data-testid="avatar-uniform"`，`toggleUniform` → `auth.setScoutUniform`）：任何角色都套上制服與披風；目前角色就是調查兵團時一定穿、開關停用（`scoutChosen`）。開關只換外觀，不給立體機動裝置與馬。
 
-- `MentionBell.vue`（S240）：導覽列標記鈴鐺，`GET /me/mentions` 未讀數徽章、彈出清單（`data-testid` `mention-bell`／`mention-item`），點一則標已讀並開 `{ name: 'issue' }`、「全部已讀」；`onMention` 事件重抓，比對上次看過的 id 對新的未讀跳 `message`（`mention-toast`，10 秒、「查看」），第一次載入不跳。
+- `MentionBell.vue`（S240）：導覽列標記鈴鐺，`GET /me/mentions` 未讀數徽章、彈出清單（`data-testid` `mention-bell`／`mention-item`），點一則標已讀並開 `{ name: 'issue' }`、「全部已讀」；`onMention` 事件重抓，比對上次看過的 id 對新的未讀跳 `message`（`mention-toast`，10 秒、「查看」），第一次載入不跳；`seq` 只採用最後一次重抓（標已讀後的重抓和推回的事件會同時跑）。

@@ -12,7 +12,7 @@ import (
 )
 
 func TestUsernames(t *testing.T) {
-	got := mention.Usernames("@Ruby 請看，cc @henry.wu. 寄到 a@ruby.com，(@ruby) @x @me_2")
+	got := mention.Usernames("@Ruby 請看，cc @henry.wu. 寄到 a@ruby.com，(@ruby) @x @me_2 https://medium.com/@ruby")
 	want := []string{"ruby", "henry.wu", "me_2"}
 	if !reflect.DeepEqual(got, want) {
 		t.Fatalf("應為 %v，實際 %v", want, got)

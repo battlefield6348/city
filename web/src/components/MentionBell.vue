@@ -27,12 +27,16 @@ const items = ref<Mention[]>([]);
 const unread = ref(0);
 const show = ref(false);
 let seen: Set<number> | null = null;
+// 標已讀後的重抓和伺服器推回的事件會同時在跑：只採用最後一次，舊回應不能蓋掉新的（否則 seen 變少會重複跳通知）
+let seq = 0;
 
-const describe = (m: Mention) => `${people.nameOf(m.author_id)} 在${m.comment_id ? '留言' : '描述'}標記了你`;
+const describe = (m: Mention) => `${m.author_id === null ? '有人' : people.nameOf(m.author_id)} 在${m.comment_id ? '留言' : '描述'}標記了你`;
 
 async function load() {
+  const mine = ++seq;
   try {
     const r = await api<{ unread: number; items: Mention[] }>('GET', '/me/mentions');
+    if (mine !== seq) return;
     const fresh = seen ? r.items.filter((m) => !m.read_at && !seen!.has(m.id)) : [];
     seen = new Set(r.items.map((m) => m.id));
     items.value = r.items;

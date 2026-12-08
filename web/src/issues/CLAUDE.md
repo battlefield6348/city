@@ -115,4 +115,4 @@
 
 - 描述與留言的表格（2026-12-04 使用者回報看起來沒畫出來）：`IssueDetail.vue`、`CommentThread.vue` 的 `.markdown` 補表格框線、表頭底色、太寬橫向捲動，樣式同 `views/ApiDocsView.vue`；瀏覽器預設表格沒框線。只改外觀，新手指南不用更新。
 
-- S240：`MentionInput.vue` 是描述、留言、改留言的輸入框（naive-ui `NMention` textarea，打 @ 選啟用中的成員插入 `@帳號 `；`v-model:value`、`placeholder`、`minRows`；`useAttachmentInsert` 的 `v-on` 照樣掛上去，事件從 textarea 冒泡到外層）。新增其他會寫 Markdown 給人看的工單輸入框也用它。
+- S240：`MentionInput.vue` 是描述、留言、改留言的輸入框（naive-ui `NMention` textarea，打 @ 選啟用中的成員插入 `@帳號 `；`v-model:value`、`placeholder`、`minRows`；`useAttachmentInsert` 的 `v-on` 照樣掛上去，事件從 textarea 冒泡到外層）。新增其他會寫 Markdown 給人看的工單輸入框也用它。選單搜尋名字任一段或帳號開頭（自訂 `filter`，naive-ui 預設只比 label 開頭）；`mention.ts` 的 `mentionable` 判斷 @ 算不算標記（前面是帳號字元或 `/` 不算，跟後端同一條規則，有測試），不算時選單不列人；選單開著但沒人可選時，外層 `keydown.capture` 擋下 Enter／上下鍵不給 NMention（它會 preventDefault 吃掉換行），照一般輸入框走。

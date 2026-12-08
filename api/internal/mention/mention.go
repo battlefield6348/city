@@ -14,8 +14,9 @@ import (
 	"iini-city/api/internal/user"
 )
 
-// @ 前面要是開頭或非帳號字元，email（a@b.com）不會被當成標記；帳號格式同 user.usernamePattern。
-var pattern = regexp.MustCompile(`(?:^|[^a-zA-Z0-9._@-])@([a-zA-Z0-9._-]{2,32})`)
+// @ 前面要是開頭或非帳號字元，email（a@b.com）、網址（medium.com/@a）不會被當成標記；帳號格式同 user.usernamePattern。
+// 前端 web/src/issues/mention.ts 的 mentionable 跟這條規則一致。
+var pattern = regexp.MustCompile(`(?:^|[^a-zA-Z0-9._@/-])@([a-zA-Z0-9._-]{2,32})`)
 
 // Usernames 取出內文裡標記的帳號（小寫、去重）；句尾的「.」不算帳號的一部分。
 func Usernames(body string) []string {
