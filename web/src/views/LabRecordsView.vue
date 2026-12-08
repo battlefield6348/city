@@ -1,13 +1,14 @@
 <script setup lang="ts">
 // 實驗室學習紀錄（S239）：每門課看到第幾步、看完沒、練習答對幾題。自己只看得到自己的；管理員多一張全員總表，點一個人看他的明細。
 import { computed, onMounted, ref } from 'vue';
-import { NButton, NSelect, NSpin } from 'naive-ui';
+import { NButton, NProgress, NSelect, NSpin } from 'naive-ui';
 import PageHeading from '@/components/PageHeading.vue';
 import FilterBar from '@/components/FilterBar.vue';
 import WorkTable, { type WorkColumn } from '@/components/WorkTable.vue';
 import { getAllLabProgress, getMyLabProgress, type LabLessonRecord, type LabMemberRecord } from '@/api/lab';
-import { COURSE, LESSONS } from '@/lab/lessons';
+import { LESSONS, chapterOf } from '@/lab/lessons';
 import { summarize } from '@/lab/progress';
+import { percent } from '@/stats/memberStats';
 import { useAuthStore } from '@/stores/auth';
 
 const auth = useAuthStore();
@@ -32,14 +33,12 @@ async function load() {
 onMounted(load);
 
 const pickedMember = computed(() => members.value.find((m) => m.id === (picked.value ?? auth.user?.id)) ?? null);
-const records = computed(() => (auth.isAdmin ? pickedMember.value?.lessons ?? [] : myRecords.value));
-const detail = computed(() => summarize(records.value, LESSONS));
-const chapterTitle = (id: string) => COURSE.find((c) => c.lessons.some((l) => l.id === id))?.title ?? '';
+const overview = computed(() => members.value.map((m) => ({ key: String(m.id), member: m, s: summarize(m.lessons, LESSONS) })));
+// 管理員的明細直接用總表算好的那份
+const detail = computed(() => (auth.isAdmin ? overview.value.find((o) => o.member.id === pickedMember.value?.id)?.s ?? summarize([], LESSONS) : summarize(myRecords.value, LESSONS)));
+const chapterTitle = (id: string) => chapterOf(id)?.title ?? '';
 
 const fmt = (iso: string | null | undefined) => (iso ? new Date(iso).toLocaleString('zh-TW', { dateStyle: 'short', timeStyle: 'short', hour12: false }) : '—');
-const pct = (a: number, b: number) => (b ? Math.round((a / b) * 100) : 0);
-
-const overview = computed(() => members.value.map((m) => ({ key: String(m.id), member: m, s: summarize(m.lessons, LESSONS) })));
 const overviewColumns: WorkColumn[] = [
   { key: 'name', title: '成員', width: 'minmax(120px, 1fr)' },
   { key: 'done', title: '看完的課', width: 'minmax(160px, 1.2fr)' },
@@ -73,11 +72,11 @@ const whose = computed(() => (!auth.isAdmin || !pickedMember.value || pickedMemb
           <template #cell="{ column, row }">
             <button v-if="column.key === 'name'" type="button" class="records-name" :class="{ on: row.member.id === pickedMember?.id }" @click="picked = row.member.id">{{ row.member.name }}</button>
             <span v-else-if="column.key === 'done'" class="records-bar-cell">
-              <span class="records-bar" role="meter" :aria-label="`${row.member.name} 看完的課`" :aria-valuenow="row.s.done" aria-valuemin="0" :aria-valuemax="row.s.lessons"><span :style="{ width: `${pct(row.s.done, row.s.lessons)}%` }" /></span>
+              <n-progress type="line" :percentage="percent(row.s.done, row.s.lessons)" :show-indicator="false" :height="6" :aria-label="`${row.member.name} 看完的課`" class="records-bar" />
               {{ row.s.done }} / {{ row.s.lessons }} 課
             </span>
             <span v-else-if="column.key === 'practice'" class="records-bar-cell">
-              <span class="records-bar practice" role="meter" :aria-label="`${row.member.name} 練習答對`" :aria-valuenow="row.s.solved" aria-valuemin="0" :aria-valuemax="row.s.practice"><span :style="{ width: `${pct(row.s.solved, row.s.practice)}%` }" /></span>
+              <n-progress type="line" :percentage="percent(row.s.solved, row.s.practice)" :show-indicator="false" :height="6" :aria-label="`${row.member.name} 練習答對`" class="records-bar" />
               {{ row.s.solved }} / {{ row.s.practice }} 題
             </span>
             <span v-else-if="column.key === 'last'" class="records-muted">{{ fmt(row.s.last) }}</span>
@@ -96,7 +95,7 @@ const whose = computed(() => (!auth.isAdmin || !pickedMember.value || pickedMemb
         <template #cell="{ column, row }">
           <span v-if="column.key === 'lesson'"><span class="records-muted">{{ chapterTitle(row.lesson.id) }} · </span>{{ row.lesson.title }}</span>
           <span v-else-if="column.key === 'seen'" class="records-bar-cell">
-            <span class="records-bar" role="meter" :aria-label="`${row.lesson.title} 看到第幾步`" :aria-valuenow="row.seen" aria-valuemin="0" :aria-valuemax="row.steps"><span :style="{ width: `${pct(row.seen, row.steps)}%` }" /></span>
+            <n-progress type="line" :percentage="percent(row.seen, row.steps)" :show-indicator="false" :height="6" :aria-label="`${row.lesson.title} 看到第幾步`" class="records-bar" />
             {{ row.seen }} / {{ row.steps }}
           </span>
           <span v-else-if="column.key === 'done'" :class="{ 'records-muted': !row.record?.done_at }">{{ row.record?.done_at ? `✓ ${fmt(row.record.done_at)}` : '還沒' }}</span>
@@ -119,7 +118,5 @@ const whose = computed(() => (!auth.isAdmin || !pickedMember.value || pickedMemb
 .records-name { padding: 0; border: 0; background: none; color: var(--iini-accent); cursor: pointer; font: inherit; text-align: left; }
 .records-name.on { font-weight: 600; text-decoration: underline; }
 .records-bar-cell { display: inline-flex; align-items: center; gap: 8px; width: 100%; font-size: 13px; white-space: nowrap; }
-.records-bar { flex: 1; min-width: 60px; height: 8px; overflow: hidden; border-radius: 4px; background: var(--iini-sunken); }
-.records-bar > span { display: block; height: 100%; border-radius: 4px; background: var(--iini-accent); }
-.records-bar.practice > span { background: var(--iini-type-feature, var(--iini-accent)); }
+.records-bar { flex: 1; min-width: 60px; }
 </style>

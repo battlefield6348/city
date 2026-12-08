@@ -2,16 +2,18 @@ package labprogress_test
 
 import (
 	"testing"
+	"time"
 
 	"iini-city/api/internal/testutil"
 	"iini-city/api/internal/user"
 )
 
 type lesson struct {
-	Lesson  string   `json:"lesson"`
-	MaxStep int      `json:"max_step"`
-	DoneAt  *string  `json:"done_at"`
-	Solved  []string `json:"solved"`
+	Lesson     string    `json:"lesson"`
+	MaxStep    int       `json:"max_step"`
+	DoneAt     *string   `json:"done_at"`
+	Solved     []string  `json:"solved"`
+	LastSeenAt time.Time `json:"last_seen_at"`
 }
 
 type member struct {
@@ -49,6 +51,18 @@ func TestLabProgressOnlyMovesForwardAndIsPrivate(t *testing.T) {
 	if *mine[0].DoneAt != first {
 		t.Fatalf("看完時間被改 %s → %s", first, *mine[0].DoneAt)
 	}
+	// 沒有新進度（回頭看、重送）不更新最後時間；有新的一步才更新
+	seen := mine[0].LastSeenAt
+	put(alice, "http", map[string]any{"step": 2, "solved": []string{"q0"}})
+	testutil.Decode(t, e.Do("GET", "/api/lab/progress", alice, nil), &mine)
+	if !mine[0].LastSeenAt.Equal(seen) {
+		t.Fatalf("沒新進度卻更新最後時間 %s → %s", seen, mine[0].LastSeenAt)
+	}
+	put(alice, "http", map[string]any{"step": 4})
+	testutil.Decode(t, e.Do("GET", "/api/lab/progress", alice, nil), &mine)
+	if !mine[0].LastSeenAt.After(seen) {
+		t.Fatalf("有新進度沒更新最後時間 %s", mine[0].LastSeenAt)
+	}
 
 	// 檢視者也記得到自己的
 	if c := put(view, "sql", map[string]any{"step": 0}); c != 204 {
@@ -73,7 +87,7 @@ func TestLabProgressOnlyMovesForwardAndIsPrivate(t *testing.T) {
 		t.Fatalf("總表人數 %d", len(all))
 	}
 	for _, m := range all {
-		if m.ID == aliceID && (len(m.Lessons) != 1 || m.Lessons[0].MaxStep != 3) {
+		if m.ID == aliceID && (len(m.Lessons) != 1 || m.Lessons[0].MaxStep != 4) {
 			t.Fatalf("alice 的紀錄 %+v", m)
 		}
 		if m.Name == "bob" && len(m.Lessons) != 0 {

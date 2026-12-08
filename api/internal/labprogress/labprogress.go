@@ -26,17 +26,22 @@ const (
 
 // Lesson 是一門課的紀錄；Solved 是課內題號。
 type Lesson struct {
-	Lesson      string          `json:"lesson"`
-	MaxStep     int             `json:"max_step"`
-	DoneAt      *time.Time      `json:"done_at"`
-	Solved      json.RawMessage `json:"solved"`
-	FirstSeenAt time.Time       `json:"first_seen_at"`
-	LastSeenAt  time.Time       `json:"last_seen_at"`
+	Lesson      string     `json:"lesson"`
+	MaxStep     int        `json:"max_step"`
+	DoneAt      *time.Time `json:"done_at"`
+	Solved      jsonText   `json:"solved"`
+	FirstSeenAt time.Time  `json:"first_seen_at"`
+	LastSeenAt  time.Time  `json:"last_seen_at"`
 }
+
+// jsonText 是 SQL 組好的 JSON 字串（array_to_json），原樣輸出；database/sql 不會把 text 掃進 json.RawMessage
+type jsonText string
+
+func (j jsonText) MarshalJSON() ([]byte, error) { return []byte(j), nil }
 
 type row struct {
 	UserID int64 `gorm:"column:user_id"`
-	Lesson
+	Lesson `gorm:"embedded"`
 }
 
 // Member 是管理員總表的一個人（含還沒看過任何課的）。
@@ -54,29 +59,14 @@ func fail(c *gin.Context, status int, text string) {
 }
 
 func scanLessons(db *gorm.DB) ([]row, error) {
-	// gorm 的 Scan 讀不到嵌入 struct 的欄位（見 internal/stats），所以逐列自己讀
-	rows, err := db.Rows()
-	if err != nil {
-		return nil, err
-	}
-	defer rows.Close()
-	out := []row{}
-	for rows.Next() {
-		var r row
-		var solved string
-		if err := rows.Scan(&r.UserID, &r.Lesson.Lesson, &r.MaxStep, &r.DoneAt, &solved, &r.FirstSeenAt, &r.LastSeenAt); err != nil {
-			return nil, err
-		}
-		r.Solved = json.RawMessage(solved)
-		out = append(out, r)
-	}
-	return out, rows.Err()
+	rows := []row{}
+	return rows, db.Select(selectCols).Scan(&rows).Error
 }
 
 // Register 掛在 /api 底下；mine、put 給所有登入的人（網頁登入），all 另外要 admin（由呼叫端給 requireAdmin）。
 func Register(g *gin.RouterGroup, db *gorm.DB, requireAdmin gin.HandlerFunc) {
 	g.GET("/lab/progress", func(c *gin.Context) {
-		rows, err := scanLessons(db.WithContext(c.Request.Context()).Table("lab_progress").Select(selectCols).
+		rows, err := scanLessons(db.WithContext(c.Request.Context()).Table("lab_progress").
 			Where("user_id = ?", user.Current(c).ID).Order("lesson"))
 		if err != nil {
 			fail(c, 500, "讀取學習紀錄失敗")
@@ -97,7 +87,8 @@ func Register(g *gin.RouterGroup, db *gorm.DB, requireAdmin gin.HandlerFunc) {
 			fail(c, 500, "讀取成員失敗")
 			return
 		}
-		rows, err := scanLessons(db.WithContext(ctx).Table("lab_progress").Select(selectCols).Order("lesson"))
+		rows, err := scanLessons(db.WithContext(ctx).Table("lab_progress").
+			Where("user_id IN (SELECT id FROM users WHERE active AND deleted_at IS NULL)").Order("lesson"))
 		if err != nil {
 			fail(c, 500, "讀取學習紀錄失敗")
 			return
@@ -115,7 +106,8 @@ func Register(g *gin.RouterGroup, db *gorm.DB, requireAdmin gin.HandlerFunc) {
 		c.JSON(200, members)
 	})
 
-	// 只會往前：步數取大的、看完時間記第一次、答對的題目取聯集；所以重送、舊分頁、匯入本機舊紀錄都不會倒退
+	// 只會往前：步數取大的、看完時間記第一次、答對的題目取聯集；所以重送、舊分頁、匯入本機舊紀錄都不會倒退。
+	// last_seen_at 只在真的有新進度時更新（回頭複習、重送不算）
 	g.PUT("/lab/progress/:lesson", func(c *gin.Context) {
 		lesson := c.Param("lesson")
 		if !lessonRe.MatchString(lesson) {
@@ -148,7 +140,9 @@ func Register(g *gin.RouterGroup, db *gorm.DB, requireAdmin gin.HandlerFunc) {
 			  max_step = GREATEST(lab_progress.max_step, EXCLUDED.max_step),
 			  done_at = COALESCE(lab_progress.done_at, EXCLUDED.done_at),
 			  solved = ARRAY(SELECT DISTINCT unnest(lab_progress.solved || EXCLUDED.solved) ORDER BY 1),
-			  last_seen_at = now()`,
+			  last_seen_at = CASE WHEN EXCLUDED.max_step > lab_progress.max_step
+			    OR (lab_progress.done_at IS NULL AND EXCLUDED.done_at IS NOT NULL)
+			    OR NOT (EXCLUDED.solved <@ lab_progress.solved) THEN now() ELSE lab_progress.last_seen_at END`,
 			user.Current(c).ID, lesson, req.Step, req.Done, string(solved)).Error
 		if err != nil {
 			fail(c, 500, "記錄失敗")
