@@ -15554,7 +15554,10 @@ export class CityScene {
   private raidGateHp: number[] = [];
   private raidLastId: number | null = null; // 看過的最大巨人編號；第一次收到不敲鐘（晚進城的人看到的是已經在的巨人）
   private raidSpawnPoints: { x: number; z: number }[] | null = null;
-  private raidSeq: number | null = null; // 看過的最大攻擊流水號（S233）；第一次收到的不算（晚進城的人不被剛才那下打到）
+  private raidSeen = new Map<number, number>(); // 最近 3 秒處理過的攻擊流水號（S233，換主機時流水號可能倒退，不能只比最大值）
+  private raidSeqMax = 0; // 收過的最大流水號（換主機時新主機接著編，applyRaid 也記：分頁藏起來時 showRaid 不跑）
+  private raidIdMax = 0; // 收過的最大巨人編號（同上，給 raidFromView）
+  private raidPrimed = false; // 收過真正主機的一包才開始算新一波（晚進城、剛不當主機的人不敲鐘）
   private raidStompCd = 0;
   private raidRings = new Map<number, THREE.Mesh>(); // 拍打蓄力中：落點的紅圈（巨人編號 → 圈）
   private wallView: THREE.Group | null = null;
@@ -16125,7 +16128,7 @@ export class CityScene {
   private updateRaid(dt: number) {
     const tw = this.titanWall!;
     if (this.trafficHost) {
-      this.raid ??= this.raidView ? raidFromView(this.raidView, Date.now() | 0, tw, this.raidLastId ?? 0, this.raidSeq ?? 0) : createRaid(Date.now() | 0, tw.gates.length);
+      this.raid ??= this.raidView ? raidFromView(this.raidView, Date.now() | 0, tw, Math.max(this.raidIdMax, this.raidLastId ?? 0), this.raidSeqMax) : createRaid(Date.now() | 0, tw.gates.length);
       const targets = this.layout!.buildings.filter((b) => b.builtFloors > 0 && !this.collapses.has(b.key)).map((b) => ({ key: b.key, x: b.x, z: b.z }));
       this.raidSpawnPoints ??= raidSpawns(tw, FOREST_DEPTH * 0.6);
       // titanBlast 一律震，主機離得遠不該震
@@ -16141,7 +16144,7 @@ export class CityScene {
         } else if (e.kind === 'attack' && e.attack.kind !== 'smash') blast(e.attack.x, e.attack.z, e.attack.kind === 'vent' ? VENT_R : STRIKE_R); // 倒樓照 cl 送給大家
       }
       this.refreshRaidView(this.raid);
-    } else if (this.raid) this.raid = null; // 不是主機了：之後照主機送的畫
+    } else if (this.raid) [this.raid, this.raidPrimed] = [null, false]; // 不是主機了：之後照主機送的畫（剛進城先當了一下主機的人，等收到真正主機那包再算）
     if ((this.raidTick += dt) >= SEND_EVERY) {
       this.raidTick = 0;
       this.showRaid();
@@ -16157,8 +16160,9 @@ export class CityScene {
       out.push({ x: me.x, z: me.z, y: this.driving ? 0 : Math.max(0, this.feet() - this.groundAt(me, 0)) });
     }
     for (const [id, p] of this.peers) {
-      if (id < 0 || p.kaiju || p.state.pose === 'die' || (p.state.mode !== 'walk' && p.state.mode !== 'drive')) continue;
-      out.push({ x: p.shown.x, z: p.shown.z, y: p.state.mode === 'drive' ? 0 : Math.max(0, p.lift) });
+      if (id < 0 || p.kaiju || p.state.pose === 'die' || (p.state.mode !== 'walk' && p.state.mode !== 'drive') || (this.home && onHome(this.home, p.shown, 0))) continue;
+      const y = this.groundAt(p.shown, p.state.level ?? undefined) + p.lift - this.groundAt(p.shown, 0); // 站在屋頂、城牆上的照那一層算
+      out.push({ x: p.shown.x, z: p.shown.z, y: p.state.mode === 'drive' ? 0 : Math.max(0, y) });
     }
     return out;
   }
@@ -16181,7 +16185,7 @@ export class CityScene {
 
   // 被攻城巨人打到（S233）：騎馬時蒸氣、拍打直接陣亡（同開車被炸），踩踏不算；聖地、住家、看面板、死掉不算
   private raidHurt(damage: number, how: KillHow, stomp = false) {
-    if (this.dead !== null || this.mode !== 'walk' || this.paused || this.inHome()) return;
+    if (this.dead !== null || this.mode !== 'walk' || this.paused || this.inHome() || this.inSanctuary()) return;
     const kill: Kill = { by: null, how };
     if (this.driving) {
       if (!stomp) this.dieInCar(kill);
@@ -16199,8 +16203,12 @@ export class CityScene {
   private raidStomp(dt: number) {
     this.raidStompCd = Math.max(0, this.raidStompCd - dt);
     const v = this.raidView;
-    if (!v || this.raidStompCd > 0 || this.driving || this.odm || this.tower || this.jumpY > 0.3) return;
-    const shown = v.titans.map((t) => ({ ...t, ...(this.peers.get(raidPeerId(t.id))?.shown ?? t) }));
+    if (!v || this.raidStompCd > 0 || this.driving || this.odm || this.tower || this.jumpY > 0.3 || this.feet() - this.groundAt(this.eye, 0) > 0.5) return;
+    // 真的在動的才踩（蓄力、拆樓冷卻時站著）：照畫出來的速度
+    const shown = v.titans.flatMap((t) => {
+      const p = this.peers.get(raidPeerId(t.id));
+      return p && Math.hypot(p.motion.x, p.motion.z) > 0.3 ? [{ ...t, x: p.shown.x, z: p.shown.z }] : [];
+    });
     if (stompedBy(shown, this.eye) === null) return;
     this.raidStompCd = RAID_STOMP_EVERY;
     this.raidHurt(RAID_HURT.stomp, 'stomp', true);
@@ -16250,18 +16258,23 @@ export class CityScene {
     for (const id of this.raidShown) if (!seen.has(id)) this.removePeer(id);
     this.raidShown = seen;
     this.raidWarn(v?.windups ?? []);
-    // 新出手的（流水號比看過的大）：第一次收到的不算
-    const attacks = v?.attacks ?? [];
-    if (this.raidSeq !== null) for (const a of attacks) if (a.seq > this.raidSeq) this.raidStrike(a);
-    if (v) this.raidSeq = Math.max(this.raidSeq ?? 0, ...attacks.map((a) => a.seq));
+    // 新出手的（最近沒處理過的流水號）；出手只留 ATTACK_KEEP 秒，剛進城收到的那下也照算（站在那裡就該被打到）
+    const now = performance.now();
+    for (const [seq, at] of this.raidSeen) if (now - at > 3000) this.raidSeen.delete(seq);
+    for (const a of v?.attacks ?? []) {
+      if (this.raidSeen.has(a.seq)) continue;
+      this.raidSeen.set(a.seq, now);
+      this.raidStrike(a);
+    }
     // 新一波：城牆上敲三聲鐘、畫面提示（S232-3）
     if (v) {
-      const fresh = v.titans.filter((t) => this.raidLastId !== null && t.id > this.raidLastId).length;
+      const fresh = this.raidPrimed ? v.titans.filter((t) => this.raidLastId !== null && t.id > this.raidLastId).length : 0;
       this.raidLastId = Math.max(this.raidLastId ?? 0, ...v.titans.map((t) => t.id));
       if (fresh && this.mode === 'walk') {
         for (let i = 0; i < 3; i++) setTimeout(() => playSacred('churchBell', { gain: 0.5 }), i * 900);
         this.events.raidAlarm?.(fresh);
       }
+      this.raidPrimed = true;
     }
     const tw = this.titanWall;
     if (!tw || !this.wallView) return;
@@ -16286,7 +16299,10 @@ export class CityScene {
   applyRaid(data: unknown) {
     if (!this.titanWall || this.trafficHost || data === undefined) return;
     const v = parseRaid(data, this.titanWall.gates.length);
-    if (v) this.raidView = v;
+    if (!v) return;
+    this.raidView = v;
+    this.raidSeqMax = Math.max(this.raidSeqMax, ...v.attacks.map((a) => a.seq));
+    this.raidIdMax = Math.max(this.raidIdMax, ...v.titans.map((t) => t.id));
   }
 
   /** 現在攻城巨人在 peers 裡的編號（CityView 收打擊用） */

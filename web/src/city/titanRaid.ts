@@ -227,7 +227,6 @@ export function stepRaid(r: Raid, dt: number, w: RaidWorld): RaidEvent[] {
     t.ventCd = Math.max(0, t.ventCd - dt);
     t.strikeCd = Math.max(0, t.strikeCd - dt);
     if (t.phase === 'down') {
-      t.windup = null;
       if ((t.downFor += dt) >= DOWN_SECONDS) gone.add(t.id);
       continue;
     }
