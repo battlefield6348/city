@@ -5,6 +5,9 @@
 // S233 攻擊玩家：玩家靠近就停下蓄力，蓄滿蒸氣爆發（腳下一圈）或拍打（蓄力開始時玩家站的那一點）；拆樓也算一次攻擊。
 // 主機決定什麼時候出手、打哪裡（Raid.attacks 帶流水號，跟著 rd 送），打到誰由每個人自己照自己的位置判斷（raidAttackHits）；
 // 踩踏不經主機，每個人照畫出來的巨人自己算（stompedBy）。
+// S234 森林小巨人：RaidWorld.forest 有給才有，SMALL_MIN～SMALL_MAX 隻在出生點附近亂晃、不進城，看到牆外的玩家會追過去拍
+// （沒有蒸氣爆發，傷害由場景照 small 減半），倒了收掉、SMALL_RESPAWN 秒後別處補；不佔攻城的 MAX_RAID_TITANS 名額。
+// S234 城門：平常關著，openRaidGate（門口按 E）開 GATE_OPEN 秒自己關，有人站在門洞裡就等他走開；攻城巨人在門外時開不了。
 import { KAIJU_HEIGHT, TITAN_WALK } from './kaiju';
 import type { TitanWall } from './titanWall';
 import type { Point } from './walk';
@@ -39,8 +42,18 @@ export const STRIKE_EVERY = 5;
 export const SMASH_HURT_R = 3; // 拆樓時那棟旁邊多近的人被蒸氣噴到
 export const STOMP_R = 2; // 走路時離巨人這麼近、在地上的人被踩
 export const ATTACK_KEEP = 1; // 出手後留在 rd 裡幾秒（每 0.1 秒送一次，晚一兩包也收得到）
+export const SMALL_MIN = 4; // 森林小巨人同時幾隻（S234；照種子挑一個數字，之後一直補到這麼多）
+export const SMALL_MAX = 6;
+export const SMALL_SCALE = 0.5; // 小巨人的大小（畫、手搆得到多高、踩人範圍都照它縮）
+export const SMALL_RESPAWN = 60; // 收掉後幾秒在別處補一隻
+export const SMALL_REACH = STRIKE_REACH * SMALL_SCALE; // 離玩家這麼近才拍（再遠就追）
+export const ROAM_R = 6; // 在出生點附近多遠以內亂晃
+export const CHASE_LEASH = 14; // 離出生點超過這麼遠就不追了
+const WALL_KEEP = 3; // 小巨人離牆中心線至少多遠（不貼牆、不進城）
+export const GATE_OPEN = 8; // 城門按 E 開幾秒
+const GATE_GUARD = SIEGE_STAND + SPREAD + 2; // 攻城巨人在門外這麼近時開不了門
 
-export type RaidPhase = 'march' | 'siege' | 'enter' | 'inside' | 'leave' | 'down';
+export type RaidPhase = 'march' | 'siege' | 'enter' | 'inside' | 'leave' | 'down' | 'roam'; // roam：森林小巨人（S234）
 export interface RaidTitan extends Point {
   id: number;
   heading: number; // 0 朝 +z
@@ -55,6 +68,10 @@ export interface RaidTitan extends Point {
   windup: RaidWindup | null; // 蓄力中（不走、不打門）
   ventCd: number;
   strikeCd: number;
+  small?: boolean; // 森林小巨人（S234）
+  home?: Point; // 小巨人的出生點（在附近晃、追太遠就回來）
+  roamTo?: Point | null;
+  rest?: number; // 晃到了停幾秒
 }
 export type RaidAttackKind = 'vent' | 'strike' | 'smash';
 export const RAID_ATTACKS: readonly RaidAttackKind[] = ['vent', 'strike', 'smash'];
@@ -76,6 +93,7 @@ export interface RaidAttack {
 export interface RaidGate {
   hp: number;
   broken: number | null; // 什麼時候（Raid.t）破的；完好是 null
+  open: number; // 開著還剩幾秒，0 是關著（S234）
 }
 export interface Raid {
   t: number; // 開始後幾秒
@@ -86,12 +104,15 @@ export interface Raid {
   nextId: number;
   attacks: (RaidAttack & { ttl: number })[]; // 最近 ATTACK_KEEP 秒出手的
   nextSeq: number;
+  smallTarget: number; // 森林小巨人要維持幾隻（0 是還沒挑；第一次給 forest 才挑，不動到沒有森林時的亂數順序）
+  smallCd: number; // 再幾秒補小巨人
 }
 export interface RaidWorld {
   wall: TitanWall;
   spawns: Point[]; // 森林裡的出生點（raidSpawns）
   targets: { key: string; x: number; z: number }[]; // 還站著、可以拆的工單大樓
   players?: (Point & { y: number })[]; // 城裡走路、盪鉤索、騎馬的玩家（y 離地多高）
+  forest?: Point[]; // 森林小巨人的出生點（S234，沒給就沒有小巨人）
 }
 export type RaidEvent =
   | { kind: 'spawn'; id: number; x: number; z: number }
@@ -112,7 +133,7 @@ function rand(r: Raid): number {
 const waveGap = (r: Raid) => WAVE_MIN + rand(r) * (WAVE_MAX - WAVE_MIN);
 
 export function createRaid(seed: number, gates = 4): Raid {
-  const r: Raid = { t: 0, rng: seed | 0, nextWave: 0, titans: [], gates: Array.from({ length: gates }, () => ({ hp: GATE_HP, broken: null })), nextId: 1, attacks: [], nextSeq: 1 };
+  const r: Raid = { t: 0, rng: seed | 0, nextWave: 0, titans: [], gates: Array.from({ length: gates }, () => ({ hp: GATE_HP, broken: null, open: 0 })), nextId: 1, attacks: [], nextSeq: 1, smallTarget: 0, smallCd: 0 };
   r.nextWave = waveGap(r);
   return r;
 }
@@ -131,7 +152,7 @@ export function raidSpawns(wall: TitanWall, depth: number): Point[] {
   return out.filter(clear);
 }
 
-const insideWall = (w: TitanWall, p: Point) => p.x > w.line.minX && p.x < w.line.maxX && p.z > w.line.minZ && p.z < w.line.maxZ;
+const insideWall = (w: TitanWall, p: Point, pad = 0) => p.x > w.line.minX - pad && p.x < w.line.maxX + pad && p.z > w.line.minZ - pad && p.z < w.line.maxZ + pad;
 
 function nearestGate(w: TitanWall, p: Point) {
   let best = 0;
@@ -147,13 +168,13 @@ function gateSpot(g: TitanWall['gates'][number], depth: number, off: number): Po
   return { x: g.at.x + g.out.x * depth - g.out.z * off, z: g.at.z + g.out.z * depth + g.out.x * off };
 }
 
-/** 往 to 走一步，回傳到了沒 */
-function walk(t: RaidTitan, to: Point, dt: number): boolean {
+/** 往 to 走一步，回傳到了沒（speed 是 TITAN_WALK 的幾倍） */
+function walk(t: RaidTitan, to: Point, dt: number, speed = 1): boolean {
   const dx = to.x - t.x;
   const dz = to.z - t.z;
   const d = Math.hypot(dx, dz);
   if (d <= ARRIVE) return true;
-  const step = Math.min(TITAN_WALK * dt, d);
+  const step = Math.min(TITAN_WALK * speed * dt, d);
   t.x += (dx / d) * step;
   t.z += (dz / d) * step;
   t.heading = Math.atan2(dx, dz);
@@ -161,7 +182,7 @@ function walk(t: RaidTitan, to: Point, dt: number): boolean {
 }
 
 function spawnWave(r: Raid, w: RaidWorld, ev: RaidEvent[]) {
-  const alive = r.titans.filter((t) => t.phase !== 'down').length;
+  const alive = r.titans.filter((t) => !t.small && t.phase !== 'down').length;
   const n = Math.min(1 + Math.floor(rand(r) * WAVE_SIZE), MAX_RAID_TITANS - alive);
   for (let i = 0; i < n && w.spawns.length; i++) {
     const p = w.spawns[Math.floor(rand(r) * w.spawns.length)]!;
@@ -173,14 +194,54 @@ function spawnWave(r: Raid, w: RaidWorld, ev: RaidEvent[]) {
   }
 }
 
+/** 森林小巨人補到 smallTarget 隻（S234）：出生點挑離其他巨人最遠的那幾個裡隨機一個，不擠在一起 */
+function spawnSmall(r: Raid, forest: Point[]) {
+  if (!r.smallTarget) r.smallTarget = SMALL_MIN + Math.floor(rand(r) * (SMALL_MAX - SMALL_MIN + 1));
+  if ((r.smallCd = Math.max(0, r.smallCd)) > 0) return;
+  for (let n = r.titans.filter((t) => t.small).length; n < r.smallTarget; n++) {
+    const far = (p: Point) => Math.min(Infinity, ...r.titans.map((t) => Math.hypot(t.x - p.x, t.z - p.z)));
+    const pick = [...forest].sort((a, b) => far(b) - far(a)).slice(0, Math.max(1, Math.ceil(forest.length / 4)));
+    const p = pick[Math.floor(rand(r) * pick.length)]!;
+    r.titans.push({ id: r.nextId++, x: p.x, z: p.z, heading: rand(r) * Math.PI * 2, gate: 0, phase: 'roam', target: null, smashed: [], age: 0, cd: 0, downFor: 0, outside: true, windup: null, ventCd: 0, strikeCd: 0, small: true, home: { x: p.x, z: p.z }, roamTo: null, rest: 0 });
+  }
+}
+
+/** 小巨人走一步（S234）：先打（只拍不蒸氣），再追牆外的玩家，不然在出生點附近晃；這一步走到牆邊就退回去 */
+function stepSmall(r: Raid, t: RaidTitan, dt: number, w: RaidWorld, ev: RaidEvent[]) {
+  if (fight(r, t, dt, w.players ?? [], ev, true)) return;
+  const home = t.home ?? t;
+  const from = { x: t.x, z: t.z, heading: t.heading };
+  const dist = (p: Point) => Math.hypot(p.x - t.x, p.z - t.z);
+  let foe: Point | null = null;
+  for (const p of w.players ?? []) if (dist(p) <= STRIKE_REACH && !insideWall(w.wall, p) && Math.hypot(p.x - home.x, p.z - home.z) <= CHASE_LEASH && (!foe || dist(p) < dist(foe))) foe = p;
+  if (foe) {
+    if (dist(foe) > SMALL_REACH * 0.7) walk(t, foe, dt);
+    t.roamTo = null;
+  } else if ((t.rest = Math.max(0, (t.rest ?? 0) - dt)) <= 0) {
+    if (!t.roamTo) {
+      const a = rand(r) * Math.PI * 2;
+      const d = (Math.hypot(t.x - home.x, t.z - home.z) > ROAM_R ? 0 : rand(r)) * ROAM_R; // 跑遠了先回出生點
+      t.roamTo = { x: home.x + Math.sin(a) * d, z: home.z + Math.cos(a) * d };
+    }
+    if (walk(t, t.roamTo, dt, SMALL_SCALE)) {
+      t.roamTo = null;
+      t.rest = 2 + rand(r) * 4;
+    }
+  }
+  if (insideWall(w.wall, t, WALL_KEEP)) {
+    Object.assign(t, from);
+    t.roamTo = null;
+  }
+}
+
 function attack(r: Raid, ev: RaidEvent[], id: number, kind: RaidAttackKind, at: { x: number; y: number; z: number }) {
   const a: RaidAttack = { seq: r.nextSeq++, id, kind, x: at.x, y: at.y, z: at.z };
   r.attacks.push({ ...a, ttl: ATTACK_KEEP });
   ev.push({ kind: 'attack', attack: a });
 }
 
-/** 蓄力中就倒數、蓄滿出手；沒在蓄而且有玩家在範圍裡就開始蓄（優先蒸氣）。回傳 true 是這一步在忙攻擊（不走、不打門） */
-function fight(r: Raid, t: RaidTitan, dt: number, players: NonNullable<RaidWorld['players']>, ev: RaidEvent[]): boolean {
+/** 蓄力中就倒數、蓄滿出手；沒在蓄而且有玩家在範圍裡就開始蓄（優先蒸氣；小巨人只拍、搆得比較近比較低）。回傳 true 是這一步在忙攻擊（不走、不打門） */
+function fight(r: Raid, t: RaidTitan, dt: number, players: NonNullable<RaidWorld['players']>, ev: RaidEvent[], small = false): boolean {
   const wu = t.windup;
   if (wu) {
     if ((wu.left -= dt) > 0) return true;
@@ -191,13 +252,14 @@ function fight(r: Raid, t: RaidTitan, dt: number, players: NonNullable<RaidWorld
     return true;
   }
   const dist = (p: Point) => Math.hypot(p.x - t.x, p.z - t.z);
-  if (t.ventCd <= 0 && players.some((p) => dist(p) <= VENT_NEAR && p.y <= VENT_TOP)) {
+  if (!small && t.ventCd <= 0 && players.some((p) => dist(p) <= VENT_NEAR && p.y <= VENT_TOP)) {
     t.windup = { kind: 'vent', left: VENT_WINDUP, x: t.x, y: 0, z: t.z };
     return true;
   }
   if (t.strikeCd > 0) return false;
   let foe: (typeof players)[number] | null = null;
-  for (const p of players) if (dist(p) <= STRIKE_REACH && p.y <= STRIKE_TOP && (!foe || dist(p) < dist(foe))) foe = p;
+  const [reach, top] = small ? [SMALL_REACH, STRIKE_TOP * SMALL_SCALE] : [STRIKE_REACH, STRIKE_TOP];
+  for (const p of players) if (dist(p) <= reach && p.y <= top && (!foe || dist(p) < dist(foe))) foe = p;
   if (!foe) return false;
   t.windup = { kind: 'strike', left: STRIKE_WINDUP, x: foe.x, y: foe.y, z: foe.z };
   t.heading = Math.atan2(foe.x - t.x, foe.z - t.z);
@@ -219,7 +281,14 @@ export function stepRaid(r: Raid, dt: number, w: RaidWorld): RaidEvent[] {
       g.hp = GATE_HP;
       ev.push({ kind: 'gateRepaired', gate: i });
     }
+    if (g.open > 0 && (g.open -= dt) <= 0) {
+      const box = w.wall.gates[i]?.box;
+      const inDoor = box && (w.players ?? []).some((p) => p.x > box.minX - 0.5 && p.x < box.maxX + 0.5 && p.z > box.minZ - 0.5 && p.z < box.maxZ + 0.5);
+      g.open = inDoor ? 0.5 : 0; // 有人在門洞裡：等他走開再關
+    }
   });
+  if (w.forest?.length) spawnSmall(r, w.forest);
+  r.smallCd -= dt;
   const gone = new Set<number>();
   for (const t of r.titans) {
     t.age += dt;
@@ -228,6 +297,10 @@ export function stepRaid(r: Raid, dt: number, w: RaidWorld): RaidEvent[] {
     t.strikeCd = Math.max(0, t.strikeCd - dt);
     if (t.phase === 'down') {
       if ((t.downFor += dt) >= DOWN_SECONDS) gone.add(t.id);
+      continue;
+    }
+    if (t.small) {
+      stepSmall(r, t, dt, w, ev);
       continue;
     }
     if (fight(r, t, dt, w.players ?? [], ev)) continue;
@@ -249,6 +322,7 @@ export function stepRaid(r: Raid, dt: number, w: RaidWorld): RaidEvent[] {
           break;
         }
         t.heading = Math.atan2(g.at.x - t.x, g.at.z - t.z);
+        gate.open = 0; // 巨人打過來，門一定關上
         gate.hp = Math.max(0, gate.hp - GATE_DPS * dt);
         if (t.cd <= 0) {
           t.cd = GATE_HIT_EVERY;
@@ -289,6 +363,7 @@ export function stepRaid(r: Raid, dt: number, w: RaidWorld): RaidEvent[] {
     }
   }
   if (gone.size) {
+    if (r.titans.some((t) => t.small && gone.has(t.id))) r.smallCd = SMALL_RESPAWN;
     r.titans = r.titans.filter((t) => !gone.has(t.id));
     for (const id of gone) ev.push({ kind: 'gone', id });
   }
@@ -305,6 +380,16 @@ export function hitRaidTitan(r: Raid, id: number): boolean {
   return true;
 }
 
+/** 門口按 E 開門（S234）：破了不用開；攻城巨人（不是小巨人、還站著）在門外 GATE_GUARD 內時開不了；開了 GATE_OPEN 秒自己關 */
+export function openRaidGate(r: Raid, i: number, wall: TitanWall): boolean {
+  const g = wall.gates[i];
+  const gate = r.gates[i];
+  if (!g || !gate || gate.broken !== null) return false;
+  if (r.titans.some((t) => !t.small && t.phase !== 'down' && !insideWall(wall, t) && Math.hypot(t.x - g.at.x, t.z - g.at.z) <= GATE_GUARD)) return false;
+  gate.open = GATE_OPEN;
+  return true;
+}
+
 /** 這一下打不打得到 me（y 是離地多高）：蒸氣是巨人腳下一圈、往上到 VENT_TOP；拆樓是那棟旁邊一圈；拍打是落點附近的球 */
 export function raidAttackHits(a: Pick<RaidAttack, 'kind' | 'x' | 'y' | 'z'>, me: Point & { y: number }): boolean {
   const flat = Math.hypot(me.x - a.x, me.z - a.z);
@@ -312,23 +397,25 @@ export function raidAttackHits(a: Pick<RaidAttack, 'kind' | 'x' | 'y' | 'z'>, me
   return flat <= (a.kind === 'vent' ? VENT_R : SMASH_HURT_R) && me.y <= VENT_TOP;
 }
 
-const WALKING: readonly RaidPhase[] = ['march', 'enter', 'inside', 'leave'];
-/** 踩踏：正在走的巨人（照畫出來的位置）離 me STOMP_R 以內就是牠踩的，回牠的編號；在打門、倒地的不算 */
-export function stompedBy(titans: readonly { id: number; x: number; z: number; phase: RaidPhase }[], me: Point): number | null {
-  return titans.find((t) => WALKING.includes(t.phase) && Math.hypot(t.x - me.x, t.z - me.z) <= STOMP_R)?.id ?? null;
+const WALKING: readonly RaidPhase[] = ['march', 'enter', 'inside', 'leave', 'roam'];
+/** 踩踏：正在走的巨人（照畫出來的位置）離 me STOMP_R 以內就是牠踩的（小巨人照 SMALL_SCALE 縮），回牠的編號；在打門、倒地的不算 */
+export function stompedBy(titans: readonly { id: number; x: number; z: number; phase: RaidPhase; small?: boolean }[], me: Point): number | null {
+  return titans.find((t) => WALKING.includes(t.phase) && Math.hypot(t.x - me.x, t.z - me.z) <= STOMP_R * (t.small ? SMALL_SCALE : 1))?.id ?? null;
 }
 
 // ── 線上格式（S232-2）：車流主機每 0.1 秒帶 rd，別人照它畫巨人與城門 ──
-export const RAID_PHASES: readonly RaidPhase[] = ['march', 'siege', 'enter', 'inside', 'leave', 'down'];
+export const RAID_PHASES: readonly RaidPhase[] = ['march', 'siege', 'enter', 'inside', 'leave', 'down', 'roam']; // 新的只往後加
 export interface RaidView {
-  titans: { id: number; x: number; z: number; heading: number; phase: RaidPhase }[];
+  titans: { id: number; x: number; z: number; heading: number; phase: RaidPhase; small?: boolean }[];
   gates: number[]; // 城門耐久；0 是破了
+  open?: boolean[]; // 哪幾座門開著（S234，舊版沒有當全關）
   windups?: { id: number; kind: RaidWindup['kind']; x: number; z: number }[]; // 蓄力中的（S233，畫預警）
   attacks?: RaidAttack[]; // 最近出手的（S233）
 }
 export interface RaidWire {
   g: number[];
-  s: number[][]; // [編號, x, z, 朝向, 階段 RAID_PHASES 的索引]
+  s: number[][]; // [編號, x, z, 朝向, 階段 RAID_PHASES 的索引, 小巨人 1（S234，攻城的沒有這欄）]
+  o?: number[]; // S234 開著的城門索引
   w?: number[][]; // S233 蓄力中：[編號, 種類 RAID_ATTACKS 的索引, x, z]（舊版沒有）
   a?: number[][]; // S233 剛出手：[流水號, 編號, 種類, x, y, z]
 }
@@ -337,7 +424,8 @@ export function packRaid(r: Raid): RaidWire {
   const r2 = (n: number) => Math.round(n * 100) / 100;
   return {
     g: r.gates.map((g) => (g.broken !== null ? 0 : Math.max(1, Math.ceil(g.hp)))),
-    s: r.titans.map((t) => [t.id, r2(t.x), r2(t.z), r2(t.heading), RAID_PHASES.indexOf(t.phase)]),
+    s: r.titans.map((t) => [t.id, r2(t.x), r2(t.z), r2(t.heading), RAID_PHASES.indexOf(t.phase), ...(t.small ? [1] : [])]),
+    o: r.gates.flatMap((g, i) => (g.open > 0 && g.broken === null ? [i] : [])),
     w: r.titans.flatMap((t) => (t.windup ? [[t.id, RAID_ATTACKS.indexOf(t.windup.kind), r2(t.windup.x), r2(t.windup.z)]] : [])),
     a: r.attacks.map((a) => [a.seq, a.id, RAID_ATTACKS.indexOf(a.kind), r2(a.x), r2(a.y), r2(a.z)]),
   };
@@ -348,20 +436,20 @@ const row = (t: unknown, n: number): t is number[] => Array.isArray(t) && t.leng
 const place = (x: number, z: number) => Math.abs(x) <= 5000 && Math.abs(z) <= 5000;
 const kindAt = (k: number) => (Number.isInteger(k) ? RAID_ATTACKS[k] : undefined);
 
-/** 別人送的不可信：城門數要對、數字有限、編號正整數不重複、最多 MAX_RAID_TITANS 隻站著加同樣多隻倒地；壞掉整包 null */
+/** 別人送的不可信：城門數要對、數字有限、編號正整數不重複、最多（MAX_RAID_TITANS + SMALL_MAX）× 2 隻；壞掉整包 null */
 export function parseRaid(data: unknown, gates: number): Required<RaidView> | null {
   if (typeof data !== 'object' || data === null) return null;
-  const d = data as { g?: unknown; s?: unknown; w?: unknown; a?: unknown };
-  if (!Array.isArray(d.g) || d.g.length !== gates || !Array.isArray(d.s) || d.s.length > MAX_RAID_TITANS * 2) return null;
+  const d = data as { g?: unknown; s?: unknown; w?: unknown; a?: unknown; o?: unknown };
+  if (!Array.isArray(d.g) || d.g.length !== gates || !Array.isArray(d.s) || d.s.length > (MAX_RAID_TITANS + SMALL_MAX) * 2) return null;
   if (!d.g.every((n) => typeof n === 'number' && Number.isFinite(n) && n >= 0 && n <= GATE_HP)) return null;
   const titans: RaidView['titans'] = [];
   const ids = new Set<number>();
   for (const t of d.s) {
-    if (!Array.isArray(t) || t.length !== 5 || !t.every((n) => typeof n === 'number' && Number.isFinite(n))) return null;
-    const [id, x, z, heading, ph] = t as number[];
+    if (!row(t, 5) && !row(t, 6)) return null;
+    const [id, x, z, heading, ph, small] = t;
     if (!Number.isInteger(id) || id! <= 0 || id! > 1e9 || ids.has(id!) || Math.abs(x!) > 5000 || Math.abs(z!) > 5000 || !Number.isInteger(ph) || ph! < 0 || ph! >= RAID_PHASES.length) return null;
     ids.add(id!);
-    titans.push({ id: id!, x: x!, z: z!, heading: heading!, phase: RAID_PHASES[ph!]! });
+    titans.push({ id: id!, x: x!, z: z!, heading: heading!, phase: RAID_PHASES[ph!]!, ...(small === 1 ? { small: true } : {}) });
   }
   const windups: NonNullable<RaidView['windups']> = [];
   if (d.w !== undefined) {
@@ -385,7 +473,15 @@ export function parseRaid(data: unknown, gates: number): Required<RaidView> | nu
       attacks.push({ seq: seq!, id: id!, kind, x: x!, y: y!, z: z! });
     }
   }
-  return { titans, gates: d.g as number[], windups, attacks };
+  const open = Array.from({ length: gates }, () => false);
+  if (d.o !== undefined) {
+    if (!Array.isArray(d.o) || d.o.length > gates) return null;
+    for (const i of d.o) {
+      if (!Number.isInteger(i) || i < 0 || i >= gates) return null;
+      open[i] = true;
+    }
+  }
+  return { titans, gates: d.g as number[], open, windups, attacks };
 }
 
 /** 換主機時新主機照最後收到的樣子接著算（目標、拆過哪些、登場多久不知道：當成剛到這個階段；走哪座門照最近的重找）。
@@ -393,8 +489,8 @@ export function parseRaid(data: unknown, gates: number): Required<RaidView> | nu
  *  minSeq 是看過的最大攻擊流水號（S233，同理：別人照它判斷是不是新的一下）；蓄力到一半的不接著蓄 */
 export function raidFromView(v: RaidView, seed: number, wall: TitanWall, minId = 0, minSeq = 0): Raid {
   const r = createRaid(seed, v.gates.length);
-  r.gates = v.gates.map((hp) => (hp <= 0 ? { hp: 0, broken: 0 } : { hp, broken: null }));
-  r.titans = v.titans.map((t) => ({ ...t, gate: nearestGate(wall, t), target: null, smashed: [], age: t.phase === 'leave' ? TITAN_LIFE : 0, cd: 0, downFor: 0, outside: t.phase === 'leave' && !insideWall(wall, t), windup: null, ventCd: 0, strikeCd: 0 }));
+  r.gates = v.gates.map((hp, i) => (hp <= 0 ? { hp: 0, broken: 0, open: 0 } : { hp, broken: null, open: v.open?.[i] ? GATE_OPEN / 2 : 0 }));
+  r.titans = v.titans.map((t) => ({ ...t, gate: nearestGate(wall, t), target: null, smashed: [], age: t.phase === 'leave' ? TITAN_LIFE : 0, cd: 0, downFor: 0, outside: t.phase === 'leave' && !insideWall(wall, t), windup: null, ventCd: 0, strikeCd: 0, ...(t.small ? { home: { x: t.x, z: t.z }, roamTo: null, rest: 0 } : {}) }));
   r.nextId = Math.max(minId, ...v.titans.map((t) => t.id)) + 1;
   r.nextSeq = Math.max(minSeq, ...(v.attacks ?? []).map((a) => a.seq)) + 1;
   return r;

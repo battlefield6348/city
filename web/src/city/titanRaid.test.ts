@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { titanWallFor } from './titanWall';
-import { createRaid, stepRaid, hitRaidTitan, raidSpawns, packRaid, parseRaid, raidFromView, raidAttackHits, stompedBy, GATE_HP, GATE_REPAIR, MAX_RAID_TITANS, TITAN_LIFE, WAVE_MAX, WAVE_MIN, VENT_WINDUP, VENT_EVERY, STRIKE_WINDUP, type Raid, type RaidEvent, type RaidWorld } from './titanRaid';
+import { createRaid, stepRaid, hitRaidTitan, openRaidGate, SMALL_MIN, SMALL_MAX, SMALL_RESPAWN, GATE_OPEN, DOWN_SECONDS, SIEGE_STAND, raidSpawns, packRaid, parseRaid, raidFromView, raidAttackHits, stompedBy, GATE_HP, GATE_REPAIR, MAX_RAID_TITANS, TITAN_LIFE, WAVE_MAX, WAVE_MIN, VENT_WINDUP, VENT_EVERY, STRIKE_WINDUP, type Raid, type RaidEvent, type RaidWorld } from './titanRaid';
 
 const wall = titanWallFor({ minX: -30, maxX: 30, minZ: -20, maxZ: 20 });
 const targets = [
@@ -253,5 +253,120 @@ describe('攻城巨人攻擊玩家（S233）', () => {
     expect(stompedBy([{ id: 1, x: 0, z: 0, phase: 'siege' }], me)).toBeNull();
     expect(stompedBy([{ id: 1, x: 0, z: 0, phase: 'down' }], me)).toBeNull();
     expect(stompedBy([{ id: 1, x: 6, z: 0, phase: 'leave' }], me)).toBeNull();
+  });
+});
+
+describe('森林小巨人與城門開關（S234）', () => {
+  const forest = raidSpawns(wall, 20);
+  const fw = (players: RaidWorld['players'] = []): RaidWorld => ({ ...world(), forest, players });
+  const smalls = (r: Raid) => r.titans.filter((t) => t.small);
+  const l = wall.line;
+  const nearWall = (p: { x: number; z: number }) => p.x > l.minX - 2 && p.x < l.maxX + 2 && p.z > l.minZ - 2 && p.z < l.maxZ + 2;
+
+  it('森林裡一直有 SMALL_MIN～SMALL_MAX 隻，一直在牆外', () => {
+    const r = createRaid(5);
+    stepRaid(r, 0.5, fw());
+    const n = smalls(r).length;
+    expect(n).toBeGreaterThanOrEqual(SMALL_MIN);
+    expect(n).toBeLessThanOrEqual(SMALL_MAX);
+    for (let t = 0; t < 400; t += 0.5) {
+      stepRaid(r, 0.5, fw());
+      for (const s of smalls(r)) expect(nearWall(s)).toBe(false);
+      expect(smalls(r).length).toBe(n);
+    }
+  });
+
+  it('沒給森林就沒有小巨人（S232 的攻城照舊）', () => {
+    const r = createRaid(5);
+    run(r, 5);
+    expect(smalls(r)).toHaveLength(0);
+  });
+
+  it('倒了收掉，SMALL_RESPAWN 秒後補一隻新的', () => {
+    const r = createRaid(9);
+    stepRaid(r, 0.5, fw());
+    const n = smalls(r).length;
+    const victim = smalls(r)[0]!;
+    expect(hitRaidTitan(r, victim.id)).toBe(true);
+    for (let t = 0; t < DOWN_SECONDS + 1; t += 0.5) stepRaid(r, 0.5, fw());
+    expect(smalls(r)).toHaveLength(n - 1);
+    for (let t = 0; t < SMALL_RESPAWN + 1; t += 0.5) stepRaid(r, 0.5, fw());
+    expect(smalls(r)).toHaveLength(n);
+    expect(smalls(r).some((s) => s.id === victim.id)).toBe(false);
+  });
+
+  it('看到牆外的玩家會追過去拍，不蒸氣爆發', () => {
+    const r = createRaid(11);
+    stepRaid(r, 0.5, fw());
+    const s = smalls(r)[0]!;
+    const away = Math.hypot(s.x, s.z);
+    const me = { x: s.x + (s.x / away) * 10, z: s.z + (s.z / away) * 10, y: 0 }; // 再往外 10，一定在牆外
+    const d0 = Math.hypot(me.x - s.x, me.z - s.z);
+    const ev: RaidEvent[] = [];
+    for (let t = 0; t < 2; t += 0.5) ev.push(...stepRaid(r, 0.5, fw([me])));
+    expect(Math.hypot(me.x - s.x, me.z - s.z)).toBeLessThan(d0);
+    for (let t = 0; t < 40; t += 0.5) ev.push(...stepRaid(r, 0.5, fw([me])));
+    const mine = ev.flatMap((e) => (e.kind === 'attack' && e.attack.id === s.id ? [e.attack.kind] : []));
+    expect(mine).toContain('strike');
+    expect(mine).not.toContain('vent');
+  });
+
+  it('攻城的照舊只算 MAX_RAID_TITANS 隻，小巨人不佔名額', () => {
+    const r = createRaid(7);
+    for (let i = 0; i < 6; i++) {
+      r.nextWave = 0;
+      stepRaid(r, 0.01, fw());
+    }
+    expect(r.titans.filter((t) => !t.small && t.phase !== 'down').length).toBe(MAX_RAID_TITANS);
+    expect(smalls(r).length).toBeGreaterThanOrEqual(SMALL_MIN);
+  });
+
+  it('城門按 E 開了 GATE_OPEN 秒自己關，有人站在門洞裡就等他走開', () => {
+    const r = createRaid(1);
+    expect(r.gates[0]!.open).toBe(0);
+    expect(openRaidGate(r, 0, wall)).toBe(true);
+    expect(r.gates[0]!.open).toBeGreaterThan(0);
+    for (let t = 0; t < GATE_OPEN + 1; t += 0.5) stepRaid(r, 0.5, world());
+    expect(r.gates[0]!.open).toBe(0);
+    const g = wall.gates[0]!;
+    openRaidGate(r, 0, wall);
+    const inDoor = { x: g.at.x, z: g.at.z, y: 0 };
+    for (let t = 0; t < GATE_OPEN + 3; t += 0.5) stepRaid(r, 0.5, { ...world(), players: [inDoor] });
+    expect(r.gates[0]!.open).toBeGreaterThan(0);
+    for (let t = 0; t < 2; t += 0.5) stepRaid(r, 0.5, world());
+    expect(r.gates[0]!.open).toBe(0);
+  });
+
+  it('攻城巨人在那座門外時開不了', () => {
+    const r = createRaid(1);
+    const g = wall.gates[0]!;
+    r.titans.push({ id: 99, x: g.at.x + g.out.x * SIEGE_STAND, z: g.at.z + g.out.z * SIEGE_STAND, heading: 0, gate: 0, phase: 'siege', target: null, smashed: [], age: 0, cd: 0, downFor: 0, outside: false, windup: null, ventCd: 0, strikeCd: 0 });
+    expect(openRaidGate(r, 0, wall)).toBe(false);
+    expect(r.gates[0]!.open).toBe(0);
+    expect(openRaidGate(r, 1, wall)).toBe(true); // 別座門照開
+  });
+
+  it('線上格式帶小巨人與開著的門，舊格式照收；換主機接著算', () => {
+    const r = createRaid(13);
+    stepRaid(r, 0.5, fw());
+    openRaidGate(r, 2, wall);
+    const v = parseRaid(JSON.parse(JSON.stringify(packRaid(r))), wall.gates.length)!;
+    expect(v).not.toBeNull();
+    expect(v.titans.filter((t) => t.small)).toHaveLength(smalls(r).length);
+    expect(v.open).toEqual([false, false, true, false]);
+    const old = parseRaid({ g: [60, 60, 60, 60], s: [[1, 0, 40, 0, 0]] }, 4)!;
+    expect(old.open).toEqual([false, false, false, false]);
+    expect(old.titans[0]!.small).toBeFalsy();
+    expect(parseRaid({ g: [60, 60, 60, 60], s: [], o: [7] }, 4)).toBeNull();
+    const next = raidFromView(v, 2, wall);
+    expect(next.titans.filter((t) => t.small)).toHaveLength(smalls(r).length);
+    expect(next.gates[2]!.open).toBeGreaterThan(0);
+  });
+
+  it('小巨人踩人的範圍小一半', () => {
+    const t = { id: 1, x: 0, z: 0, phase: 'roam' as const, small: true };
+    expect(stompedBy([t], { x: 0.8, z: 0 })).toBe(1);
+    expect(stompedBy([t], { x: 1.5, z: 0 })).toBeNull();
+    expect(stompedBy([{ ...t, small: false }], { x: 1.5, z: 0 })).toBe(1);
   });
 });
