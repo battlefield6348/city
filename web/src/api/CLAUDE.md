@@ -20,4 +20,4 @@
 `client.ts` 依賴 `stores/auth` 取 token；401 清掉登入狀態後，由 `App.vue` 的 watch 導回登入頁。
 
 - S195：`User.age_gate?`（adult／minor，沒帶＝尚未確認，只有 /me 會帶）。
-- S225：`User.team_id`、`TeamTheme`（`default`／`cyberpunk`）、`Team`（`GET /teams`）。
+- S225：`User.team_id`、`TeamTheme`（`default`／`cyberpunk`／`titan`〔S229 巨人城〕，跟後端 `user.Themes` 同一批）、`Team`（`GET /teams`）。
