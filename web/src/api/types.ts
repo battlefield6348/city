@@ -15,6 +15,8 @@ export interface User {
   age_gate?: 'adult' | 'minor';
   // 城市裡砍倒過巨人（S197）：true 才能選調查兵團角色（avatar "scout"）
   titan_slayer?: boolean;
+  // 調查兵團制服開關（S235）：titan_slayer 才能打開，打開後任何角色都套上制服與披風
+  scout_uniform?: boolean;
   // 所屬團隊（S225，一人一隊）；null＝沒有團隊，他的工單蓋在預設城市
   team_id: number | null;
   created_at: string;

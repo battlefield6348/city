@@ -712,8 +712,8 @@ const towerText = computed(() => {
 // watch 整個 user：每次存檔都換新物件，再選一次同一個也會呼叫（上次載入失敗時才會重試；成功過的同名不重載）
 // 遊玩模式關閉（S52）時不走進城市，角色模型不載
 const myAvatar = computed(() => (PLAY && auth.user ? avatarOf(auth.user) : null));
-// 選了調查兵團（S197 獎勵）：一直穿制服與披風
-watch([() => isScout(auth.user), scene], ([on, sc]) => sc?.setScoutUniform(on), { immediate: true });
+// 選了調查兵團（S197 獎勵）或打開制服開關（S235，其他角色也套上）：一直穿制服與披風
+watch([() => isScout(auth.user) || !!auth.user?.scout_uniform, scene], ([on, sc]) => sc?.setScoutUniform(on), { immediate: true });
 watch(
   () => auth.user,
   () => myAvatar.value && scene.value?.setAvatar(myAvatar.value)

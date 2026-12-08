@@ -21,3 +21,4 @@
 
 - S195：`User.age_gate?`（adult／minor，沒帶＝尚未確認，只有 /me 會帶）。
 - S225：`User.team_id`、`TeamTheme`（`default`／`cyberpunk`／`titan`〔S229 巨人城〕，跟後端 `user.Themes` 同一批）、`Team`（`GET /teams`）。
+- S235：`User.scout_uniform`（選了要穿調查兵團制服；只有 `titan_slayer` 的人能開）。
