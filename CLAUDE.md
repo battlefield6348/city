@@ -16,9 +16,12 @@
 
 把 Jira 專案 IINI（深耕計畫）搬進自建的 3D 城市風專案管理工具，部署在公司內部給團隊共用。設計與決策見 `docs/designs/2026-10-06-iini-city-design.md`；給人看的入口是 `README.md`，部署手冊是 `docs/deploy.md`（改了環境變數、部署方式或匯入流程時要一起更新）；給 AI 用 API token 呼叫的說明是 `docs/api.md`（改了 API 的欄位、端點或 token 規則時要一起更新；網站的 `/api-docs` 在 build 時直接讀這份，不用另外改頁面）。
 
+進度以 docs/designs/2026-10-06-iini-city-design.md 的「進度表」為準：開工先讀表，照表下方的規則做。
+
 ## 目前開發
 
 - CityScene 重構 A1 已在 `refactor/city-scene` 分支實作與驗證。下一階段為 A2 世界查詢，詳見 `docs/refactoring/city-scene.md`。
+- S229～S232 規劃中（2026-12-08 使用者批准）：巨人城——團隊主題「巨人」，城牆圍市中心、四座城門、牆外巨木森林，拿掉高架與捷運；中世紀建築；只留鉤索、刀、馬；巨人每 3～6 分鐘從城外攻城、城門會破、進城拆樓；段落與小任務見設計文件 S229～S232。
 
 - S227 進行中（待使用者遊玩驗收）：AI 城美術返工——全部完工工單換八系列模組、市政雙塔、全息樹與建築全息元素、燈條、三款飛天車、住家外觀、雙捷運（環狀線、B 線）配色與搭乘、夜景泛光；保留同事的霧中巨塔牆與霓虹；方向是市區 2077 夜景加商場廣場局部 Splatoon 元素；細節見設計文件 S227、`docs/future-city/VISUAL_STYLE.md`、`web/src/city/CLAUDE.md`。
 
