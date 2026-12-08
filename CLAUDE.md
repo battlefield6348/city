@@ -63,6 +63,8 @@
 
 - S195 進行中（待使用者遊玩驗收）：夜店 OFFICE 門口兩名保鏢與 18+ 年齡確認彩蛋，選否被推倒、手機設定→隱私權與安全性可改，存在帳號（`PUT /me/age-gate`）；細節見設計文件 S195、`web/src/city/CLAUDE.md`。
 
+- S241 進行中（待使用者檢查）：編輯中的留言、描述點到別處自動儲存，Esc 取消，新留言 Ctrl＋Enter 送出；細節見設計文件 S241、`web/src/issues/CLAUDE.md`。
+
 - S240 進行中（待使用者檢查）：工單描述與留言打 @ 標記人，被標記的人在線跳通知、導覽列鈴鐺列未讀（`/api/me/mentions`）；細節見設計文件 S240、`api/internal/mention/CLAUDE.md`。
 
 - S239 進行中（待使用者檢查）：實驗室學習紀錄——每人每課看到第幾步、看完、練習答對存帳號（只往前不倒退），實驗室「📊 學習紀錄」自己只看自己的、管理員看全員；舊瀏覽器紀錄第一次打開時併入；細節見設計文件 S239、`api/internal/labprogress/CLAUDE.md`、`web/src/lab/CLAUDE.md`。

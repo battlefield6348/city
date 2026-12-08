@@ -1,14 +1,18 @@
 <script setup lang="ts">
 // 描述、留言的輸入框（S240）：打 @ 跳出成員選單，選了插入「@帳號 」；存檔時後端照 @帳號 通知被標記的人。
 // 貼上、拖進檔案的 v-on 照樣傳下去（落在外層 div，textarea 的事件會冒泡上來）。
-import { computed, ref } from 'vue';
+import { computed, onMounted, ref } from 'vue';
 import { NMention, type MentionOption } from 'naive-ui';
 
 import { usePeopleStore } from '@/stores/people';
 import { mentionable } from './mention';
 
 const value = defineModel<string>('value', { required: true });
-defineProps<{ placeholder?: string; minRows?: number }>();
+// autofocus：一打開就把游標放進去（編輯留言、描述；S241 失焦自動存，沒聚焦過就不會存）
+// escape：Esc 發 escape 並擋住不讓抽屜收到（不然連詳情一起關）；沒傳就照舊
+const props = defineProps<{ placeholder?: string; minRows?: number; autofocus?: boolean; escape?: boolean }>();
+// submit：Ctrl／⌘＋Enter
+const emit = defineEmits<{ submit: []; escape: [] }>();
 const people = usePeopleStore();
 people.ensure().catch(() => {});
 // 只列啟用中的人（停用的不會收到通知）
@@ -35,6 +39,25 @@ function onSearch(p: string) {
   active.value = !!ta && mentionable(ta.value, (ta.selectionEnd ?? 0) - p.length - 1);
 }
 
+onMounted(() => {
+  if (!props.autofocus) return;
+  const ta = root.value?.querySelector('textarea');
+  ta?.focus({ preventScroll: true });
+  ta?.setSelectionRange(ta.value.length, ta.value.length);
+});
+
+function onKey(e: KeyboardEvent) {
+  if (e.isComposing) return;
+  if (e.key === 'Enter' && (e.ctrlKey || e.metaKey) && !shown.value) {
+    e.preventDefault();
+    emit('submit');
+  } else if (e.key === 'Escape' && props.escape) {
+    e.stopPropagation();
+    // 成員選單開著時 Esc 只當成不選人，不取消整個編輯
+    if (!shown.value) emit('escape');
+  }
+}
+
 // 選單開著但沒有可選的人時，Enter、上下鍵照一般輸入框走（NMention 會吃掉換行）：在外層 capture 擋住，不讓事件到它手上
 function onKeydown(e: KeyboardEvent) {
   if (!shown.value || e.isComposing || !['Enter', 'ArrowUp', 'ArrowDown'].includes(e.key)) return;
@@ -43,7 +66,7 @@ function onKeydown(e: KeyboardEvent) {
 </script>
 
 <template>
-  <div ref="root" @keydown.capture="onKeydown">
+  <div ref="root" @keydown.capture="onKeydown" @keydown="onKey">
     <n-mention
       v-model:value="value"
       type="textarea"

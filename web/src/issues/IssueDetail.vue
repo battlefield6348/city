@@ -5,6 +5,7 @@ import IssueTypeHelp from '@/guide/IssueTypeHelp.vue';
 import IssueDetailRow from './IssueDetailRow.vue';
 import IssueSectionHeading from './IssueSectionHeading.vue';
 import MentionInput from './MentionInput.vue';
+import { leftEditor } from './blurSave';
 import { computed, h, nextTick, onBeforeUnmount, ref, watch } from 'vue';
 import { useRoute, useRouter } from 'vue-router';
 import {
@@ -336,9 +337,24 @@ function startEditDescription() {
   descriptionDraft.value = issue.value?.description ?? '';
   editingDescription.value = true;
 }
-// 存檔失敗時留在編輯狀態，草稿不會不見
+// 存檔失敗時留在編輯狀態，草稿不會不見；沒改就直接結束編輯；儲存中不重送（失焦和按「儲存」可能接連觸發）
+let savingDescription = false;
 async function saveDescription() {
-  if (await patch({ description: descriptionDraft.value })) editingDescription.value = false;
+  if (descriptionDraft.value === (issue.value?.description ?? '')) {
+    editingDescription.value = false;
+    return;
+  }
+  if (savingDescription) return;
+  savingDescription = true;
+  try {
+    if (await patch({ description: descriptionDraft.value })) editingDescription.value = false;
+  } finally {
+    savingDescription = false;
+  }
+}
+// 描述失去焦點就存（S241，使用者要求）；上傳中不存，留在編輯
+function onDescriptionBlur(e: FocusEvent) {
+  if (editingDescription.value && leftEditor(e) && pasting.value === 0) saveDescription();
 }
 
 // 父層候選：依目前類型能掛的類型，打開下拉時才載入
@@ -619,19 +635,24 @@ async function remove() {
                 <n-button v-if="!editingDescription && auth.canEdit" size="tiny" quaternary @click="startEditDescription">編輯</n-button>
               </template>
             </issue-section-heading>
-            <template v-if="editingDescription">
+            <div v-if="editingDescription" @focusout="onDescriptionBlur">
               <issue-type-help :type="issue.type" />
               <mention-input
                 v-model:value="descriptionDraft"
                 :min-rows="6"
                 placeholder="支援 Markdown、@ 標記人，可直接貼上或拖進圖片、檔案"
+                autofocus
+                escape
                 v-on="descriptionInput"
+                @submit="saveDescription"
+                @escape="editingDescription = false"
               />
-              <n-space style="margin-top: 8px">
+              <n-space style="margin-top: 8px" align="center">
                 <n-button size="small" type="primary" :disabled="pasting > 0" @click="saveDescription">{{ pasting ? '上傳中…' : '儲存' }}</n-button>
                 <n-button size="small" @click="editingDescription = false">取消</n-button>
+                <span class="hint">點到別處自動儲存，Esc 取消</span>
               </n-space>
-            </template>
+            </div>
             <!-- markdown-it 已跳脫原始 HTML，v-html 只會有它產生的標籤 -->
             <div v-else-if="issue.description" ref="descriptionEl" class="markdown" :class="{ 'click-to-edit': auth.canEdit }" @click="clickDescription" v-html="descriptionHtml" />
             <n-empty v-else description="沒有描述" size="small" :class="{ 'click-to-edit': auth.canEdit }" @click="clickDescription" />
@@ -969,4 +990,5 @@ h4 {
 <style scoped>
 .child-open { display: flex; align-items: center; gap: 16px; flex: 1; min-width: 0; padding: 0; border: 0; background: transparent; color: inherit; font: inherit; text-align: left; cursor: pointer; }
 .child-open .grow { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.hint { color: var(--iini-text-muted); font-size: 12px; }
 </style>
