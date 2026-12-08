@@ -43,3 +43,5 @@
 - S121：`POST /deployments/batch`（`batchDeployments`）一次改同一個專案多張 In Review／Done 父工單（S155）：`add`／`remove` 增減環境（保留其他已選的）、`not_required` true 清空環境、false 只取消。1～200 張，單號依數字排序後逐張 `forUpdate` 鎖（鎖順序一致）、同一張只處理一次；整批同一個 transaction，任一張不合規則整批回 400／404。測試在 `deployments_batch_test.go`（測試 DB `iini_test_deployment_batch`）。
 - S112 補充：GET `/deployment-tracking` 以固定查詢數回傳各專案分區，GET `/:key/deployment-tracking` 回傳單一專案；PUT deployments 的 not_required 與環境互斥。`issues.deployment_not_required` 經第二支 migration 新增，退回 In Review 之前保留紀錄、但不列出也不能改（S155）。
 - `issue_deployments.created_at`（migration `202611121200_add_issue_deployment_created_at`）：環境加上的時間，API 以 `deployed_at`（環境 id → 時間）回傳；舊紀錄是 NULL、刻意不回填。PUT 只刪拿掉的、`ON CONFLICT DO NOTHING` 補新的，不能改回「全刪再插」，否則時間會被洗掉（`TestDeploymentTimestamps`）。
+
+- S240：建單、PATCH 有 `description` 時在交易裡呼叫 `mention.Record`（舊描述→新描述，只記新加的 `@帳號`）。`mention` 不能 import `issue`（循環），所以它的清單自己組 `IINI-<number>`。

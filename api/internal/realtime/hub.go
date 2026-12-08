@@ -9,6 +9,7 @@ import (
 	"log"
 	"net"
 	"net/http"
+	"slices"
 	"sync"
 	"time"
 
@@ -18,7 +19,8 @@ import (
 
 // Event 是推給前端的訊息。Type：ready（登入成功）、changed（資料變了）、city（別人在城市裡的狀態）、left（某條連線斷了）、
 // brawl（S190 公會地下城：同一房的人互傳，From、User 同 city）、
-// summon（管理員在冒險者公會召回所有人，User 是誰召回的；S136，見 internal/guild/summon.go，送給所有登入中的連線）。
+// summon（管理員在冒險者公會召回所有人，User 是誰召回的；S136，見 internal/guild/summon.go，送給所有登入中的連線）、
+// mention（S240：有人在工單描述或留言標記了你，或你的已讀狀態變了；只送給那個帳號的連線，不帶內容，前端自己重抓）。
 type Event struct {
 	Type string `json:"type"`
 	// Resource：issues、links、comments、attachments、sprints、users
@@ -70,6 +72,8 @@ type Authenticator func(token string) (int64, error)
 
 type client struct {
 	id int64
+	// user：登入的帳號 id（mention 只送給這個帳號）
+	user int64
 	// inCity：送過 city、還沒送 city-leave（在城市頁）；只有這些連線收 city、left。用 Hub.mu 保護
 	inCity bool
 	// room：公會地下城（S190）的房號，0 是沒在房裡；brawl 只轉給同房的連線。用 Hub.mu 保護
@@ -104,6 +108,17 @@ func (h *Hub) publishExcept(e Event, skip *client) {
 			continue
 		}
 		h.deliver(c, e)
+	}
+}
+
+// publishToUsers 只送給這些帳號的連線（S240 標記通知）。
+func (h *Hub) publishToUsers(e Event, users []int64) {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	for c := range h.clients {
+		if slices.Contains(users, c.user) {
+			h.deliver(c, e)
+		}
 	}
 }
 
@@ -217,7 +232,7 @@ func (h *Hub) Handler(authenticate Authenticator) gin.HandlerFunc {
 		conn.SetReadDeadline(time.Now().Add(pongWait))
 		conn.SetPongHandler(func(string) error { return conn.SetReadDeadline(time.Now().Add(pongWait)) })
 
-		cl := &client{send: make(chan Event, sendBuffer)}
+		cl := &client{user: userID, send: make(chan Event, sendBuffer)}
 		h.add(cl)
 		// 讀取房間訊息，同時處理 pong 與偵測斷線
 		done := make(chan struct{})

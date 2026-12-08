@@ -20,6 +20,7 @@ import GuideAnnouncement from '@/guide/GuideAnnouncement.vue';
 import { useGuideAnnouncement } from '@/guide/useGuideAnnouncement';
 import GuideTourHost from '@/guide/GuideTourHost.vue';
 import UserMenu from '@/components/UserMenu.vue';
+import MentionBell from '@/components/MentionBell.vue';
 import CompletionPrompt from '@/issues/CompletionPrompt.vue';
 import SummonPrompt from '@/components/SummonPrompt.vue';
 import * as realtime from '@/realtime';
@@ -96,6 +97,7 @@ watch(
             </template>
           </nav>
           <div class="header-right">
+            <mention-bell v-if="auth.user" :key="auth.user.id" />
             <n-tooltip v-if="auth.user">
               <template #trigger>
                 <n-button quaternary circle aria-label="工作指南" data-tour="guide-entry" @click="router.push({ name: 'guide' })">

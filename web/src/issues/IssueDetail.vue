@@ -4,6 +4,7 @@ import IssueDeployments from '@/deployments/IssueDeployments.vue';
 import IssueTypeHelp from '@/guide/IssueTypeHelp.vue';
 import IssueDetailRow from './IssueDetailRow.vue';
 import IssueSectionHeading from './IssueSectionHeading.vue';
+import MentionInput from './MentionInput.vue';
 import { computed, h, nextTick, onBeforeUnmount, ref, watch } from 'vue';
 import { useRoute, useRouter } from 'vue-router';
 import {
@@ -620,11 +621,10 @@ async function remove() {
             </issue-section-heading>
             <template v-if="editingDescription">
               <issue-type-help :type="issue.type" />
-              <n-input
+              <mention-input
                 v-model:value="descriptionDraft"
-                type="textarea"
-                :autosize="{ minRows: 6 }"
-                placeholder="支援 Markdown，可直接貼上或拖進圖片、檔案"
+                :min-rows="6"
+                placeholder="支援 Markdown、@ 標記人，可直接貼上或拖進圖片、檔案"
                 v-on="descriptionInput"
               />
               <n-space style="margin-top: 8px">

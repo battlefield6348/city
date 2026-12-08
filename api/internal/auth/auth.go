@@ -196,6 +196,15 @@ func RequireWriter(c *gin.Context) {
 	c.Next()
 }
 
+// RequireWritableToken 只擋唯讀 token 的修改，檢視者可以（S240：檢視者也會被標記，要能標成已讀）。
+func RequireWritableToken(c *gin.Context) {
+	if readOnlyToken(c) && c.Request.Method != http.MethodGet && c.Request.Method != http.MethodHead {
+		abort(c, http.StatusForbidden, "這個 API token 是唯讀的")
+		return
+	}
+	c.Next()
+}
+
 // RevokeSessions 讓該帳號所有登入 session 與 API token 失效（admin 重設密碼、停用帳號時用；token 一起撤銷是使用者決定）。
 func RevokeSessions(tx *gorm.DB, userID int64) error {
 	if err := tx.Where("user_id = ?", userID).Delete(&Session{}).Error; err != nil {

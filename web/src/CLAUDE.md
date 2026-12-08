@@ -76,3 +76,5 @@
 - S236 城門平常關著、森林小巨人：`city/titanRaid.ts` 多小巨人與城門開關（`rd` 的 `o`），門口按 E 開門走車流事件 `gate`，細節見 `city/CLAUDE.md`。
 - S233 巨人城只留鉤索、刀、馬：沒有車流、警察、軍隊、通緝，`views/CityView.vue` 的武器盤與叫車輪盤照主題只剩立體機動裝置與馬，細節見 `city/CLAUDE.md`。
 - S232 巨人城中世紀建築：工單房子、石塔、市政廳、油燈路燈用 Kenney Fantasy Town Kit 零件拼（`city/medievalCity.ts`），細節見 `city/CLAUDE.md`。
+
+- S240：`realtime.ts` 加 `onMention(handler)`（伺服器的 `mention` 事件只送給本人；重連成功也呼叫一次補抓）；`App.vue` 頁首右邊在工作指南前面掛 `MentionBell`（`:key` 跟帳號換）。

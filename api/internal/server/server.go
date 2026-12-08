@@ -20,6 +20,7 @@ import (
 	"iini-city/api/internal/kitchen"
 	"iini-city/api/internal/label"
 	"iini-city/api/internal/labprogress"
+	"iini-city/api/internal/mention"
 	"iini-city/api/internal/notebook"
 	"iini-city/api/internal/realtime"
 	"iini-city/api/internal/rebuild"
@@ -73,6 +74,8 @@ func NewRouter(db *gorm.DB, cfg Config) *gin.Engine {
 	// 績效評核（S149）給網頁登入的管理員；S152 起管理員建的績效評核 token 也能讀與填文字欄位（不能評自己由 review 自己擋）
 	review.RegisterAdmin(api.Group("/reviews/admin", auth.Middleware(db), auth.RequireReviewAdmin), db, cfg.AttachmentsDir)
 
+	// 工單標記（S240）：檢視者也會被標記，要能標成已讀，所以不掛 RequireWriter（唯讀 token 照樣只能讀）
+	mention.Register(api.Group("", auth.Middleware(db), auth.RequireWritableToken), db)
 	authed := api.Group("", auth.Middleware(db), auth.RequireWriter)
 	user.RegisterDirectory(authed, db)
 	user.RegisterTeams(authed, db)

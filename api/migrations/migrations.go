@@ -38,6 +38,7 @@ var all = []*gormigrate.Migration{
 	createTeams,
 	addUserScoutUniform,
 	createLabProgress,
+	createMentions,
 }
 
 // Run 套用尚未執行的 migration。

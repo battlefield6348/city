@@ -114,3 +114,5 @@
 - S115 用詞：畫面上的類型名稱是 `TYPE_LABELS`（Epic／Story／Task／Bug／Feature／Sub-task）、狀態是 `STATUS_META` 的 label（Idea／To Do／In Progress／In Review／Done）；畫面文字提到這兩個概念時寫英文名（「展開 Sub-task」「專案（Epic）」），不要再寫「大型工作」「子任務」。本文件裡的「大型工作」「子任務」是舊段落的說法，指的就是 Epic、Sub-task。
 
 - 描述與留言的表格（2026-12-04 使用者回報看起來沒畫出來）：`IssueDetail.vue`、`CommentThread.vue` 的 `.markdown` 補表格框線、表頭底色、太寬橫向捲動，樣式同 `views/ApiDocsView.vue`；瀏覽器預設表格沒框線。只改外觀，新手指南不用更新。
+
+- S240：`MentionInput.vue` 是描述、留言、改留言的輸入框（naive-ui `NMention` textarea，打 @ 選啟用中的成員插入 `@帳號 `；`v-model:value`、`placeholder`、`minRows`；`useAttachmentInsert` 的 `v-on` 照樣掛上去，事件從 textarea 冒泡到外層）。新增其他會寫 Markdown 給人看的工單輸入框也用它。

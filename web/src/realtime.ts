@@ -25,6 +25,8 @@ export type CityEvent = { type: 'city'; from: number; user: number; data: unknow
 const cityHandlers = new Set<(e: CityEvent) => void>();
 // 管理員在冒險者公會召回所有人（S136）：user 是誰召回的（伺服器補的）
 const summonHandlers = new Set<(user: number) => void>();
+// 工單標記（S240）：有人標記了自己、或自己在別的分頁標了已讀（伺服器只送給本人，不帶內容）
+const mentionHandlers = new Set<() => void>();
 // 公會地下城（S190）：同房的人互傳（伺服器只轉同房）；房號記著，重連後補送
 export type BrawlEvent = { from: number; user: number; data: unknown };
 const brawlHandlers = new Set<(e: BrawlEvent) => void>();
@@ -61,13 +63,18 @@ function open() {
     } else if (e.type === 'summon') {
       const user = (e as { user?: number }).user;
       if (typeof user === 'number') summonHandlers.forEach((h) => h(user));
+    } else if (e.type === 'mention') {
+      mentionHandlers.forEach((h) => h());
     } else if (e.type === 'ready') {
       retry = 0;
       ready = true;
       connId = (e as { id?: number }).id ?? null;
       if (brawlRoom) ws.send(JSON.stringify({ type: 'brawl-room', room: brawlRoom }));
       // 重連成功：斷線期間可能漏了通知，叫各頁面整個重抓一次
-      if (everConnected) emit({ type: 'resync' });
+      if (everConnected) {
+        emit({ type: 'resync' });
+        mentionHandlers.forEach((h) => h());
+      }
       everConnected = true;
     } else if (e.type === 'changed' && e.origin !== clientId) {
       emit({ ...e, type: 'changed' });
@@ -149,6 +156,11 @@ export function onBrawl(handler: (e: BrawlEvent) => void): () => void {
 
 // onCity 收別人的城市狀態與離開；回傳取消訂閱
 /** 管理員召回所有人到冒險者公會（S136）：在城市頁的 CityView 直接打開公會，其他頁的 SummonPrompt 跳通知。 */
+export function onMention(handler: () => void): () => void {
+  mentionHandlers.add(handler);
+  return () => mentionHandlers.delete(handler);
+}
+
 export function onSummon(handler: (user: number) => void): () => void {
   summonHandlers.add(handler);
   return () => summonHandlers.delete(handler);

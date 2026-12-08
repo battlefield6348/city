@@ -551,3 +551,42 @@ func TestCityReconnectEntersSelectedRoomWithNewConnection(t *testing.T) {
 	send(marker, 0, "home-marker")
 	expect(home, "city", markerID, "home-marker")
 }
+
+// 標記（S240）只推給被標記的人
+func TestMentionOnlyToTarget(t *testing.T) {
+	e := testutil.NewEnv(t, "realtime")
+	e.SeedUser("ruby", "ruby-pass", user.RoleMember)
+	e.SeedUser("henry", "henry-pass", user.RoleMember)
+	ruby, henry := e.Login("ruby", "ruby-pass"), e.Login("henry", "henry-pass")
+	srv := httptest.NewServer(e.R)
+	defer srv.Close()
+	connect := func(token string) *websocket.Conn {
+		conn := dial(t, srv)
+		conn.WriteJSON(map[string]string{"type": "auth", "token": token})
+		if ev, err := read(t, conn); err != nil || ev.Type != "ready" {
+			t.Fatalf("登入後應收到 ready，實際 %+v %v", ev, err)
+		}
+		return conn
+	}
+	rc, hc := connect(ruby), connect(henry)
+
+	e.Do("POST", "/api/issues", ruby, map[string]any{"type": "task", "summary": "x", "description": "@henry"})
+	for {
+		ev, err := read(t, hc)
+		if err != nil {
+			t.Fatalf("henry 應收到 mention: %v", err)
+		}
+		if ev.Type == "mention" {
+			break
+		}
+	}
+	for {
+		ev, err := read(t, rc)
+		if err != nil {
+			break // 讀到逾時代表沒有更多訊息
+		}
+		if ev.Type == "mention" {
+			t.Fatalf("ruby 不應收到 mention")
+		}
+	}
+}

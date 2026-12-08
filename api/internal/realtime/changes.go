@@ -12,6 +12,16 @@ const maxOrigin = 64
 
 const keysKey = "realtime.keys"
 
+const mentionedKey = "realtime.mentioned"
+
+// SetMentioned 讓 handler 標出這個請求成功後要收到 mention 通知的帳號（S240：被標記的人、改了已讀的本人）。
+func SetMentioned(c *gin.Context, users ...int64) {
+	if prev, ok := c.Get(mentionedKey); ok {
+		users = append(prev.([]int64), users...)
+	}
+	c.Set(mentionedKey, users)
+}
+
 // SetKeys 讓 handler 補上路由沒有的相關單號（例如 PATCH /comments/:id 的那張工單、關聯的另一端、新建的工單與它的父層），
 // middleware 會每個單號各發一則通知。
 func SetKeys(c *gin.Context, keys ...string) {
@@ -29,13 +39,16 @@ func (h *Hub) Middleware() gin.HandlerFunc {
 		if c.Request.Method == http.MethodGet || c.Writer.Status() >= 400 {
 			return
 		}
-		resources := resourcesOf(c.FullPath())
-		if len(resources) == 0 {
-			return
-		}
 		origin := c.GetHeader("X-Client-Id")
 		if len(origin) > maxOrigin {
 			origin = origin[:maxOrigin]
+		}
+		if users, ok := c.Get(mentionedKey); ok {
+			h.publishToUsers(Event{Type: "mention", Origin: origin}, users.([]int64))
+		}
+		resources := resourcesOf(c.FullPath())
+		if len(resources) == 0 {
+			return
 		}
 		var keys []string
 		seen := map[string]bool{}

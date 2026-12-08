@@ -23,3 +23,5 @@
 - S225：`user.RegisterTeams(authed, db)`（`GET /api/teams`）；`/api/teams` 的新增、改名、刪除另外掛 `auth.Middleware` + `auth.RequireAdmin` 給 `user.RegisterTeamAdmin`。
 
 - S239：`labprogress.Register` 掛在 `api.Group("", auth.Middleware(db), auth.SessionOnly)`（檢視者也能記自己的、API token 不能用），`/all` 帶 `auth.RequireAdmin`。
+
+- S240：`mention.Register` 掛在 `auth.Middleware` + `auth.RequireWritableToken` 的群組（不掛 `RequireWriter`：檢視者也要能標已讀）。

@@ -1,8 +1,9 @@
 <script setup lang="ts">
 import { computed, ref, watch } from 'vue';
-import { NButton, NInput, NPopconfirm, NSpace, useMessage } from 'naive-ui';
+import { NButton, NPopconfirm, NSpace, useMessage } from 'naive-ui';
 
 import { api } from '@/api/client';
+import MentionInput from '@/issues/MentionInput.vue';
 import { renderMarkdown } from '@/issues/markdown';
 import { handleAttachmentClick } from '@/issues/attachments';
 import { useAttachmentImages } from '@/issues/attachmentImages';
@@ -136,7 +137,7 @@ const fmt = (s: string) => new Date(s).toLocaleString('zh-TW', { hour12: false }
         </n-space>
       </n-space>
       <template v-if="editingId === c.id">
-        <n-input v-model:value="editDraft" type="textarea" :autosize="{ minRows: 2 }" v-on="editInput" />
+        <mention-input v-model:value="editDraft" v-on="editInput" />
         <n-space style="margin-top: 6px">
           <n-button size="small" type="primary" :disabled="uploading > 0" @click="saveEdit(c)">{{ uploading ? '上傳中…' : '儲存' }}</n-button>
           <n-button size="small" @click="editingId = null">取消</n-button>
@@ -146,11 +147,9 @@ const fmt = (s: string) => new Date(s).toLocaleString('zh-TW', { hour12: false }
       <div v-else class="markdown" @click="onBodyClick" v-html="html.get(c.id)" />
     </div>
     <template v-if="auth.canEdit">
-      <n-input
+      <mention-input
         v-model:value="draft"
-        type="textarea"
-        :autosize="{ minRows: 2 }"
-        placeholder="寫下留言（支援 Markdown，可直接貼上或拖進圖片、檔案）"
+        placeholder="寫下留言（支援 Markdown、@ 標記人，可直接貼上或拖進圖片、檔案）"
         v-on="draftInput"
       />
       <n-button size="small" type="primary" style="margin-top: 6px" :loading="posting" :disabled="!draft.trim() || uploading > 0" @click="post">
