@@ -591,12 +591,12 @@ const NPC_VENT_EVERY = 7; // 幾秒爆發一次
 const TITAN_GROW = 1.5; // 巨人變身後幾秒長到原大（S188）
 const SHAKE = 0.035; // 爆炸在旁邊時鏡頭震多大（弧度，越遠越小）
 const RAID_SMASH_R = 1.2; // 攻城巨人拆樓的爆炸半徑（加上那棟占地一半，只倒那棟與貼著的）
-// 攻城巨人打到玩家扣多少（S233）：蒸氣爆發與拆樓噴到的、拍打、踩踏；踩踏每 RAID_STOMP_EVERY 秒最多一次
+// 攻城巨人打到玩家扣多少（S235）：蒸氣爆發與拆樓噴到的、拍打、踩踏；踩踏每 RAID_STOMP_EVERY 秒最多一次
 const RAID_HURT = { vent: 60, smash: 60, strike: 80, stomp: 40 } as const;
-const CITY_GATE_REACH = 3.5; // 離城門中心多近按 E 開門（S234；門洞寬 4、牆厚 1.6）
+const CITY_GATE_REACH = 3.5; // 離城門中心多近按 E 開門（S236；門洞寬 4、牆厚 1.6）
 const RAID_STOMP_EVERY = 1.5;
 const RAID_TITAN_NAME = '巨人';
-const RAID_SMALL_NAME = '小巨人'; // 森林小巨人（S234）
+const RAID_SMALL_NAME = '小巨人'; // 森林小巨人（S236）
 const GATE_SHAKE_RANGE = 30; // 離城門多近感覺得到巨人撞門
 const SHAKE_RANGE = 5; // 多遠以內會震
 const FIRE_HOT = new THREE.Color('#ffd23a');
@@ -1449,7 +1449,7 @@ const ROAD_TILES: Record<TileKind | 'lamp' | 'signal' | 'sign' | 'barrier' | 'co
 };
 type RoadKit = Record<keyof typeof ROAD_TILES, KitMesh[]>;
 const LAMP_SCALE = 2 / 0.675; // 路燈模型高 0.675，放大到原本的 2（約 7.5 公尺）；燈臂伸出約 0.59
-const LANTERN_SCALE = 1.6 / 1.56; // 巨人城油燈柱（S230-2，Fantasy Town Kit lantern 高 1.56）：約 6 公尺，比一般路燈矮一點
+const LANTERN_SCALE = 1.6 / 1.56; // 巨人城油燈柱（S232-2，Fantasy Town Kit lantern 高 1.56）：約 6 公尺，比一般路燈矮一點
 const SIGNAL_SCALE = 1.1 / 0.515; // 紅綠燈模型高 0.515，放大到原本的桿加燈箱 1.1
 const SIGN_BEFORE = 6; // 指示牌放在交流道（地面道路穿過高架底下那點）前多遠
 const PROP_SCALE = 3; // 施工路障跟街道零件一樣放大
@@ -1571,7 +1571,7 @@ const MOTO_SEATS = 1; // 摩托車除了騎士只坐一個人
 const LABEL_SCAN = 250;
 const WILDLIFE_SPOTS_EVERY = 1000;
 const PIG_LEGS_NEAR = 40; // 豬圈的豬離鏡頭多近才逐頂點彎腿
-// 巨人城中世紀房子（S230）：同外觀、同占地的合併幾何只做一次，用的拿 clone（同 seriesCache）
+// 巨人城中世紀房子（S232）：同外觀、同占地的合併幾何只做一次，用的拿 clone（同 seriesCache）
 type MedievalKit = Record<MedievalPart, KitMesh[]>;
 const medievalCache = new Map<string, THREE.BufferGeometry>();
 function medievalGeometry(kit: MedievalKit, plan: MedievalPlan, shape: string, hs: number): THREE.BufferGeometry {
@@ -1655,7 +1655,7 @@ export class CityScene {
   private futureSet = new Map<string, Series>(); // AI 城換成系列模組的工單建築（S227）
   private futureMats: Record<Finish, THREE.Material> | null = null;
   private downtownKit: { meshes: KitMesh[]; size: THREE.Vector3 } | null = null;
-  private medievalKit: MedievalKit | null = null; // 巨人城中世紀房子的零件（S230，只在主題 walled 時載）
+  private medievalKit: MedievalKit | null = null; // 巨人城中世紀房子的零件（S232，只在主題 walled 時載）
   private cyber: CyberCity | null = null;
   private cyberT = 0; // 飛行車照的時間（update 那格）
   private snackKit: SnackKit | null = null;
@@ -1666,9 +1666,9 @@ export class CityScene {
   private hallObj: THREE.Object3D | null = null; // 市政大樓（S130：俯瞰點它開市政功能選單）
   private hallSolids: { box: Box; top: number }[] = []; // 市政大樓與夜店的柱狀碰撞（空中用；地面照 cityHallBlockers）
   private hallMeshes: THREE.Object3D[] = []; // 市政大樓與夜店的網格（子彈、飛彈打得到）
-  private titanWall: TitanWall | null = null; // S229 巨人城的城牆（擋人車、子彈、鉤索打得到）
+  private titanWall: TitanWall | null = null; // S231 巨人城的城牆（擋人車、子彈、鉤索打得到）
   private wallMeshes: THREE.Object3D[] = [];
-  private giantTrees: GiantTree[] = []; // S229 牆外巨木（樹幹擋人車，樹幹與樹冠鉤索釘得上）
+  private giantTrees: GiantTree[] = []; // S231 牆外巨木（樹幹擋人車，樹幹與樹冠鉤索釘得上）
   private home: Home | null = null; // 市區住家（S160）
   private homeView: HomeView | null = null;
   private arcadeCamera: {
@@ -3672,7 +3672,7 @@ export class CityScene {
         setKaijuPose(p.kaiju, p.state.kaijuHp <= 0 ? 'death' : p.state.breath ? 'roar' : v > (p.kaiju.titan ? TITAN_WALK : KAIJU_WALK) * 1.3 ? 'run' : v > 0.3 ? 'walk' : 'idle'); // 血打光是倒地（S129）
         p.kaiju.mixer.update(dt);
         this.titanGrow(p.kaiju);
-        if (this.raidSmall.has(id)) p.kaiju.root.scale.setScalar(SMALL_SCALE); // 森林小巨人（S234）
+        if (this.raidSmall.has(id)) p.kaiju.root.scale.setScalar(SMALL_SCALE); // 森林小巨人（S236）
         // 巨人（S188）：kb 是蒸氣爆發的中心，冒蒸氣、不畫光束
         const br = p.kaiju.titan ? null : p.state.breath;
         if (p.kaiju.titan && p.state.breath && Math.random() < dt * 25) this.titanSteam(p.state.breath, 2, 10);
@@ -3946,7 +3946,7 @@ export class CityScene {
     this.addUnderpasses(this.unders);
     // 環城高架（S35）：城市夠大才蓋；走路、開車的範圍擴到高架外緣，空地由 keepOnRoad 每步推回路面（不用方框，見 highway.ts）
     // 遊玩模式關閉（S52）時不蓋：高架、橫貫線、交流道指示牌、機場都是玩法用的，只畫單轉成的城市
-    // 巨人城（S229）不蓋：機場、軍事基地跟著沒有，換城改在城門旁的驛馬車站
+    // 巨人城（S231）不蓋：機場、軍事基地跟著沒有，換城改在城門旁的驛馬車站
     this.highway = PLAY && !cityRuntime.theme.walled ? highwayFor(layout) : null;
     if (this.highway) {
       this.walkArea = this.highway.outer;
@@ -4021,7 +4021,7 @@ export class CityScene {
       return this.fitOrbit(fitCamera);
     }
     if (!this.highway) {
-      // 巨人城（S229）：外環推到城牆加森林外面
+      // 巨人城（S231）：外環推到城牆加森林外面
       this.suburbs = suburbsFor(layout, null, !cityRuntime.theme.attractions, cityRuntime.theme.walled ? WALL_GAP + FOREST_DEPTH : undefined);
       this.rail = null;
       this.branch = null;
@@ -4047,7 +4047,7 @@ export class CityScene {
       this.raidSpawnPoints = null;
       this.raidTick = SEND_EVERY;
       view.traverse((m) => m instanceof THREE.Mesh && !m.userData.decor && this.wallMeshes.push(m));
-      // 牆外到外環的巨木森林（S229-4）
+      // 牆外到外環的巨木森林（S231-4）
       const trees = (this.giantTrees = giantTrees(tw, suburbs, 229));
       const trunks = trunkBoxes(trees, 0);
       this.propBoxes.push(...trunkBoxes(trees, PLAYER_RADIUS));
@@ -5745,7 +5745,7 @@ export class CityScene {
     this.events.summonWheel?.(false, null);
     if (!choose) return;
     const kind = summonSlot(sw.dx, sw.dy, summonSlots(this.scoutKit, cityRuntime.theme.walled));
-    if (!kind) return this.summonCar(cityRuntime.theme.walled ? HORSE_VARIANT : this.myVehicle); // 巨人城（S231）只有馬
+    if (!kind) return this.summonCar(cityRuntime.theme.walled ? HORSE_VARIANT : this.myVehicle); // 巨人城（S233）只有馬
     if (kind === 'moto') return this.summonCar(this.myMoto); // S226 我的機車
     if (kind === 'horse') return this.summonCar(HORSE_VARIANT); // 調查兵團（S197）：叫一匹馬到身旁，F 騎上去
     if (kind === 'ufo') return this.enterPilotUfo(false); // 叫出玩家可駕駛的 UFO（自由飛行＋按 R 噴射躍遷 AI 城市）
@@ -6456,7 +6456,7 @@ export class CityScene {
     // 在高架、匝道上（腳下是架高的路面，同 keep 的 raised）底下的建築、路燈、橋墩都不擋（邊緣由 keepOnRoad 管；
     // 只看 onDeck 的話匝道爬到 DECK_LEVEL 前會被自己底下的橋墩擋住，2026-11-03 使用者回報交流道上不去）
     const rawBoxes = this.onDeck(level, before) || (level > RAISED && this.highway && highwayHeight(this.highway, before, level) != null) ? [] : this.unders.length ? [...this.driveBoxes, ...(under ? this.underWalls.under : this.underWalls.surface)] : this.driveBoxes;
-    const boxes = this.costcoMoveBoxes(this.gateShut.length ? [...rawBoxes, ...this.gateShut] : rawBoxes, level, 0); // 關著的城門擋馬（S234）
+    const boxes = this.costcoMoveBoxes(this.gateShut.length ? [...rawBoxes, ...this.gateShut] : rawBoxes, level, 0); // 關著的城門擋馬（S236）
     // 車頭方向的坡度（S125：爬山要變慢、下坡變快），照腳下這層的路面前後各量 GRADE_PROBE
     const fx = Math.sin(before.heading);
     const fz = Math.cos(before.heading);
@@ -7352,7 +7352,7 @@ export class CityScene {
       return;
     }
     if (e?.k === 'gate') {
-      // 開城門（S234）：要站在那座門附近（照他送的位置，容許一點延遲）
+      // 開城門（S236）：要站在那座門附近（照他送的位置，容許一點延遲）
       const by = this.peers.get(from)?.state;
       const g = this.titanWall?.gates[e.i];
       if (this.trafficHost && this.raid && g && by && Math.hypot(by.x - g.at.x, by.z - g.at.z) < CITY_GATE_REACH + 2) openRaidGate(this.raid, e.i, this.titanWall!);
@@ -7624,7 +7624,7 @@ export class CityScene {
   // 佈局變了重新放藏槍點的槍（S35-2）：不在 city 群組，自己釋放
   // 停機坪（S35）：屋頂最高那棟的屋頂中央畫停機坪（在 city 群組，重建時一起清）；直升機第一次才放上去，之後停在哪就在哪
   private placeHeli(layout: CityLayout) {
-    if (cityRuntime.theme.walled) return; // 巨人城（S231）沒有直升機
+    if (cityRuntime.theme.walled) return; // 巨人城（S233）沒有直升機
     const pad = helipadBuilding(layout);
     if (!pad) return;
     const top = this.roofTop(pad);
@@ -7710,7 +7710,7 @@ export class CityScene {
       if (this.heliFloor(q) > y + LAND_GAP) return true;
       if (this.railHit(q, y, HELI_TOP, HELI_PROP_R)) return true;
       if (this.cyber && spanHit(this.cyber.wires.spans, q, y, HELI_TOP, HELI_PROP_R)) return true;
-      // 巨人城門楣（S229）：懸在門洞上方，hallSolids 表示不了
+      // 巨人城門楣（S231）：懸在門洞上方，hallSolids 表示不了
       if (this.titanWall?.pieces.some((w) => w.bottom > 0 && y < w.top && y + HELI_TOP > w.bottom && inBox(q, w.box, HELI_PROP_R))) return true;
       return this.shotProps.some((s) => y < s.top && q.x > s.box.minX - HELI_PROP_R && q.x < s.box.maxX + HELI_PROP_R && q.z > s.box.minZ - HELI_PROP_R && q.z < s.box.maxZ + HELI_PROP_R);
     });
@@ -15062,7 +15062,7 @@ export class CityScene {
   // 主機：郊區停車場第一次見到時停 LOT_PARKED 台（其他格留給開車來的人）；整個停車場空了、附近 LOT_NEAR 內沒人，過 LOT_REFILL 秒補一台（才回得了城）
   private updateLots() {
     const tr = this.traffic?.state;
-    if (!this.trafficHost || !tr || !this.suburbs || cityRuntime.theme.walled) return; // 巨人城（S231）車庫、展廳都不停車
+    if (!this.trafficHost || !tr || !this.suburbs || cityRuntime.theme.walled) return; // 巨人城（S233）車庫、展廳都不停車
     const now = performance.now() / 1000;
     const cars = tr.cars.filter((c) => c.free && !c.burnt && c !== this.driving?.car).map((c) => c.free!);
     const people = [this.eye, ...[...this.peers.values()].map((p) => p.state)];
@@ -15401,7 +15401,7 @@ export class CityScene {
   private updateTitanTheme() {
     const now = performance.now(), k = this.kaiju;
     const seen = new Map<string, boolean>(); // 這格看到的巨人 → 活著
-    for (const [id, p] of this.peers) if (p.state.kaiju > 0 && p.state.titan && !this.raidSmall.has(id)) seen.set(String(id), p.state.kaijuHp > 0); // 森林小巨人一直都在，不播（S234）
+    for (const [id, p] of this.peers) if (p.state.kaiju > 0 && p.state.titan && !this.raidSmall.has(id)) seen.set(String(id), p.state.kaijuHp > 0); // 森林小巨人一直都在，不播（S236）
     if (k?.titan) seen.set(`me:${k.until}`, k.dying === null && k.hp > 0);
     const fresh: string[] = [];
     for (const [key, alive] of seen) {
@@ -15425,7 +15425,7 @@ export class CityScene {
       const s = rig.root.scale.x, p = rig.root.position;
       return { x: p.x, y: p.y, z: p.z, height: KAIJU_HEIGHT * s, radius: TITAN_BODY_R * s };
     };
-    const out: [string, TitanFrame][] = this.liveTitans().flatMap(([id, p]) => (this.raidSmall.has(id) ? [] : [[String(id), frame(p.kaiju)]])); // 森林小巨人一直都在，不派鉤索兵（S234）
+    const out: [string, TitanFrame][] = this.liveTitans().flatMap(([id, p]) => (this.raidSmall.has(id) ? [] : [[String(id), frame(p.kaiju)]])); // 森林小巨人一直都在，不派鉤索兵（S236）
     const k = this.kaiju;
     if (k?.titan && k.hp > 0 && k.dying === null) out.push([`me:${k.until}`, frame(k.rig)]);
     return out;
@@ -15437,7 +15437,7 @@ export class CityScene {
     if (sw && (this.peers.get(sw.id)?.state.kaijuHp ?? 1) <= 0) { this.slayWatch = null; this.events.titanSlain?.(); }
     else if (sw && performance.now() > sw.until) this.slayWatch = null;
     const titans = PLAY && this.resKit && this.mode === 'walk' && !this.pixelOn ? this.titanFrames() : [];
-    this.updateUniforms(titans.length > 0 && !cityRuntime.theme.walled); // 巨人城只有解鎖並選了調查兵團角色的人穿制服（2026-12-08 使用者；S231 原本人人一直穿），立體機動裝置照樣人人有
+    this.updateUniforms(titans.length > 0 && !cityRuntime.theme.walled); // 巨人城只有解鎖並選了調查兵團角色的人穿制服（2026-12-08 使用者；S233 原本人人一直穿），立體機動裝置照樣人人有
     const live = new Set(titans.map(([key]) => key));
     for (const key of [...this.squads.keys()]) if (!live.has(key)) this.dropSquad(key);
     for (const [key, t] of titans) {
@@ -15559,9 +15559,9 @@ export class CityScene {
   // 選了調查兵團角色（S197 獎勵）的人不管有沒有巨人都一直穿：自己照 setScoutUniform、別人照狀態的 sc
   private uniforms = new Map<THREE.Object3D, () => void>();
   private scoutUniform = false;
-  private scoutKit = false; // 選了調查兵團角色才有立體機動裝置與馬（S235：制服開關只換外觀，2026-12-08 使用者決定）
+  private scoutKit = false; // 選了調查兵團角色才有立體機動裝置與馬（S237：制服開關只換外觀，2026-12-08 使用者決定）
   private slayWatch: { id: number; until: number } | null = null;
-  // S232 巨人攻城：車流主機算 raid、帶 rd 廣播；大家照 raidView 在 peers 放假的巨人（raidPeerId）、換城門樣子
+  // S234 巨人攻城：車流主機算 raid、帶 rd 廣播；大家照 raidView 在 peers 放假的巨人（raidPeerId）、換城門樣子
   private raid: Raid | null = null;
   private raidView: RaidView | null = null;
   private raidTick = 0; // 距離上次把巨人放進 peers 幾秒（同送狀態 SEND_EVERY）
@@ -15569,13 +15569,13 @@ export class CityScene {
   private raidGateHp: number[] = [];
   private raidLastId: number | null = null; // 看過的最大巨人編號；第一次收到不敲鐘（晚進城的人看到的是已經在的巨人）
   private raidSpawnPoints: { x: number; z: number }[] | null = null;
-  private raidSeen = new Map<number, number>(); // 最近 3 秒處理過的攻擊流水號（S233，換主機時流水號可能倒退，不能只比最大值）
+  private raidSeen = new Map<number, number>(); // 最近 3 秒處理過的攻擊流水號（S235，換主機時流水號可能倒退，不能只比最大值）
   private raidSeqMax = 0; // 收過的最大流水號（換主機時新主機接著編，applyRaid 也記：分頁藏起來時 showRaid 不跑）
   private raidIdMax = 0; // 收過的最大巨人編號（同上，給 raidFromView）
   private raidPrimed = false; // 收過真正主機的一包才開始算新一波（晚進城、剛不當主機的人不敲鐘）
   private raidStompCd = 0;
-  private gateShut: Box[] = []; // 關著的城門門洞（S234，擋人擋馬；沒加半徑）
-  private raidSmall = new Set<number>(); // 森林小巨人在 peers 裡的編號（S234，畫一半大）
+  private gateShut: Box[] = []; // 關著的城門門洞（S236，擋人擋馬；沒加半徑）
+  private raidSmall = new Set<number>(); // 森林小巨人在 peers 裡的編號（S236，畫一半大）
   private raidRings = new Map<number, THREE.Mesh>(); // 拍打蓄力中：落點的紅圈（巨人編號 → 圈）
   private wallView: THREE.Group | null = null;
   setScoutUniform(on: boolean) {
@@ -15700,7 +15700,7 @@ export class CityScene {
 
   // ── 鉤索裝置（S188，使用者：有人變巨人時大家的武器變成鉤索、砍後頸一刀斃命）──
   // 有沒有：自己不是巨人、不在合體出擊／駕駛中（S207，不然駕駛艙裡一直畫綠色落點）、城裡有活著的別人變的巨人、走路、不在載具裡、不是 2D
-  // S197：調查兵團角色在選盤挑了立體機動裝置（odmChosen）時，沒有巨人也有；巨人城（S231）一直有
+  // S197：調查兵團角色在選盤挑了立體機動裝置（odmChosen）時，沒有巨人也有；巨人城（S233）一直有
   private odmGear() {
     return !this.kaiju && !this.cbRun && !this.pixelOn && this.mode === 'walk' && !this.inVehicle && (!this.driving || isHorse(this.driving.car.variant)) && this.dead === null && (cityRuntime.theme.walled || this.liveTitans().length > 0 || (this.scoutKit && this.odmChosen));
   }
@@ -15904,7 +15904,7 @@ export class CityScene {
   private pushOffTitans(pos: THREE.Vector3, vel: THREE.Vector3, feet: number) {
     for (const [, p] of this.liveTitans()) {
       const c = p.kaiju.root.position;
-      const k = p.kaiju.root.scale.x; // 森林小巨人畫一半大（S234）
+      const k = p.kaiju.root.scale.x; // 森林小巨人畫一半大（S236）
       if (feet > c.y + KAIJU_HEIGHT * 0.8 * k) continue;
       const dx = pos.x - c.x;
       const dz = pos.z - c.z;
@@ -16144,7 +16144,7 @@ export class CityScene {
     if (this.mode === 'walk') this.settle();
   }
 
-  // ── 巨人攻城（S232，規則在 titanRaid.ts）──
+  // ── 巨人攻城（S234，規則在 titanRaid.ts）──
   // 車流主機每格 stepRaid：拆樓走 titanBlast（倒塌照 cl 送給大家）；別人收 rd（applyRaid）只畫。
   // 換主機時新主機照最後收到的 raidView 接著算（raidFromView）
   private updateRaid(dt: number) {
@@ -16175,7 +16175,7 @@ export class CityScene {
     if (this.wallView) stepGates(this.wallView, dt);
   }
 
-  // 主機給 stepRaid 的玩家（S233）：自己與別人，走路（含盪鉤索、騎馬）、活著的；y 是離地多高
+  // 主機給 stepRaid 的玩家（S235）：自己與別人，走路（含盪鉤索、騎馬）、活著的；y 是離地多高
   private raidPlayers() {
     const out: { x: number; z: number; y: number }[] = [];
     if (this.mode === 'walk' && this.dead === null && !this.inHome()) {
@@ -16190,7 +16190,7 @@ export class CityScene {
     return out;
   }
 
-  // 攻城巨人出手（S233，主機與別人都照 raidView 的 a）：冒蒸氣、火球（主機的已由 titanBlast 炸過），打到自己就扣血
+  // 攻城巨人出手（S235，主機與別人都照 raidView 的 a）：冒蒸氣、火球（主機的已由 titanBlast 炸過），打到自己就扣血
   private raidStrike(a: RaidAttack) {
     const g = this.groundAt(a, 0);
     const at = new THREE.Vector3(a.x, g + a.y, a.z);
@@ -16203,11 +16203,11 @@ export class CityScene {
     if (near < GATE_SHAKE_RANGE) this.shake = Math.max(this.shake, SHAKE * (1 - near / GATE_SHAKE_RANGE));
     const me = this.driving ? this.driving.state : this.eye;
     const y = this.driving ? 0 : this.feet() - this.groundAt(me, 0);
-    const small = this.raidView?.titans.find((t) => t.id === a.id)?.small; // 森林小巨人傷害減半（S234）
+    const small = this.raidView?.titans.find((t) => t.id === a.id)?.small; // 森林小巨人傷害減半（S236）
     if (raidAttackHits(a, { x: me.x, z: me.z, y })) this.raidHurt(RAID_HURT[a.kind] * (small ? 0.5 : 1), a.kind === 'strike' ? 'swat' : 'titan');
   }
 
-  // 被攻城巨人打到（S233）：騎馬時蒸氣、拍打直接陣亡（同開車被炸），踩踏不算；聖地、住家、看面板、死掉不算
+  // 被攻城巨人打到（S235）：騎馬時蒸氣、拍打直接陣亡（同開車被炸），踩踏不算；聖地、住家、看面板、死掉不算
   private raidHurt(damage: number, how: KillHow, stomp = false) {
     if (this.dead !== null || this.mode !== 'walk' || this.paused || this.inHome() || this.inSanctuary()) return;
     const kill: Kill = { by: null, how };
@@ -16223,7 +16223,7 @@ export class CityScene {
     if (!this.hp) this.die('hit', kill);
   }
 
-  // 踩踏（S233）：每個人照畫出來的巨人自己算；在地上走路的人（盪鉤索、跳起來、頂樓、騎馬的不算）
+  // 踩踏（S235）：每個人照畫出來的巨人自己算；在地上走路的人（盪鉤索、跳起來、頂樓、騎馬的不算）
   private raidStomp(dt: number) {
     this.raidStompCd = Math.max(0, this.raidStompCd - dt);
     const v = this.raidView;
@@ -16239,7 +16239,7 @@ export class CityScene {
     this.raidHurt(RAID_HURT.stomp * (shown.find((t) => t.id === by)?.small ? 0.5 : 1), 'stomp', true);
   }
 
-  // 蓄力預警（S233）：蒸氣是巨人全身冒煙，拍打是落點一圈紅
+  // 蓄力預警（S235）：蒸氣是巨人全身冒煙，拍打是落點一圈紅
   private raidWarn(windups: NonNullable<RaidView['windups']>) {
     const live = new Set<number>();
     for (const w of windups) {
@@ -16296,9 +16296,9 @@ export class CityScene {
       this.raidSeen.set(a.seq, now);
       this.raidStrike(a);
     }
-    // 新一波：城牆上敲三聲鐘、畫面提示（S232-3）
+    // 新一波：城牆上敲三聲鐘、畫面提示（S234-3）
     if (v) {
-      const fresh = this.raidPrimed ? v.titans.filter((t) => !t.small && this.raidLastId !== null && t.id > this.raidLastId).length : 0; // 森林小巨人補位不敲鐘（S234）
+      const fresh = this.raidPrimed ? v.titans.filter((t) => !t.small && this.raidLastId !== null && t.id > this.raidLastId).length : 0; // 森林小巨人補位不敲鐘（S236）
       this.raidLastId = Math.max(this.raidLastId ?? 0, ...v.titans.map((t) => t.id));
       if (fresh && this.mode === 'walk') {
         for (let i = 0; i < 3; i++) setTimeout(() => playSacred('churchBell', { gain: 0.5 }), i * 900);
@@ -16311,7 +16311,7 @@ export class CityScene {
     const shut: Box[] = [];
     tw.gates.forEach((g, i) => {
       const hp = v?.gates[i] ?? GATE_HP;
-      const state: GateState = hp <= 0 ? 'broken' : v?.open?.[i] ? 'open' : 'shut'; // S234 起平常關著，按 E 開
+      const state: GateState = hp <= 0 ? 'broken' : v?.open?.[i] ? 'open' : 'shut'; // S236 起平常關著，按 E 開
       if (state === 'shut') shut.push(g.box);
       setGateState(this.wallView!, i, state);
       const before = this.raidGateHp[i];
@@ -16344,7 +16344,7 @@ export class CityScene {
     return this.raid ? [...this.raidShown] : []; // 只有主機算打擊；不是主機不收（也不累積 allowHit 的額度）
   }
 
-  /** 攻城的巨人被打（S232）：只有主機算、只有刀砍得倒（同 S188 巨人，砍後頸距離由砍的人量） */
+  /** 攻城的巨人被打（S234）：只有主機算、只有刀砍得倒（同 S188 巨人，砍後頸距離由砍的人量） */
   hitRaidTitan(peer: number, w: Weapon) {
     const id = raidOfPeer(peer);
     if (!this.raid || id === null || w !== 'knife') return;
@@ -17249,7 +17249,7 @@ export class CityScene {
   private scarBelow(p: THREE.Vector3) {
     this.raycaster.set(p.clone().setY(p.y + 1), new THREE.Vector3(0, -1, 0));
     this.raycaster.far = 7;
-    this.raycaster.camera = this.camera; // 城裡有 Sprite（路燈光暈），Sprite.raycast 要鏡頭；俯瞰還沒瞄準過時是 null 會丟例外（S232 實測）
+    this.raycaster.camera = this.camera; // 城裡有 Sprite（路燈光暈），Sprite.raycast 要鏡頭；俯瞰還沒瞄準過時是 null 會丟例外（S234 實測）
     const hit = this.raycaster.intersectObject(this.city, true).find((h) => this.scarFace(h));
     this.raycaster.far = Infinity;
     if (hit) this.addScar(hit.point, this.scarFace(hit)!);
@@ -20689,7 +20689,7 @@ export class CityScene {
     return this.eye.y - EYE_HEIGHT < 0.5 && atGate(this.highway.airport, this.eye);
   }
 
-  /** 站在巨人城的驛馬車站前（S229）：換城選單同航廈。 */
+  /** 站在巨人城的驛馬車站前（S231）：換城選單同航廈。 */
   private nearCoach() {
     if (!this.titanWall || this.mode !== 'walk' || this.driving || this.inVehicle || this.flight || this.tower || this.dead !== null) return false;
     return this.eye.y - EYE_HEIGHT < 0.5 && nearCoach(this.titanWall, this.eye);
@@ -20702,7 +20702,7 @@ export class CityScene {
     return true;
   }
 
-  /** 站在關著的城門口（S234，門洞裡外各 CITY_GATE_REACH 內、在地上、走路或騎馬）回那座門，不然 null */
+  /** 站在關著的城門口（S236，門洞裡外各 CITY_GATE_REACH 內、在地上、走路或騎馬）回那座門，不然 null */
   private nearCityGate(): number | null {
     const tw = this.titanWall;
     if (!tw || !this.wallView || this.mode !== 'walk' || this.inVehicle || this.tower || this.dead !== null || this.feet() - this.groundAt(this.eye, 0) > 0.5) return null;
@@ -20711,7 +20711,7 @@ export class CityScene {
     return i >= 0 && this.gateShut.includes(tw.gates[i]!.box) ? i : null;
   }
 
-  // 門口按 E 開城門（S234）：主機直接開，不是主機送 gate 事件請主機開（攻城巨人在門外時主機不開，提示一下）
+  // 門口按 E 開城門（S236）：主機直接開，不是主機送 gate 事件請主機開（攻城巨人在門外時主機不開，提示一下）
   private openCityGate() {
     const i = this.nearCityGate();
     if (this.paused || i === null) return false;
@@ -21110,7 +21110,7 @@ export class CityScene {
 
   // 自己犯了罪
   private crime(c: Crime) {
-    if (cityRuntime.theme.walled) return; // 巨人城（S231）沒有警察、不通緝
+    if (cityRuntime.theme.walled) return; // 巨人城（S233）沒有警察、不通緝
     if (this.mode !== 'walk' || (this.anyKaiju() && c !== 'seaAttack' && c !== 'navalCollision')) return; // 變身怪獸不算犯罪（S126 使用者決定）
     this.wanted = commit(this.wanted, c);
     this.emitWanted();
@@ -21271,7 +21271,7 @@ export class CityScene {
 
   private updatePolice(dt: number) {
     const target = this.policeTarget();
-    const stars = cityRuntime.theme.walled ? 0 : this.kaiju ? (this.kaiju.titan ? 0 : MAX_STARS) : this.wanted.stars; // 巨人城（S231）不派警察；變身怪獸（S126）：全部警力（警車、警察、直升機）都來打你；巨人一個都不派（S197，變身前的星數也不追）
+    const stars = cityRuntime.theme.walled ? 0 : this.kaiju ? (this.kaiju.titan ? 0 : MAX_STARS) : this.wanted.stars; // 巨人城（S233）不派警察；變身怪獸（S126）：全部警力（警車、警察、直升機）都來打你；巨人一個都不派（S197，變身前的星數也不追）
     if (!stars || !target || !this.walkArea) {
       if (this.police.cruisers.length || this.police.cops.length) this.clearPolice();
       this.policeSeen = false; // 不然警方戰鬥機（S179）設過一次 true 就一直留著、通緝不退（審查抓到：飛到海上時）
@@ -22581,7 +22581,7 @@ export class CityScene {
           border.dispose();
         }
       }
-      // AI 城（S227）：雙塔市政中心；巨人城（S230）：零件拼的市政廳加鐘樓；占地都同市政大樓
+      // AI 城（S227）：雙塔市政中心；巨人城（S232）：零件拼的市政廳加鐘樓；占地都同市政大樓
       const medieval = cityRuntime.theme.walled && this.medievalKit;
       let hall: THREE.Group;
       if (cityRuntime.theme.neon) hall = makeFutureCityHall(d.depth / 2 - 0.24);
@@ -23892,7 +23892,7 @@ export class CityScene {
 
     // 路燈：燈桿、往路面伸出去的橫桿、燈頭（不受光照，夜晚看起來亮著），夜晚再加一圈地上的光暈
     // S44-3：有零件時桿子與燈臂用 Kenney 的彎頭路燈（燈臂原本朝 −z，轉到 (dx, dz)），燈頭照舊貼在燈臂末端下面
-    // 巨人城（S230-2）：路燈換套件的油燈柱（燈籠在柱頂、沒有燈臂），光暈照在柱子底下
+    // 巨人城（S232-2）：路燈換套件的油燈柱（燈籠在柱頂、沒有燈臂），光暈照在柱子底下
     const lantern = cityRuntime.theme.walled ? this.medievalKit?.lantern : undefined;
     const reach = lantern ? 0 : kit ? 0.5 : 0.45;
     const poleH = 2;
@@ -24158,7 +24158,7 @@ export class CityScene {
       // 路網變了重建車流：離開車流的車（停著的、正在開的）帶過去，free 的車不看車道
       const kept = this.traffic?.state.cars.filter((c) => c.free) ?? [];
       this.traffic = { roads, state: createTraffic(layout, 1, CAR_MODELS.length, this.traffic?.state.nextId) };
-      if (cityRuntime.theme.walled) this.traffic.state.cars = []; // 巨人城（S231）沒有車流：結構留著給叫出來的馬用
+      if (cityRuntime.theme.walled) this.traffic.state.cars = []; // 巨人城（S233）沒有車流：結構留著給叫出來的馬用
       // 城裡固定 PATROLS 台警車（使用者決定，比較不吃效能）：多的換成別的車款（照順序，各分頁算出來一樣）
       let police = 0;
       for (const c of this.traffic.state.cars) if (c.variant === POLICE_VARIANT && ++police > PATROLS) c.variant = CIVIL_VARIANTS[police % CIVIL_VARIANTS.length]!;
@@ -24167,7 +24167,7 @@ export class CityScene {
       // 之後路網再變（停車點跟著變）就交給 refillBikes 照計時與上限補，不然每變一次就多一批（審查抓到）
       const first = !this.bikes;
       // 越野賽道入口的停車場（S88）也是摩托車停車點：一開始各停一台，被騎走照樣補
-      this.bikes = { spots: cityRuntime.theme.walled ? [] : [...bikeSpots(layout), ...this.suburbBikeSpots(this.suburbs)], empty: [] }; // 巨人城（S231）沒有機車
+      this.bikes = { spots: cityRuntime.theme.walled ? [] : [...bikeSpots(layout), ...this.suburbBikeSpots(this.suburbs)], empty: [] }; // 巨人城（S233）沒有機車
       if (first) for (const spot of this.bikes.spots) this.parkBike(spot);
     }
     const cars = this.traffic.state.cars;
@@ -24670,7 +24670,7 @@ export class CityScene {
         rebuilt.set(b, rb);
         continue;
       }
-      // 巨人城（S230）：零件拼的中世紀房子／石塔，同外觀、同一塊區域一組
+      // 巨人城（S232）：零件拼的中世紀房子／石塔，同外觀、同一塊區域一組
       if (cityRuntime.theme.walled && this.medievalKit) {
         const shape = medievalShape(b.builtFloors, b.key);
         const k = `${shape}|${b.size.toFixed(2)}|${Math.floor(b.x / MODEL_CHUNK) * 1000 + Math.floor(b.z / MODEL_CHUNK)}`;
@@ -24745,7 +24745,7 @@ export class CityScene {
   }
 
   /**
-   * 巨人城中世紀房子（S230）：每組（同外觀、同占地、同區塊）一份合併幾何、一組 instance，正面（−z）朝門；
+   * 巨人城中世紀房子（S232）：每組（同外觀、同占地、同區塊）一份合併幾何、一組 instance，正面（−z）朝門；
    * 負責人顏色在正面的旗幟上（另一組、instance 色），點選、篩選、倒塌照 layers
    */
   private addMedieval(groups: { plan: MedievalPlan; shape: string; items: { b: Building; ry: number }[] }[]) {
@@ -24769,7 +24769,7 @@ export class CityScene {
     this.addLayer(flag.geo.clone(), new THREE.MeshLambertMaterial(), banners, { pickable: true });
   }
 
-  /** 巨人城市政廳（S230-2）：主樓、鐘樓各一塊（材質這棟自己的，clearCity 一起放） */
+  /** 巨人城市政廳（S232-2）：主樓、鐘樓各一塊（材質這棟自己的，clearCity 一起放） */
   private makeMedievalHall(kit: MedievalKit): THREE.Group {
     const { body, tower } = medievalHall();
     const mat = new THREE.MeshLambertMaterial({ map: kit.wall[0]!.map });

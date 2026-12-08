@@ -12,7 +12,7 @@ function issue(n: number): IssueSummary {
 
 const inBox = (b: Box, p: Point) => p.x > b.minX && p.x < b.maxX && p.z > b.minZ && p.z < b.maxZ;
 
-describe('巨人城的城牆（S229）', () => {
+describe('巨人城的城牆（S231）', () => {
   for (const n of [12, 80, 200]) {
     const layout = layoutCity(Array.from({ length: n }, (_, i) => issue(i + 1)));
     const city = walkBounds(layout);

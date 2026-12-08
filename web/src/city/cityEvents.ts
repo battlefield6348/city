@@ -64,7 +64,7 @@ export interface CitySceneEvents {
   gossip?: () => void;
   civic?: () => void; // 市政大樓：俯瞰點大樓、2D 點廣場、走到大門口按 E（S130），CityView 開市政功能選單
   lab?: () => void; // 市郊高級實驗室（S193）：走到門口按 E，CityView 開實驗室課程
-  flight?: (coach: boolean) => void; // 機場航廈入口按 E（S205），CityView 開景點航線；coach：巨人城驛馬車站（S229），只換城
+  flight?: (coach: boolean) => void; // 機場航廈入口按 E（S205），CityView 開景點航線；coach：巨人城驛馬車站（S231），只換城
   springBoard?: () => void;
   beach: (near: boolean) => void; // 走到沙灘附近（S132，換成海浪環境音），離開給 false
   swim?: (status: SwimStatus | null) => void;
@@ -110,7 +110,7 @@ export interface CitySceneEvents {
   // 想變身但已經有人在變身（S126 使用者決定：同時只能一個人，不然太亂）
   kaijuBusy?: () => void;
   titanSlain?: () => void; // 自己砍倒了一隻巨人（S197 獎勵：解鎖調查兵團角色）
-  raidAlarm?: (count: number) => void; // 巨人城來了新一波攻城巨人（S232，城牆上敲鐘）
+  raidAlarm?: (count: number) => void; // 巨人城來了新一波攻城巨人（S234，城牆上敲鐘）
   // 按 C 叫車（S131）：ok 叫到了、wait 冷卻中（還要幾秒）、blocked 這裡不能叫、full 身旁沒有空位
   // 自己按牆上開關切了舞廳燈（2026-11-23）：CityView 沒開「跟著音樂」時提示去手機開
   disco?: (mode: DiscoMode) => void;

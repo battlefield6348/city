@@ -17,7 +17,7 @@ function run(r: Raid, seconds: number, w: RaidWorld = world()): RaidEvent[] {
   return out;
 }
 
-describe('巨人攻城（S232）', () => {
+describe('巨人攻城（S234）', () => {
   it('每 3～6 分鐘一波、每波 1～3 隻', () => {
     for (let seed = 1; seed <= 30; seed++) {
       const r = createRaid(seed);
@@ -153,7 +153,7 @@ describe('巨人攻城（S232）', () => {
   });
 });
 
-describe('攻城巨人攻擊玩家（S233）', () => {
+describe('攻城巨人攻擊玩家（S235）', () => {
   // 一隻走在城外的巨人（其他波次推到很久以後）
   function lone(x = -50, z = 0): Raid {
     const r = createRaid(5, wall.gates.length);
@@ -256,7 +256,7 @@ describe('攻城巨人攻擊玩家（S233）', () => {
   });
 });
 
-describe('森林小巨人與城門開關（S234）', () => {
+describe('森林小巨人與城門開關（S236）', () => {
   const forest = raidSpawns(wall, 20);
   const fw = (players: RaidWorld['players'] = []): RaidWorld => ({ ...world(), forest, players });
   const smalls = (r: Raid) => r.titans.filter((t) => t.small);
@@ -276,7 +276,7 @@ describe('森林小巨人與城門開關（S234）', () => {
     }
   });
 
-  it('沒給森林就沒有小巨人（S232 的攻城照舊）', () => {
+  it('沒給森林就沒有小巨人（S234 的攻城照舊）', () => {
     const r = createRaid(5);
     run(r, 5);
     expect(smalls(r)).toHaveLength(0);

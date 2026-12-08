@@ -93,7 +93,7 @@ export const useAuthStore = defineStore('auth', () => {
     user.value = await api<User>('POST', '/me/titan-slain');
   }
 
-  // 調查兵團制服開關（S235）：砍倒過巨人才能打開
+  // 調查兵團制服開關（S237）：砍倒過巨人才能打開
   async function setScoutUniform(on: boolean) {
     user.value = await api<User>('PUT', '/me/scout-uniform', { scout_uniform: on });
   }

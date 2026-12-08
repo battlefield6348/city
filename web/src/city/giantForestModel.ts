@@ -1,4 +1,4 @@
-// S229 巨木森林的樣子：樹幹（上細下粗的圓柱、底下一圈板根）與三團樹冠，各一組 InstancedMesh。
+// S231 巨木森林的樣子：樹幹（上細下粗的圓柱、底下一圈板根）與三團樹冠，各一組 InstancedMesh。
 // 樹冠、板根標 userData.decor：子彈不擋（solidMeshes 不收），鉤索照樣釘得上（hookTarget 照整個 city 群組打）。
 import * as THREE from 'three';
 import type { GiantTree } from './giantForest';

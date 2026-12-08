@@ -64,7 +64,7 @@ describe('打怪獸', () => {
     expect(rayKaiju({ x: 10, y: 15, z: -30 }, { x: 0, y: 0, z: 1 }, k)).toBeNull(); // 太高
     expect(rayKaiju({ x: 30, y: 5, z: -30 }, { x: 0, y: 0, z: 1 }, k)).toBeNull(); // 頭前面 20 外
     expect(rayKaiju({ x: 15, y: 5, z: -30 }, { x: 0, y: 0, z: 1 }, k)).not.toBeNull(); // 頭那段
-    expect(rayKaiju({ x: 10, y: 5, z: -30 }, { x: 0, y: 0, z: 1 }, k, 0.5)).toBeCloseTo(30 - 1.3, 1); // 畫一半大（S234 小巨人）
+    expect(rayKaiju({ x: 10, y: 5, z: -30 }, { x: 0, y: 0, z: 1 }, k, 0.5)).toBeCloseTo(30 - 1.3, 1); // 畫一半大（S236 小巨人）
     expect(rayKaiju({ x: 10, y: 8, z: -30 }, { x: 0, y: 0, z: 1 }, k, 0.5)).toBeNull(); // 一半大時 8 已經太高
   });
 

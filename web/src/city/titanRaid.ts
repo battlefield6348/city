@@ -1,13 +1,13 @@
-// S232 巨人攻城（純函式）：巨人城每 3～6 分鐘從牆外森林來一波巨人（每波 1～3 隻，同時最多 MAX_RAID_TITANS 隻），
+// S234 巨人攻城（純函式）：巨人城每 3～6 分鐘從牆外森林來一波巨人（每波 1～3 隻，同時最多 MAX_RAID_TITANS 隻），
 // 各自走向最近的城門、打城門扣耐久，破了就進城挑最近的工單大樓拆；城門破了 GATE_REPAIR 秒自己修好；
 // 每隻待 TITAN_LIFE 秒就走回城門離場，被砍倒（hitRaidTitan）倒地 DOWN_SECONDS 秒後收掉。
 // 亂數照 Raid 裡記的種子往下推，同一個種子、同一串 step 算出同一個結果（車流主機算，別人照它畫）。
-// S233 攻擊玩家：玩家靠近就停下蓄力，蓄滿蒸氣爆發（腳下一圈）或拍打（蓄力開始時玩家站的那一點）；拆樓也算一次攻擊。
+// S235 攻擊玩家：玩家靠近就停下蓄力，蓄滿蒸氣爆發（腳下一圈）或拍打（蓄力開始時玩家站的那一點）；拆樓也算一次攻擊。
 // 主機決定什麼時候出手、打哪裡（Raid.attacks 帶流水號，跟著 rd 送），打到誰由每個人自己照自己的位置判斷（raidAttackHits）；
 // 踩踏不經主機，每個人照畫出來的巨人自己算（stompedBy）。
-// S234 森林小巨人：RaidWorld.forest 有給才有，SMALL_MIN～SMALL_MAX 隻在出生點附近亂晃、不進城，看到牆外的玩家會追過去拍
+// S236 森林小巨人：RaidWorld.forest 有給才有，SMALL_MIN～SMALL_MAX 隻在出生點附近亂晃、不進城，看到牆外的玩家會追過去拍
 // （沒有蒸氣爆發，傷害由場景照 small 減半），倒了收掉、SMALL_RESPAWN 秒後別處補；不佔攻城的 MAX_RAID_TITANS 名額。
-// S234 城門：平常關著，openRaidGate（門口按 E）開 GATE_OPEN 秒自己關，有人站在門洞裡就等他走開；攻城巨人在門外時開不了。
+// S236 城門：平常關著，openRaidGate（門口按 E）開 GATE_OPEN 秒自己關，有人站在門洞裡就等他走開；攻城巨人在門外時開不了。
 import { KAIJU_HEIGHT, TITAN_WALK } from './kaiju';
 import type { TitanWall } from './titanWall';
 import type { Point } from './walk';
@@ -42,7 +42,7 @@ export const STRIKE_EVERY = 5;
 export const SMASH_HURT_R = 3; // 拆樓時那棟旁邊多近的人被蒸氣噴到
 export const STOMP_R = 2; // 走路時離巨人這麼近、在地上的人被踩
 export const ATTACK_KEEP = 1; // 出手後留在 rd 裡幾秒（每 0.1 秒送一次，晚一兩包也收得到）
-export const SMALL_MIN = 4; // 森林小巨人同時幾隻（S234；照種子挑一個數字，之後一直補到這麼多）
+export const SMALL_MIN = 4; // 森林小巨人同時幾隻（S236；照種子挑一個數字，之後一直補到這麼多）
 export const SMALL_MAX = 6;
 export const SMALL_SCALE = 0.5; // 小巨人的大小（畫、手搆得到多高、踩人範圍都照它縮）
 export const SMALL_RESPAWN = 60; // 收掉後幾秒在別處補一隻
@@ -53,7 +53,7 @@ const WALL_KEEP = 3; // 小巨人離牆中心線至少多遠（不貼牆、不�
 export const GATE_OPEN = 8; // 城門按 E 開幾秒
 const GATE_GUARD = SIEGE_STAND + SPREAD + 2; // 攻城巨人在門外這麼近時開不了門
 
-export type RaidPhase = 'march' | 'siege' | 'enter' | 'inside' | 'leave' | 'down' | 'roam'; // roam：森林小巨人（S234）
+export type RaidPhase = 'march' | 'siege' | 'enter' | 'inside' | 'leave' | 'down' | 'roam'; // roam：森林小巨人（S236）
 export interface RaidTitan extends Point {
   id: number;
   heading: number; // 0 朝 +z
@@ -68,7 +68,7 @@ export interface RaidTitan extends Point {
   windup: RaidWindup | null; // 蓄力中（不走、不打門）
   ventCd: number;
   strikeCd: number;
-  small?: boolean; // 森林小巨人（S234）
+  small?: boolean; // 森林小巨人（S236）
   home?: Point; // 小巨人的出生點（在附近晃、追太遠就回來）
   roamTo?: Point | null;
   rest?: number; // 晃到了停幾秒
@@ -93,7 +93,7 @@ export interface RaidAttack {
 export interface RaidGate {
   hp: number;
   broken: number | null; // 什麼時候（Raid.t）破的；完好是 null
-  open: number; // 開著還剩幾秒，0 是關著（S234）
+  open: number; // 開著還剩幾秒，0 是關著（S236）
 }
 export interface Raid {
   t: number; // 開始後幾秒
@@ -112,7 +112,7 @@ export interface RaidWorld {
   spawns: Point[]; // 森林裡的出生點（raidSpawns）
   targets: { key: string; x: number; z: number }[]; // 還站著、可以拆的工單大樓
   players?: (Point & { y: number })[]; // 城裡走路、盪鉤索、騎馬的玩家（y 離地多高）
-  forest?: Point[]; // 森林小巨人的出生點（S234，沒給就沒有小巨人）
+  forest?: Point[]; // 森林小巨人的出生點（S236，沒給就沒有小巨人）
 }
 export type RaidEvent =
   | { kind: 'spawn'; id: number; x: number; z: number }
@@ -194,7 +194,7 @@ function spawnWave(r: Raid, w: RaidWorld, ev: RaidEvent[]) {
   }
 }
 
-/** 森林小巨人補到 smallTarget 隻（S234）：出生點挑離其他巨人最遠的那幾個裡隨機一個，不擠在一起 */
+/** 森林小巨人補到 smallTarget 隻（S236）：出生點挑離其他巨人最遠的那幾個裡隨機一個，不擠在一起 */
 function spawnSmall(r: Raid, forest: Point[]) {
   if (!r.smallTarget) r.smallTarget = SMALL_MIN + Math.floor(rand(r) * (SMALL_MAX - SMALL_MIN + 1));
   r.smallCd = Math.max(0, r.smallCd);
@@ -207,7 +207,7 @@ function spawnSmall(r: Raid, forest: Point[]) {
   }
 }
 
-/** 小巨人走一步（S234）：先打（只拍不蒸氣），再追牆外的玩家，不然在出生點附近晃；這一步走到牆邊就退回去 */
+/** 小巨人走一步（S236）：先打（只拍不蒸氣），再追牆外的玩家，不然在出生點附近晃；這一步走到牆邊就退回去 */
 function stepSmall(r: Raid, t: RaidTitan, dt: number, w: RaidWorld, ev: RaidEvent[]) {
   if (fight(r, t, dt, (w.players ?? []).filter((p) => !insideWall(w.wall, p)), ev, true)) return; // 城牆比小巨人高，打不到牆裡的人
   const home = t.home ?? t;
@@ -381,7 +381,7 @@ export function hitRaidTitan(r: Raid, id: number): boolean {
   return true;
 }
 
-/** 門口按 E 開門（S234）：破了不用開；攻城巨人（不是小巨人、還站著）在門外 GATE_GUARD 內時開不了；開了 GATE_OPEN 秒自己關 */
+/** 門口按 E 開門（S236）：破了不用開；攻城巨人（不是小巨人、還站著）在門外 GATE_GUARD 內時開不了；開了 GATE_OPEN 秒自己關 */
 export function openRaidGate(r: Raid, i: number, wall: TitanWall): boolean {
   const g = wall.gates[i];
   const gate = r.gates[i];
@@ -404,21 +404,21 @@ export function stompedBy(titans: readonly { id: number; x: number; z: number; p
   return titans.find((t) => WALKING.includes(t.phase) && Math.hypot(t.x - me.x, t.z - me.z) <= STOMP_R * (t.small ? SMALL_SCALE : 1))?.id ?? null;
 }
 
-// ── 線上格式（S232-2）：車流主機每 0.1 秒帶 rd，別人照它畫巨人與城門 ──
+// ── 線上格式（S234-2）：車流主機每 0.1 秒帶 rd，別人照它畫巨人與城門 ──
 export const RAID_PHASES: readonly RaidPhase[] = ['march', 'siege', 'enter', 'inside', 'leave', 'down', 'roam']; // 新的只往後加
 export interface RaidView {
   titans: { id: number; x: number; z: number; heading: number; phase: RaidPhase; small?: boolean }[];
   gates: number[]; // 城門耐久；0 是破了
-  open?: boolean[]; // 哪幾座門開著（S234，舊版沒有當全關）
-  windups?: { id: number; kind: RaidWindup['kind']; x: number; z: number }[]; // 蓄力中的（S233，畫預警）
-  attacks?: RaidAttack[]; // 最近出手的（S233）
+  open?: boolean[]; // 哪幾座門開著（S236，舊版沒有當全關）
+  windups?: { id: number; kind: RaidWindup['kind']; x: number; z: number }[]; // 蓄力中的（S235，畫預警）
+  attacks?: RaidAttack[]; // 最近出手的（S235）
 }
 export interface RaidWire {
   g: number[];
-  s: number[][]; // [編號, x, z, 朝向, 階段 RAID_PHASES 的索引, 小巨人 1（S234，攻城的沒有這欄）]
-  o?: number[]; // S234 開著的城門索引
-  w?: number[][]; // S233 蓄力中：[編號, 種類 RAID_ATTACKS 的索引, x, z]（舊版沒有）
-  a?: number[][]; // S233 剛出手：[流水號, 編號, 種類, x, y, z]
+  s: number[][]; // [編號, x, z, 朝向, 階段 RAID_PHASES 的索引, 小巨人 1（S236，攻城的沒有這欄）]
+  o?: number[]; // S236 開著的城門索引
+  w?: number[][]; // S235 蓄力中：[編號, 種類 RAID_ATTACKS 的索引, x, z]（舊版沒有）
+  a?: number[][]; // S235 剛出手：[流水號, 編號, 種類, x, y, z]
 }
 
 export function packRaid(r: Raid): RaidWire {
@@ -487,7 +487,7 @@ export function parseRaid(data: unknown, gates: number): Required<RaidView> | nu
 
 /** 換主機時新主機照最後收到的樣子接著算（目標、拆過哪些、登場多久不知道：當成剛到這個階段；走哪座門照最近的重找）。
  *  minId 是自己看過的最大編號：城外剛好沒巨人時編號才不會從 1 重來（別人照編號判斷新一波、敲鐘）；
- *  minSeq 是看過的最大攻擊流水號（S233，同理：別人照它判斷是不是新的一下）；蓄力到一半的不接著蓄 */
+ *  minSeq 是看過的最大攻擊流水號（S235，同理：別人照它判斷是不是新的一下）；蓄力到一半的不接著蓄 */
 export function raidFromView(v: RaidView, seed: number, wall: TitanWall, minId = 0, minSeq = 0): Raid {
   const r = createRaid(seed, v.gates.length);
   r.gates = v.gates.map((hp, i) => (hp <= 0 ? { hp: 0, broken: 0, open: 0 } : { hp, broken: null, open: v.open?.[i] ? GATE_OPEN / 2 : 0 }));

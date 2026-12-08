@@ -1,4 +1,4 @@
-// S229 巨人城的城牆、城門、驛馬車站（方塊拼，沒有模型檔）。牆段、塔、門楣、站房是實體（子彈、鉤索打得到），
+// S231 巨人城的城牆、城門、驛馬車站（方塊拼，沒有模型檔）。牆段、塔、門楣、站房是實體（子彈、鉤索打得到），
 // 牆垛、門扇、屋頂、馬車標 userData.decor（只畫）。
 import * as THREE from 'three';
 import { GATE_H, GATE_W, TOWER, TOWER_H, WALL_H, WALL_T, type TitanWall } from './titanWall';
@@ -6,7 +6,7 @@ import { GATE_H, GATE_W, TOWER, TOWER_H, WALL_H, WALL_T, type TitanWall } from '
 const PLINTH_H = 1.1; // 牆腳的粗石帶
 
 export type GateState = 'open' | 'shut' | 'broken';
-const GATE_SWING = 1.2; // 開關門幾秒（S234）
+const GATE_SWING = 1.2; // 開關門幾秒（S236）
 interface GateLeaf {
   mesh: THREE.Mesh;
   hinge: { x: number; z: number };
@@ -32,7 +32,7 @@ function placeLeaves(v: GateView) {
   }
 }
 
-/** 換一座城門的樣子：open 開著、shut 關著（S234 起平常關著）、broken 被打破；開關照 stepGates 慢慢轉 */
+/** 換一座城門的樣子：open 開著、shut 關著（S236 起平常關著）、broken 被打破；開關照 stepGates 慢慢轉 */
 export function setGateState(wall: THREE.Group, i: number, state: GateState) {
   const v = gateViews.get(wall)?.[i];
   if (!v || v.state === state) return;
@@ -41,7 +41,7 @@ export function setGateState(wall: THREE.Group, i: number, state: GateState) {
   for (const l of v.leaves) l.mesh.visible = state !== 'broken';
 }
 
-/** 每格把門扇往目前的狀態轉一點（S234） */
+/** 每格把門扇往目前的狀態轉一點（S236） */
 export function stepGates(wall: THREE.Group, dt: number) {
   for (const v of gateViews.get(wall) ?? []) {
     const target = v.state === 'open' ? 1 : 0;
@@ -107,7 +107,7 @@ export function makeTitanWall(w: TitanWall, night: boolean): THREE.Group {
   crenel.castShadow = true;
   crenel.userData.decor = true;
   g.add(crenel);
-  // 城門：兩扇木門，平常關著（S234），開著往城裡貼著門洞兩側；被打破換成一堆碎石（S232，setGateState）
+  // 城門：兩扇木門，平常關著（S236），開著往城裡貼著門洞兩側；被打破換成一堆碎石（S234，setGateState）
   w.gates.forEach((gate, i) => {
     const inward = { x: -gate.out.x, z: -gate.out.z };
     const side = { x: -gate.out.z, z: gate.out.x };

@@ -657,7 +657,7 @@ const pingWheel = ref<PingKind | null | undefined>(undefined); // 標記輪盤�
 const summonWheel = ref<SummonKind | null | undefined>(undefined); // 叫車輪盤（S144）：undefined 是沒開、null 是在中間（放開叫我的車）
 // 調查兵團角色（S197）多一格馬，格數變了角度跟著重排（場景用同一份 summonSlots）
 const SUMMON_ITEMS = computed(() => {
-  const slots = summonSlots(isScout(auth.user), cityTheme.value.walled); // 巨人城（S231）只有馬
+  const slots = summonSlots(isScout(auth.user), cityTheme.value.walled); // 巨人城（S233）只有馬
   return slots.map((s, i) => ({ ...s, style: { left: `${50 + 36 * Math.sin(summonAngle(i, slots.length))}%`, top: `${50 - 36 * Math.cos(summonAngle(i, slots.length))}%` } }));
 });
 const scoped = ref(false);
@@ -668,7 +668,7 @@ const hitMark = ref({ n: 0, kill: false });
 // S35 起七格：盤放大、格子縮小，相鄰兩格才不會疊在一起
 // 調查兵團角色（S197）多一格立體機動裝置，格數變了角度跟著重排（場景的 wheelSlot 用同一份 wheelSlots）
 const WHEEL_ITEMS = computed(() => {
-  const slots = wheelSlots(isScout(auth.user), cityTheme.value.walled); // 巨人城（S231）只有立體機動裝置
+  const slots = wheelSlots(isScout(auth.user), cityTheme.value.walled); // 巨人城（S233）只有立體機動裝置
   return slots.map((w, i) => ({ w, style: { left: `${50 + 36 * Math.sin(wheelAngle(i, slots.length))}%`, top: `${50 - 36 * Math.cos(wheelAngle(i, slots.length))}%` } }));
 });
 const weaponLabels = computed(() => (cityTheme.value.neon ? CYBER_LABELS : WEAPON_LABELS)); // AI 城的武器名（cyberArms.ts）
@@ -712,7 +712,7 @@ const towerText = computed(() => {
 // watch 整個 user：每次存檔都換新物件，再選一次同一個也會呼叫（上次載入失敗時才會重試；成功過的同名不重載）
 // 遊玩模式關閉（S52）時不走進城市，角色模型不載
 const myAvatar = computed(() => (PLAY && auth.user ? avatarOf(auth.user) : null));
-// 選了調查兵團（S197 獎勵）或打開制服開關（S235，其他角色也套上）：一直穿制服與披風
+// 選了調查兵團（S197 獎勵）或打開制服開關（S237，其他角色也套上）：一直穿制服與披風
 watch([() => isScout(auth.user) || !!auth.user?.scout_uniform, scene], ([on, sc]) => sc?.setScoutUniform(on), { immediate: true });
 // 立體機動裝置與馬只給選了調查兵團角色的人（制服開關只換外觀），跟下面武器盤、叫車盤畫的格子同一個條件
 watch([() => isScout(auth.user), scene], ([on, sc]) => sc?.setScoutKit(on), { immediate: true });
@@ -888,7 +888,7 @@ onMounted(async () => {
         () => message.error('砍倒巨人的紀錄沒存成功')
       );
     },
-    raidAlarm: (n) => message.warning(`🔔 城牆上敲鐘了：${n} 隻巨人從森林來攻城！城門關上了`, { duration: 6000 }), // S232-3
+    raidAlarm: (n) => message.warning(`🔔 城牆上敲鐘了：${n} 隻巨人從森林來攻城！城門關上了`, { duration: 6000 }), // S234-3
     summonWheel: (open, slot) => (summonWheel.value = open ? slot : undefined),
     warshipSignal: (kind, from) => {
       // 軍艦（S147）：船上的人收到「需要裝填」「已裝填」：畫面中央提示、聊天列記一行
@@ -1098,7 +1098,7 @@ const civicOpen = ref(false);
 // 市郊實驗室的課程（S193）：門口按 E 打開，看到哪一課哪一步記著，下次打開接著看
 const labOpen = ref(false);
 const flightOpen = ref(false); // 機場景點航線（S205）
-const flightCoach = ref(false); // 巨人城驛馬車站（S229）：只列其他團隊的城市
+const flightCoach = ref(false); // 巨人城驛馬車站（S231）：只列其他團隊的城市
 watch(flightOpen, (on) => scene.value?.setSuspended(on)); // 搭機時城市整個停掉，下飛機接著跑、人還在航廈入口
 const labAt = ref({ lesson: 'http', step: 0 });
 const guildOpen = ref(false);
@@ -1863,7 +1863,7 @@ function receiveCityEvent(e: CityEvent) {
     lastHits.set(key, r.budget);
     if (r.ok) scene.value?.hitNpcKaiju(w, cop);
   }
-  // 打攻城的巨人（S232，自己是主機才有用）：照每隻的編號收，一樣擋太快的
+  // 打攻城的巨人（S234，自己是主機才有用）：照每隻的編號收，一樣擋太快的
   for (const id of scene.value?.raidPeerIds() ?? []) for (const { w } of parseHits(e.data, id)) {
     const key = `${e.from}:rd${id}:${w}`;
     const r = allowHit(lastHits.get(key), now, w);
@@ -2040,7 +2040,7 @@ function publishPresence() {
     // 直升機（S35）：同時只有一台，主機帶它停在哪、是不是殘骸，晚進城的人才對得上
     const hl = sc.heliSync();
     if (hl) state.hl = hl;
-    const rd = sc.raidSnapshot(); // 巨人攻城（S232）
+    const rd = sc.raidSnapshot(); // 巨人攻城（S234）
     if (rd) state.rd = rd;
   }
   // PS5 搶購賽（S180）：主機另外一則、每 0.2 秒送整份（約 4 KB；跟車流擠同一則可能超過後端 32 KB 上限）

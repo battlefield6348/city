@@ -1,4 +1,4 @@
-// S229 巨人城牆外的巨木森林（純函式）：牆外到外環之間撒巨木，避開所有郊區道路；
+// S231 巨人城牆外的巨木森林（純函式）：牆外到外環之間撒巨木，避開所有郊區道路；
 // 樹比城牆高，樹幹擋人擋車，樹幹與樹冠都是鉤索釘點（場景畫成 InstancedMesh）。
 import { roadDist, SUB_ROAD_W, type Suburbs } from './suburbs';
 import { WALL_T, type TitanWall } from './titanWall';

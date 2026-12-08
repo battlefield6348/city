@@ -392,7 +392,7 @@ func titanSlain(db *gorm.DB) gin.HandlerFunc {
 	}
 }
 
-// changeScoutUniform 調查兵團制服開關（S235）：砍倒過巨人（TitanSlayer）才能打開，關掉不用；欄位要明確送，沒送回 400。
+// changeScoutUniform 調查兵團制服開關（S237）：砍倒過巨人（TitanSlayer）才能打開，關掉不用；欄位要明確送，沒送回 400。
 func changeScoutUniform(db *gorm.DB) gin.HandlerFunc {
 	return func(c *gin.Context) {
 		var req struct {

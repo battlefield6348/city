@@ -15,7 +15,7 @@ const current = computed(() => (!auth.user ? null : isScout(auth.user) ? SCOUT :
 const slayer = computed(() => !!auth.user?.titan_slayer); // 砍倒過巨人才解鎖調查兵團（S197）
 const scoutChosen = computed(() => current.value === SCOUT); // 選了調查兵團角色：本來就穿制服
 
-// 調查兵團制服開關（S235）：解鎖後任何角色都能穿；選調查兵團角色時本來就穿，開關停用
+// 調查兵團制服開關（S237）：解鎖後任何角色都能穿；選調查兵團角色時本來就穿，開關停用
 async function toggleUniform(on: boolean) {
   saving.value = true;
   try {

@@ -227,7 +227,7 @@ function nearestEdge(poly: Point[], p: Point) {
 
 /**
  * 這座城市的郊區：高架外一圈外環道路、城裡出城的路接到外環、外環外側五座聖地園區（山寺園區是一座山）。
- * ringGap（S229 巨人城）：外環離高架或城市多遠，巨人城拉到城牆加森林的外面。
+ * ringGap（S231 巨人城）：外環離高架或城市多遠，巨人城拉到城牆加森林的外面。
  * bare（S225 賽博龐克城市，2026-12-02 使用者：周邊景點先移除）：不放聖地、賽道、好市多、實驗室，只留外環、出城的路與軍事基地。
  */
 export function suburbsFor(layout: CityLayout, hw: Highway | null, bare = false, ringGap = RING_GAP): Suburbs {

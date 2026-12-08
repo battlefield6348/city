@@ -334,7 +334,7 @@ func TestTitanSlayerAvatar(t *testing.T) {
 	}
 }
 
-// 調查兵團制服開關（S235）：沒砍過巨人不能打開（403，關掉可以）；砍過之後打開，/me 帶 scout_uniform；沒送欄位 400
+// 調查兵團制服開關（S237）：沒砍過巨人不能打開（403，關掉可以）；砍過之後打開，/me 帶 scout_uniform；沒送欄位 400
 func TestScoutUniform(t *testing.T) {
 	e := setup(t)
 	e.seedUser("alice", "correct-horse", user.RoleMember, true)

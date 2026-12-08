@@ -11,7 +11,7 @@ function issue(n: number): IssueSummary {
   return { key: `IINI-${n}`, type: 'story', status: 'done', priority: 'medium', summary: '', parent_key: `E-${n % 6}`, assignee_id: null, reporter_id: null, labels: [], due_date: null, sprint_id: null, story_points: 3, created_at: '2026-10-01T00:00:00Z', updated_at: '2026-10-01T00:00:00Z', deleted_at: null };
 }
 
-describe('巨人城牆外的巨木森林（S229）', () => {
+describe('巨人城牆外的巨木森林（S231）', () => {
   for (const n of [12, 80, 200]) {
     const layout = layoutCity(Array.from({ length: n }, (_, i) => issue(i + 1)));
     const city = walkBounds(layout);

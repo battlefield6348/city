@@ -3,7 +3,7 @@
 import { WEAPON_LABELS, type BlastCause, type Weapon } from './combat';
 
 // 怎麼死的：武器，或被車撞、摔死、墜機、被倒下的樓壓死、跳下軌道被列車撞
-export type KillHow = Weapon | BlastCause | 'nape' | 'car' | 'fall' | 'crash' | 'collapse' | 'train' | 'sunk' | 'drown' | 'deathnote' | 'swat' | 'stomp'; // swat／stomp：被攻城巨人拍死、踩扁（S233）
+export type KillHow = Weapon | BlastCause | 'nape' | 'car' | 'fall' | 'crash' | 'collapse' | 'train' | 'sunk' | 'drown' | 'deathnote' | 'swat' | 'stomp'; // swat／stomp：被攻城巨人拍死、踩扁（S235）
 // by：誰幹的（連線編號）；null 是沒有人（車流的車、摔死、墜機、被自己的火箭炸到）
 export interface Kill {
   by: number | null;

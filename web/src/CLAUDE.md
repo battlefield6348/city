@@ -70,9 +70,9 @@
 
 - S212：`assetRegistry.test.ts` 檢查全城素材清冊（`docs/city-asset-registry.json`／`.md`）跟 `web/public` 一致：每個素材目錄都有登記、路徑與授權檔存在、md 總表列到每一項、狀態只用約定的幾種。加素材到 `web/public` 時同一個 commit 更新清冊。
 
-- S229 巨人城：團隊主題多 `titan`，城牆、城門、驛馬車站與牆外巨木森林在 `city/`（`titanWall.ts`、`giantForest.ts`），細節見 `city/CLAUDE.md`。
-- S232 巨人攻城：車流主機算 `city/titanRaid.ts`、跟車流一起送 `rd`，`city/cityRoomSync.ts` 的 `applyHostWorld` 交給場景 `applyRaid`；`views/CityView.vue` 收攻城巨人的打擊、顯示敲鐘提示，細節見 `city/CLAUDE.md`。
-- S233 攻城巨人攻擊玩家：`city/titanRaid.ts` 決定蓄力與出手（`rd` 多 `w`、`a`），每個人照自己的位置扣血，踩踏各自算；細節見 `city/CLAUDE.md`。
-- S234 城門平常關著、森林小巨人：`city/titanRaid.ts` 多小巨人與城門開關（`rd` 的 `o`），門口按 E 開門走車流事件 `gate`，細節見 `city/CLAUDE.md`。
-- S231 巨人城只留鉤索、刀、馬：沒有車流、警察、軍隊、通緝，`views/CityView.vue` 的武器盤與叫車輪盤照主題只剩立體機動裝置與馬，細節見 `city/CLAUDE.md`。
-- S230 巨人城中世紀建築：工單房子、石塔、市政廳、油燈路燈用 Kenney Fantasy Town Kit 零件拼（`city/medievalCity.ts`），細節見 `city/CLAUDE.md`。
+- S231 巨人城：團隊主題多 `titan`，城牆、城門、驛馬車站與牆外巨木森林在 `city/`（`titanWall.ts`、`giantForest.ts`），細節見 `city/CLAUDE.md`。
+- S234 巨人攻城：車流主機算 `city/titanRaid.ts`、跟車流一起送 `rd`，`city/cityRoomSync.ts` 的 `applyHostWorld` 交給場景 `applyRaid`；`views/CityView.vue` 收攻城巨人的打擊、顯示敲鐘提示，細節見 `city/CLAUDE.md`。
+- S235 攻城巨人攻擊玩家：`city/titanRaid.ts` 決定蓄力與出手（`rd` 多 `w`、`a`），每個人照自己的位置扣血，踩踏各自算；細節見 `city/CLAUDE.md`。
+- S236 城門平常關著、森林小巨人：`city/titanRaid.ts` 多小巨人與城門開關（`rd` 的 `o`），門口按 E 開門走車流事件 `gate`，細節見 `city/CLAUDE.md`。
+- S233 巨人城只留鉤索、刀、馬：沒有車流、警察、軍隊、通緝，`views/CityView.vue` 的武器盤與叫車輪盤照主題只剩立體機動裝置與馬，細節見 `city/CLAUDE.md`。
+- S232 巨人城中世紀建築：工單房子、石塔、市政廳、油燈路燈用 Kenney Fantasy Town Kit 零件拼（`city/medievalCity.ts`），細節見 `city/CLAUDE.md`。

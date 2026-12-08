@@ -14,7 +14,7 @@ export const SUMMON_SLOTS = [
 export const HORSE_SLOT = { kind: 'horse', label: '🐎 馬' } as const;
 export type SummonKind = (typeof SUMMON_SLOTS)[number]['kind'] | 'horse';
 type SummonItem = { kind: SummonKind; label: string; note?: string };
-// 巨人城（S231，`titan`）只有馬
+// 巨人城（S233，`titan`）只有馬
 export const summonSlots = (horse: boolean, titan = false): readonly SummonItem[] => {
   if (titan) return [HORSE_SLOT];
   return horse ? [...SUMMON_SLOTS, HORSE_SLOT] : SUMMON_SLOTS;

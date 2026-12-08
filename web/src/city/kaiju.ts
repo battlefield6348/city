@@ -47,7 +47,7 @@ export function kaijuDistance(p: { x: number; y: number; z: number }, k: { x: nu
 
 /** 射線（eye 起、dir 單位向量）打到怪獸身體的距離；沒打到 null。slab 法。 */
 export function rayKaiju(eye: { x: number; y: number; z: number }, dir: { x: number; y: number; z: number }, k: { x: number; y: number; z: number; heading: number }, scale = 1): number | null {
-  // scale：畫小的巨人（S234 森林小巨人）——起點換成縮放前的座標再量，距離乘回來
+  // scale：畫小的巨人（S236 森林小巨人）——起點換成縮放前的座標再量，距離乘回來
   const r = toKaiju(eye, k);
   const o = { x: r.x / scale, y: r.y / scale, z: r.z / scale };
   const c = Math.cos(k.heading);

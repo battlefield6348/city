@@ -244,7 +244,7 @@ export const WHEEL_SLOTS: Weapon[] = ['punch', 'knife', 'pistol', 'rifle', 'mini
 /** 選盤上的一格：武器，或立體機動裝置（S197：調查兵團角色才有，選了就是鉤索加雙刀）。 */
 export type WheelPick = Weapon | 'odm';
 export const ODM_LABEL = '立體機動裝置';
-/** 這次選盤有哪幾格：調查兵團角色多一格立體機動裝置（排在最後）；巨人城（S231，`titan`）只有立體機動裝置。 */
+/** 這次選盤有哪幾格：調查兵團角色多一格立體機動裝置（排在最後）；巨人城（S233，`titan`）只有立體機動裝置。 */
 export const wheelSlots = (odm: boolean, titan = false): WheelPick[] => {
   if (titan) return ['odm'];
   return odm ? [...WHEEL_SLOTS, 'odm'] : WHEEL_SLOTS;

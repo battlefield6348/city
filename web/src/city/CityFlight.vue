@@ -11,7 +11,7 @@ import { FlightView, type Backdrop } from './flight/flightScene';
 import { phaseLabel, ROUTES, type FlightPhase, type FlightRoute } from './flight/route';
 
 // backdrop：起降時窗外畫城市（CityView 給城市場景的 flightBackdrop）；team：現在在哪座團隊城市（S225，null 是預設城市）
-// coach（S229 巨人城驛馬車站）：只列其他團隊的城市，沒有景點航線
+// coach（S231 巨人城驛馬車站）：只列其他團隊的城市，沒有景點航線
 const props = defineProps<{ backdrop?: Backdrop; team: number | null; coach?: boolean }>();
 
 // 飛往別隊城市（S225）：整頁重新載入那座城市（等於重新讀檔），不放航程動畫

@@ -17,7 +17,7 @@ describe('叫車輪盤（S144）', () => {
   });
 });
 
-describe('巨人城的叫車輪盤（S231）', () => {
+describe('巨人城的叫車輪盤（S233）', () => {
   it('只有馬，不管是不是調查兵團角色；其他城市不變', () => {
     expect(summonSlots(false, true).map((s) => s.kind)).toEqual(['horse']);
     expect(summonSlots(true, true).map((s) => s.kind)).toEqual(['horse']);

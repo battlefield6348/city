@@ -48,7 +48,7 @@ export function applyHostWorld(
   if (snacks) scene.applySnacks(snacks);
   if (d.rs !== undefined) scene.applyResidents(d.rs);
   if (d.wl !== undefined) scene.applyWildlife(d.wl);
-  scene.applyRaid(d.rd); // 巨人攻城（S232），沒帶就不動
+  scene.applyRaid(d.rd); // 巨人攻城（S234），沒帶就不動
   const lamps = parseLamps(data);
   if (lamps) setLamps(lamps);
   const candles = parseCandles(data);

@@ -4,7 +4,7 @@ pinia store（setup 寫法）。
 
 ## 關鍵檔案
 
-- `auth.ts`：`useAuthStore`，狀態 `token`、`user`、`isAdmin`、`canEdit`（不是檢視者；檢視者看不到所有修改入口）；動作 `login`、`logout`（不論後端成功與否都清掉）、`clear`、`ensureUser`（有 token 沒 user 時打 `/me`；401 由 `api()` 清掉 token，其他錯誤〔API 暫時連不上〕保留 token）、`setAvatar(avatar)`（`PUT /api/me/avatar`，用回應換掉 `user`，城市頁 watch 著它換角色）、`setColor(color)`（`PUT /api/me/color`，S35）、`setScoutUniform(on)`（`PUT /api/me/scout-uniform`，S235，沒解鎖調查兵團的人開會被後端 403）
+- `auth.ts`：`useAuthStore`，狀態 `token`、`user`、`isAdmin`、`canEdit`（不是檢視者；檢視者看不到所有修改入口）；動作 `login`、`logout`（不論後端成功與否都清掉）、`clear`、`ensureUser`（有 token 沒 user 時打 `/me`；401 由 `api()` 清掉 token，其他錯誤〔API 暫時連不上〕保留 token）、`setAvatar(avatar)`（`PUT /api/me/avatar`，用回應換掉 `user`，城市頁 watch 著它換角色）、`setColor(color)`（`PUT /api/me/color`，S35）、`setScoutUniform(on)`（`PUT /api/me/scout-uniform`，S237，沒解鎖調查兵團的人開會被後端 403）
 
 ## 慣例與約束
 

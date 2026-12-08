@@ -276,7 +276,7 @@ describe('爆炸的死法（2026-11-25）', () => {
     expect(wheelSlot(50 * Math.sin(a), -50 * Math.cos(a), nine)).toBe('odm');
     expect(wheelSlot(0, -50, nine)).toBe('punch');
   });
-  it('wheelSlots：巨人城（S231）只有立體機動裝置，不管是不是調查兵團角色；其他城市不變', () => {
+  it('wheelSlots：巨人城（S233）只有立體機動裝置，不管是不是調查兵團角色；其他城市不變', () => {
     expect(wheelSlots(false, true)).toEqual(['odm']);
     expect(wheelSlots(true, true)).toEqual(['odm']);
     expect(wheelSlot(0, -50, wheelSlots(false, true))).toBe('odm');
