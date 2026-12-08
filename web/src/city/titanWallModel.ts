@@ -6,30 +6,48 @@ import { GATE_H, GATE_W, TOWER, TOWER_H, WALL_H, WALL_T, type TitanWall } from '
 const PLINTH_H = 1.1; // 牆腳的粗石帶
 
 export type GateState = 'open' | 'shut' | 'broken';
+const GATE_SWING = 1.2; // 開關門幾秒（S234）
 interface GateLeaf {
   mesh: THREE.Mesh;
-  open: { x: number; z: number; ry: number };
-  shut: { x: number; z: number; ry: number };
+  hinge: { x: number; z: number };
+  open: number; // 門扇從門軸伸出去的方向（角度，同 rotation.y；門扇對稱，轉 π 一樣）
+  shut: number;
 }
 interface GateView {
   leaves: GateLeaf[];
   rubble: THREE.Group;
   state: GateState;
+  amount: number; // 0 關、1 開（動畫中間值）
 }
 const gateViews = new WeakMap<THREE.Group, GateView[]>();
 
-/** 換一座城門的樣子（S232）：open 平常、shut 巨人來了、broken 被打破 */
+function placeLeaves(v: GateView) {
+  for (const l of v.leaves) {
+    let d = l.open - l.shut;
+    d = Math.atan2(Math.sin(d), Math.cos(d)); // 走短的那邊
+    const a = l.shut + d * v.amount;
+    l.mesh.position.x = l.hinge.x + Math.sin(a) * (GATE_W / 4);
+    l.mesh.position.z = l.hinge.z + Math.cos(a) * (GATE_W / 4);
+    l.mesh.rotation.y = a;
+  }
+}
+
+/** 換一座城門的樣子：open 開著、shut 關著（S234 起平常關著）、broken 被打破；開關照 stepGates 慢慢轉 */
 export function setGateState(wall: THREE.Group, i: number, state: GateState) {
   const v = gateViews.get(wall)?.[i];
   if (!v || v.state === state) return;
   v.state = state;
   v.rubble.visible = state === 'broken';
-  for (const l of v.leaves) {
-    l.mesh.visible = state !== 'broken';
-    const p = state === 'shut' ? l.shut : l.open;
-    l.mesh.position.x = p.x;
-    l.mesh.position.z = p.z;
-    l.mesh.rotation.y = p.ry;
+  for (const l of v.leaves) l.mesh.visible = state !== 'broken';
+}
+
+/** 每格把門扇往目前的狀態轉一點（S234） */
+export function stepGates(wall: THREE.Group, dt: number) {
+  for (const v of gateViews.get(wall) ?? []) {
+    const target = v.state === 'open' ? 1 : 0;
+    if (v.amount === target) continue;
+    v.amount = target > v.amount ? Math.min(1, v.amount + dt / GATE_SWING) : Math.max(0, v.amount - dt / GATE_SWING);
+    placeLeaves(v);
   }
 }
 
@@ -89,7 +107,7 @@ export function makeTitanWall(w: TitanWall, night: boolean): THREE.Group {
   crenel.castShadow = true;
   crenel.userData.decor = true;
   g.add(crenel);
-  // 城門：兩扇木門，平常往城裡打開貼著門洞兩側；巨人攻城時關上、被打破換成一堆碎石（S232，setGateState）
+  // 城門：兩扇木門，平常關著（S234），開著往城裡貼著門洞兩側；被打破換成一堆碎石（S232，setGateState）
   w.gates.forEach((gate, i) => {
     const inward = { x: -gate.out.x, z: -gate.out.z };
     const side = { x: -gate.out.z, z: gate.out.x };
@@ -98,14 +116,11 @@ export function makeTitanWall(w: TitanWall, night: boolean): THREE.Group {
       const leaf = new THREE.Mesh(new THREE.BoxGeometry(0.18, GATE_H - 0.1, GATE_W / 2 - 0.05), wood);
       const hinge = { x: gate.at.x + side.x * s * (GATE_W / 2) + inward.x * (WALL_T / 2), z: gate.at.z + side.z * s * (GATE_W / 2) + inward.z * (WALL_T / 2) };
       // 門扇的長邊是本地 z：開著順著 inward（跟牆垂直），關著順著 −side × s（擋住門洞）
-      const open = { x: hinge.x + inward.x * (GATE_W / 4), z: hinge.z + inward.z * (GATE_W / 4), ry: Math.atan2(inward.x, inward.z) };
-      const shut = { x: hinge.x - side.x * s * (GATE_W / 4), z: hinge.z - side.z * s * (GATE_W / 4), ry: Math.atan2(side.x, side.z) };
-      leaf.position.set(open.x, (GATE_H - 0.1) / 2, open.z);
-      leaf.rotation.y = open.ry;
+      leaf.position.y = (GATE_H - 0.1) / 2;
       leaf.userData.decor = true;
       leaf.castShadow = true;
       g.add(leaf);
-      leaves.push({ mesh: leaf, open, shut });
+      leaves.push({ mesh: leaf, hinge, open: Math.atan2(inward.x, inward.z), shut: Math.atan2(-side.x * s, -side.z * s) });
     }
     // 碎石：門洞裡一堆歪掉的石塊加兩片倒在地上的門板，破了才顯示
     const rubble = new THREE.Group();
@@ -130,7 +145,8 @@ export function makeTitanWall(w: TitanWall, night: boolean): THREE.Group {
     rubble.traverse((o) => { o.userData.decor = true; o.castShadow = true; });
     rubble.visible = false;
     g.add(rubble);
-    gates[i] = { leaves, rubble, state: 'open' };
+    gates[i] = { leaves, rubble, state: 'shut', amount: 0 };
+    placeLeaves(gates[i]!);
   });
   // 驛馬車站：灰泥站房、紅瓦雙坡屋頂、門口一台馬車
   const { hut, at } = w.coach;

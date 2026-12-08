@@ -552,6 +552,7 @@ const CAR_HINT_TEXT: Record<NonNullable<CarHint>, string> = {
   lab: '高級實驗室 · 按 E 進入課程',
   terminal: '機場航廈 · 按 E 選航線（景點、其他團隊城市）',
   coach: '驛馬車站 · 按 E 搭車前往其他團隊的城市',
+  'city-gate': '城門 · 按 E 開門（幾秒後自己關上）',
   'combiner-pad': '合體出擊平台 · 按 E 待命（三座平台都有人就出擊）· 按 R 直接出擊（缺的部位交給頭胸控制）',
   'combiner-wait': '待命中 · 按 R 不等了直接出擊（名單上的人一起去，缺的交給頭胸）· 再按 E 或走開取消',
   'combiner-run': '合體出擊中 · 合體時按住空白鍵跳過',

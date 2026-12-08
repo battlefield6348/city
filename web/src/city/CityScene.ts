@@ -294,8 +294,8 @@ const TRACK_CARS = 2; // 賽道入口停車場（S134）：前兩格停跑車（
 const TITAN_GONE_MS = 1500; // 巨人變身的音樂（S188）：別人的巨人一時沒收到狀態多久才算消失（毫秒）
 import { inPolygon, roadDist, siteToWorld, underLowDeck } from './suburbs';
 import { FOREST_DEPTH, nearCoach, titanWallFor, WALL_GAP, wallBoxes as titanWallBoxes, type TitanWall } from './titanWall';
-import { makeTitanWall, setGateState, type GateState } from './titanWallModel';
-import { createRaid, GATE_HP, packRaid, parseRaid, raidAttackHits, raidFromView, raidOfPeer, raidPeerId, raidSpawns, hitRaidTitan, stepRaid, stompedBy, SMASH_HURT_R, STRIKE_R, VENT_R, type Raid, type RaidAttack, type RaidView, type RaidWire } from './titanRaid';
+import { makeTitanWall, setGateState, stepGates, type GateState } from './titanWallModel';
+import { createRaid, GATE_HP, openRaidGate, SMALL_SCALE, packRaid, parseRaid, raidAttackHits, raidFromView, raidOfPeer, raidPeerId, raidSpawns, hitRaidTitan, stepRaid, stompedBy, SMASH_HURT_R, STRIKE_R, VENT_R, type Raid, type RaidAttack, type RaidView, type RaidWire } from './titanRaid';
 import { giantTrees, treeBoxes as trunkBoxes, type GiantTree } from './giantForest';
 import { makeGiantForest } from './giantForestModel';
 import { CAR_GAP as TRAIN_GAP, CAR_LEN as TRAIN_CAR, CARS as TRAIN_CARS, atRailExit, doorsOpen, FLOOR, PLAT_IN, PLAT_OUT, PLATFORM_LEN, mountainBranch, nextRailStop, railArrival, railFor, railPose, RAIL_Y, type Rail, STAIR_OUT, type Station, stationFloor, suspendedBranch, TRAIN_LEN as TRAIN_LEN_ALL, trainOver, trainsAt, TRANSFER_GAP, UNDER_Y } from './rail';
@@ -592,8 +592,10 @@ const SHAKE = 0.035; // 爆炸在旁邊時鏡頭震多大（弧度，越遠越�
 const RAID_SMASH_R = 1.2; // 攻城巨人拆樓的爆炸半徑（加上那棟占地一半，只倒那棟與貼著的）
 // 攻城巨人打到玩家扣多少（S233）：蒸氣爆發與拆樓噴到的、拍打、踩踏；踩踏每 RAID_STOMP_EVERY 秒最多一次
 const RAID_HURT = { vent: 60, smash: 60, strike: 80, stomp: 40 } as const;
+const CITY_GATE_REACH = 3.5; // 離城門中心多近按 E 開門（S234；門洞寬 4、牆厚 1.6）
 const RAID_STOMP_EVERY = 1.5;
 const RAID_TITAN_NAME = '巨人';
+const RAID_SMALL_NAME = '小巨人'; // 森林小巨人（S234）
 const GATE_SHAKE_RANGE = 30; // 離城門多近感覺得到巨人撞門
 const SHAKE_RANGE = 5; // 多遠以內會震
 const FIRE_HOT = new THREE.Color('#ffd23a');
@@ -3669,6 +3671,7 @@ export class CityScene {
         setKaijuPose(p.kaiju, p.state.kaijuHp <= 0 ? 'death' : p.state.breath ? 'roar' : v > (p.kaiju.titan ? TITAN_WALK : KAIJU_WALK) * 1.3 ? 'run' : v > 0.3 ? 'walk' : 'idle'); // 血打光是倒地（S129）
         p.kaiju.mixer.update(dt);
         this.titanGrow(p.kaiju);
+        if (this.raidSmall.has(id)) p.kaiju.root.scale.setScalar(SMALL_SCALE); // 森林小巨人（S234）
         // 巨人（S188）：kb 是蒸氣爆發的中心，冒蒸氣、不畫光束
         const br = p.kaiju.titan ? null : p.state.breath;
         if (p.kaiju.titan && p.state.breath && Math.random() < dt * 25) this.titanSteam(p.state.breath, 2, 10);
@@ -5489,7 +5492,7 @@ export class CityScene {
     const poolDoor = this.home && !this.homePoolDoorOpen ? grow([this.home.poolDoor], r) : [];
     const pigPenFence = homePigPenBoxes(this.homePigPen, PLAYER_RADIUS);
     const laborBoxes = laborFactoryBoxes(this.laborFactory, PLAYER_RADIUS);
-    this.walkBoxes = [...this.buildingBoxes, ...this.propBoxes, ...poolDoor, ...pigPenFence, ...laborBoxes, ...parked, ...grow(this.underWalls.surface, r), ...this.baseParkedBoxes(PLAYER_RADIUS), ...this.bouncerBoxes(PLAYER_RADIUS)];
+    this.walkBoxes = [...this.buildingBoxes, ...this.propBoxes, ...grow(this.gateShut, r), ...poolDoor, ...pigPenFence, ...laborBoxes, ...parked, ...grow(this.underWalls.surface, r), ...this.baseParkedBoxes(PLAYER_RADIUS), ...this.bouncerBoxes(PLAYER_RADIUS)];
     this.walkBoxesUnder = [...this.buildingBoxes, ...this.propBoxes, ...poolDoor, ...parked, ...grow(this.underWalls.under, r)];
     // 第三人稱鏡頭只被建築和停著的車拉近：路燈桿、樹幹這種細的東西也拉的話，走過去鏡頭會一直撞到背上（審查抓到）
     this.camBoxes = [...this.buildingBoxes, ...laborBoxes, ...parked, ...(this.suburbs ? siteBoxes(this.suburbs, PLAYER_RADIUS, 'camera') : []), ...homeBoxes(this.home, PLAYER_RADIUS, 'camera', true), ...poolDoor, ...this.railways.flatMap(r => r.towers), ...(this.leisure?.cafe.walls ?? [])];
@@ -5589,7 +5592,7 @@ export class CityScene {
       const cleaning = this.cleanHint();
       const rw = this.railWalk;
       const t = rw?.kind === 'train' ? trainsAt(this.activeRail!, this.railClock())[rw.k] : null;
-      hint = this.cbPilot ? 'combiner-pilot' : this.cbRun ? 'combiner-run' : this.seaPilot ? 'sea-monster' : this.atHelm ? 'warship-steer' : this.aaGun ? 'aa-gun' : this.seaCombat?.active ? 'gunnery' : !this.warship && this.seaCombat?.near(this.eye, this.feet()) ? 'cannon' : this.interior ? this.roomHint() : this.atDoor('helm') ? 'warship-helm' : this.atDoor('turret') ? 'warship-load' : this.atDoor('aa') ? 'warship-aa' : this.armyRide ? (this.armyRide.kind === 'jet' ? 'army-fly' : 'army-drive') : rw ? (rw.kind === 'station' ? (this.openTrainAt(rw.st) !== null ? 'board' : this.activeRail?.stations[rw.st]?.transfer ? 'transfer' : 'platform') : t && doorsOpen(t) > 0 ? 'train-stop' : null) : this.boating ? 'boating' : this.nearBoat() || this.nearPeerBoat() ? 'boat' : this.flying ? 'flying' : this.nearPlane() ? 'plane' : this.piloting ? 'pilot' : this.riding ? (this.riding.kind === 'car' ? 'carride' : 'ride') : this.nearHeli() || this.nearPeerHeli() ? 'heli' : this.nearPeerPlane() ? 'plane' : this.sweeping ? null : this.nearSpringBoard() ? 'spring-board' : (this.inOfficeRoom && !this.driving && atOfficeExit(this.eye) && !this.lying() ? 'office-exit' : this.inOfficeRoom && !this.driving && atClubSwitch(this.eye) ? 'office-screen' : this.inOfficeRoom && !this.driving && atBar(this.eye) && this.blackoutAt === null ? 'office-bar' : !this.inOfficeRoom && atOfficeDoor(this.officeAt, this.eye) ? 'office-door' : null) ?? this.costcoOrHomeHint() ?? (this.nearCityHall() ? 'civic' : null) ?? (this.nearLab() ? 'lab' : null) ?? (this.cbPadHere() ? (this.cbRole ? 'combiner-wait' : 'combiner-pad') : null) ?? (this.nearGate() ? 'terminal' : this.nearCoach() ? 'coach' : null) ?? (this.leisureHere()?.kind === 'gossip' ? 'gossip' : null) ?? (cleaning ? cleaning : this.lying() ? 'lying' : this.loungerHere() ? (this.loungerHere()!.kind === 'lie' ? 'lounge' : this.inOfficeRoom ? 'office-seat' : 'cafe-seat') : this.riteSpot() ? `rite-${this.riteSpot()!.id}` : this.nearTemple() ? 'temple' : this.tower ? null : this.driving ? (isChair(this.driving.car.variant) ? 'chair' : 'drive') : this.nearPeerCar() || this.nearestCar() || this.nearCruiser() || this.nearArmyUnit() ? 'enter' : this.nearStation() ? 'station' : null);
+      hint = this.cbPilot ? 'combiner-pilot' : this.cbRun ? 'combiner-run' : this.seaPilot ? 'sea-monster' : this.atHelm ? 'warship-steer' : this.aaGun ? 'aa-gun' : this.seaCombat?.active ? 'gunnery' : !this.warship && this.seaCombat?.near(this.eye, this.feet()) ? 'cannon' : this.interior ? this.roomHint() : this.atDoor('helm') ? 'warship-helm' : this.atDoor('turret') ? 'warship-load' : this.atDoor('aa') ? 'warship-aa' : this.armyRide ? (this.armyRide.kind === 'jet' ? 'army-fly' : 'army-drive') : rw ? (rw.kind === 'station' ? (this.openTrainAt(rw.st) !== null ? 'board' : this.activeRail?.stations[rw.st]?.transfer ? 'transfer' : 'platform') : t && doorsOpen(t) > 0 ? 'train-stop' : null) : this.boating ? 'boating' : this.nearBoat() || this.nearPeerBoat() ? 'boat' : this.flying ? 'flying' : this.nearPlane() ? 'plane' : this.piloting ? 'pilot' : this.riding ? (this.riding.kind === 'car' ? 'carride' : 'ride') : this.nearHeli() || this.nearPeerHeli() ? 'heli' : this.nearPeerPlane() ? 'plane' : this.sweeping ? null : this.nearSpringBoard() ? 'spring-board' : (this.inOfficeRoom && !this.driving && atOfficeExit(this.eye) && !this.lying() ? 'office-exit' : this.inOfficeRoom && !this.driving && atClubSwitch(this.eye) ? 'office-screen' : this.inOfficeRoom && !this.driving && atBar(this.eye) && this.blackoutAt === null ? 'office-bar' : !this.inOfficeRoom && atOfficeDoor(this.officeAt, this.eye) ? 'office-door' : null) ?? this.costcoOrHomeHint() ?? (this.nearCityHall() ? 'civic' : null) ?? (this.nearLab() ? 'lab' : null) ?? (this.cbPadHere() ? (this.cbRole ? 'combiner-wait' : 'combiner-pad') : null) ?? (this.nearGate() ? 'terminal' : this.nearCoach() ? 'coach' : this.nearCityGate() !== null ? 'city-gate' : null) ?? (this.leisureHere()?.kind === 'gossip' ? 'gossip' : null) ?? (cleaning ? cleaning : this.lying() ? 'lying' : this.loungerHere() ? (this.loungerHere()!.kind === 'lie' ? 'lounge' : this.inOfficeRoom ? 'office-seat' : 'cafe-seat') : this.riteSpot() ? `rite-${this.riteSpot()!.id}` : this.nearTemple() ? 'temple' : this.tower ? null : this.driving ? (isChair(this.driving.car.variant) ? 'chair' : 'drive') : this.nearPeerCar() || this.nearestCar() || this.nearCruiser() || this.nearArmyUnit() ? 'enter' : this.nearStation() ? 'station' : null);
     }
     const bay = this.inCarModBay();
     if (bay !== this.carModBayOn) {
@@ -6452,7 +6455,7 @@ export class CityScene {
     // 在高架、匝道上（腳下是架高的路面，同 keep 的 raised）底下的建築、路燈、橋墩都不擋（邊緣由 keepOnRoad 管；
     // 只看 onDeck 的話匝道爬到 DECK_LEVEL 前會被自己底下的橋墩擋住，2026-11-03 使用者回報交流道上不去）
     const rawBoxes = this.onDeck(level, before) || (level > RAISED && this.highway && highwayHeight(this.highway, before, level) != null) ? [] : this.unders.length ? [...this.driveBoxes, ...(under ? this.underWalls.under : this.underWalls.surface)] : this.driveBoxes;
-    const boxes = this.costcoMoveBoxes(rawBoxes, level, 0);
+    const boxes = this.costcoMoveBoxes(this.gateShut.length ? [...rawBoxes, ...this.gateShut] : rawBoxes, level, 0); // 關著的城門擋馬（S234）
     // 車頭方向的坡度（S125：爬山要變慢、下坡變快），照腳下這層的路面前後各量 GRADE_PROBE
     const fx = Math.sin(before.heading);
     const fz = Math.cos(before.heading);
@@ -7345,6 +7348,13 @@ export class CityScene {
       const p = this.residents?.list.find((q) => q.id === e.i);
       const by = this.peers.get(from)?.state;
       if (this.trafficHost && p && by && Math.hypot(by.x - p.x, by.z - p.z) < NPC_REACH) this.hitResident(e.i, false);
+      return;
+    }
+    if (e?.k === 'gate') {
+      // 開城門（S234）：要站在那座門附近（照他送的位置，容許一點延遲）
+      const by = this.peers.get(from)?.state;
+      const g = this.titanWall?.gates[e.i];
+      if (this.trafficHost && this.raid && g && by && Math.hypot(by.x - g.at.x, by.z - g.at.z) < CITY_GATE_REACH + 2) openRaidGate(this.raid, e.i, this.titanWall!);
       return;
     }
     if (!this.trafficHost || !e || !tr) return;
@@ -15387,7 +15397,7 @@ export class CityScene {
   private updateTitanTheme() {
     const now = performance.now(), k = this.kaiju;
     const seen = new Map<string, boolean>(); // 這格看到的巨人 → 活著
-    for (const [id, p] of this.peers) if (p.state.kaiju > 0 && p.state.titan) seen.set(String(id), p.state.kaijuHp > 0);
+    for (const [id, p] of this.peers) if (p.state.kaiju > 0 && p.state.titan && !this.raidSmall.has(id)) seen.set(String(id), p.state.kaijuHp > 0); // 森林小巨人一直都在，不播（S234）
     if (k?.titan) seen.set(`me:${k.until}`, k.dying === null && k.hp > 0);
     const fresh: string[] = [];
     for (const [key, alive] of seen) {
@@ -15411,7 +15421,7 @@ export class CityScene {
       const s = rig.root.scale.x, p = rig.root.position;
       return { x: p.x, y: p.y, z: p.z, height: KAIJU_HEIGHT * s, radius: TITAN_BODY_R * s };
     };
-    const out: [string, TitanFrame][] = this.liveTitans().map(([id, p]) => [String(id), frame(p.kaiju)]);
+    const out: [string, TitanFrame][] = this.liveTitans().flatMap(([id, p]) => (this.raidSmall.has(id) ? [] : [[String(id), frame(p.kaiju)]])); // 森林小巨人一直都在，不派鉤索兵（S234）
     const k = this.kaiju;
     if (k?.titan && k.hp > 0 && k.dying === null) out.push([`me:${k.until}`, frame(k.rig)]);
     return out;
@@ -15559,6 +15569,8 @@ export class CityScene {
   private raidIdMax = 0; // 收過的最大巨人編號（同上，給 raidFromView）
   private raidPrimed = false; // 收過真正主機的一包才開始算新一波（晚進城、剛不當主機的人不敲鐘）
   private raidStompCd = 0;
+  private gateShut: Box[] = []; // 關著的城門門洞（S234，擋人擋馬；沒加半徑）
+  private raidSmall = new Set<number>(); // 森林小巨人在 peers 裡的編號（S234，畫一半大）
   private raidRings = new Map<number, THREE.Mesh>(); // 拍打蓄力中：落點的紅圈（巨人編號 → 圈）
   private wallView: THREE.Group | null = null;
   setScoutUniform(on: boolean) {
@@ -16137,7 +16149,7 @@ export class CityScene {
         this.titanBlast(new THREE.Vector3(x, this.groundAt({ x, z }, 0), z), r, true);
         if (Math.hypot(this.eye.x - x, this.eye.z - z) > GATE_SHAKE_RANGE) this.shake = calm;
       };
-      for (const e of stepRaid(this.raid, dt, { wall: tw, spawns: this.raidSpawnPoints, targets, players: this.raidPlayers() })) {
+      for (const e of stepRaid(this.raid, dt, { wall: tw, spawns: this.raidSpawnPoints, targets, players: this.raidPlayers(), forest: this.raidSpawnPoints })) {
         if (e.kind === 'smash') {
           const b = this.layout!.buildings.find((q) => q.key === e.key);
           if (b) blast(b.x, b.z, RAID_SMASH_R);
@@ -16150,6 +16162,7 @@ export class CityScene {
       this.showRaid();
     }
     this.raidStomp(dt);
+    if (this.wallView) stepGates(this.wallView, dt);
   }
 
   // 主機給 stepRaid 的玩家（S233）：自己與別人，走路（含盪鉤索、騎馬）、活著的；y 是離地多高
@@ -16180,7 +16193,8 @@ export class CityScene {
     if (near < GATE_SHAKE_RANGE) this.shake = Math.max(this.shake, SHAKE * (1 - near / GATE_SHAKE_RANGE));
     const me = this.driving ? this.driving.state : this.eye;
     const y = this.driving ? 0 : this.feet() - this.groundAt(me, 0);
-    if (raidAttackHits(a, { x: me.x, z: me.z, y })) this.raidHurt(RAID_HURT[a.kind], a.kind === 'strike' ? 'swat' : 'titan');
+    const small = this.raidView?.titans.find((t) => t.id === a.id)?.small; // 森林小巨人傷害減半（S234）
+    if (raidAttackHits(a, { x: me.x, z: me.z, y })) this.raidHurt(RAID_HURT[a.kind] * (small ? 0.5 : 1), a.kind === 'strike' ? 'swat' : 'titan');
   }
 
   // 被攻城巨人打到（S233）：騎馬時蒸氣、拍打直接陣亡（同開車被炸），踩踏不算；聖地、住家、看面板、死掉不算
@@ -16209,9 +16223,10 @@ export class CityScene {
       const p = this.peers.get(raidPeerId(t.id));
       return p && Math.hypot(p.motion.x, p.motion.z) > 0.3 ? [{ ...t, x: p.shown.x, z: p.shown.z }] : [];
     });
-    if (stompedBy(shown, this.eye) === null) return;
+    const by = stompedBy(shown, this.eye);
+    if (by === null) return;
     this.raidStompCd = RAID_STOMP_EVERY;
-    this.raidHurt(RAID_HURT.stomp, 'stomp', true);
+    this.raidHurt(RAID_HURT.stomp * (shown.find((t) => t.id === by)?.small ? 0.5 : 1), 'stomp', true);
   }
 
   // 蓄力預警（S233）：蒸氣是巨人全身冒煙，拍打是落點一圈紅
@@ -16253,9 +16268,14 @@ export class CityScene {
       const st = this.npcPeerState({ x: t.x, z: t.z, heading: t.heading, left: KAIJU_SECONDS - 5, hp: t.phase === 'down' ? 0 : KAIJU_HP, breath: null, titan: true });
       if (!st) continue;
       seen.add(id);
-      this.setPeer(id, RAID_TITAN_NAME, AVATARS[0]!, st);
+      if (t.small) this.raidSmall.add(id);
+      else this.raidSmall.delete(id);
+      this.setPeer(id, t.small ? RAID_SMALL_NAME : RAID_TITAN_NAME, AVATARS[0]!, st);
     }
-    for (const id of this.raidShown) if (!seen.has(id)) this.removePeer(id);
+    for (const id of this.raidShown) if (!seen.has(id)) {
+      this.removePeer(id);
+      this.raidSmall.delete(id);
+    }
     this.raidShown = seen;
     this.raidWarn(v?.windups ?? []);
     // 新出手的（最近沒處理過的流水號）；出手只留 ATTACK_KEEP 秒，剛進城收到的那下也照算（站在那裡就該被打到）
@@ -16268,7 +16288,7 @@ export class CityScene {
     }
     // 新一波：城牆上敲三聲鐘、畫面提示（S232-3）
     if (v) {
-      const fresh = this.raidPrimed ? v.titans.filter((t) => this.raidLastId !== null && t.id > this.raidLastId).length : 0;
+      const fresh = this.raidPrimed ? v.titans.filter((t) => !t.small && this.raidLastId !== null && t.id > this.raidLastId).length : 0; // 森林小巨人補位不敲鐘（S234）
       this.raidLastId = Math.max(this.raidLastId ?? 0, ...v.titans.map((t) => t.id));
       if (fresh && this.mode === 'walk') {
         for (let i = 0; i < 3; i++) setTimeout(() => playSacred('churchBell', { gain: 0.5 }), i * 900);
@@ -16278,16 +16298,20 @@ export class CityScene {
     }
     const tw = this.titanWall;
     if (!tw || !this.wallView) return;
-    const alive = v?.titans.some((t) => t.phase !== 'down') ?? false;
+    const shut: Box[] = [];
     tw.gates.forEach((g, i) => {
       const hp = v?.gates[i] ?? GATE_HP;
-      let state: GateState = alive ? 'shut' : 'open';
-      if (hp <= 0) state = 'broken';
+      const state: GateState = hp <= 0 ? 'broken' : v?.open?.[i] ? 'open' : 'shut'; // S234 起平常關著，按 E 開
+      if (state === 'shut') shut.push(g.box);
       setGateState(this.wallView!, i, state);
       const before = this.raidGateHp[i];
       if (before !== undefined && hp < before && Math.hypot(this.eye.x - g.at.x, this.eye.z - g.at.z) < GATE_SHAKE_RANGE) this.shake = Math.max(this.shake, hp <= 0 ? SHAKE : SHAKE / 4);
       this.raidGateHp[i] = hp;
     });
+    if (shut.length !== this.gateShut.length || shut.some((b, i) => b !== this.gateShut[i])) {
+      this.gateShut = shut;
+      this.updateWalkBoxes();
+    }
   }
 
   /** 主機要廣播的攻城狀態（CityView 跟車流一起帶 rd） */
@@ -20668,6 +20692,25 @@ export class CityScene {
     return true;
   }
 
+  /** 站在關著的城門口（S234，門洞裡外各 CITY_GATE_REACH 內、在地上、走路或騎馬）回那座門，不然 null */
+  private nearCityGate(): number | null {
+    const tw = this.titanWall;
+    if (!tw || !this.wallView || this.mode !== 'walk' || this.inVehicle || this.tower || this.dead !== null || this.feet() - this.groundAt(this.eye, 0) > 0.5) return null;
+    const p = this.driving ? this.driving.state : this.eye;
+    const i = tw.gates.findIndex((g) => Math.hypot(p.x - g.at.x, p.z - g.at.z) < CITY_GATE_REACH);
+    return i >= 0 && this.gateShut.includes(tw.gates[i]!.box) ? i : null;
+  }
+
+  // 門口按 E 開城門（S234）：主機直接開，不是主機送 gate 事件請主機開（攻城巨人在門外時主機不開，提示一下）
+  private openCityGate() {
+    const i = this.nearCityGate();
+    if (this.paused || i === null) return false;
+    if (!this.trafficHost) this.trafficEvents.push({ k: 'gate', i });
+    else if (!this.raid || !openRaidGate(this.raid, i, this.titanWall!)) this.say(null, '巨人就在門外，開不了！');
+    else this.refreshRaidView(this.raid);
+    return true;
+  }
+
   private openCivic() {
     if (this.paused || !this.events.civic || !this.nearCityHall()) return false;
     this.stopAiming(); this.keys.clear(); this.look.unlock();
@@ -20880,6 +20923,7 @@ export class CityScene {
     else if (e.code === 'KeyE' && !e.repeat && this.openLab()) e.preventDefault();
     else if (e.code === 'KeyE' && !e.repeat && this.toggleCombinerPad()) e.preventDefault();
     else if (e.code === 'KeyE' && !e.repeat && this.openGate()) e.preventDefault();
+    else if (e.code === 'KeyE' && !e.repeat && this.openCityGate()) e.preventDefault();
     else if (e.code === 'KeyE' && !e.repeat && this.interactLeisure()) e.preventDefault();
     else if (e.code === 'KeyE' && !e.repeat && this.transferLine()) e.preventDefault();
     else if (e.code === 'KeyE' && !e.repeat && !this.riteView && this.cleanAction()) e.preventDefault();
