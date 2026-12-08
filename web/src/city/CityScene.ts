@@ -3893,7 +3893,8 @@ export class CityScene {
     this.addUnderpasses(this.unders);
     // 環城高架（S35）：城市夠大才蓋；走路、開車的範圍擴到高架外緣，空地由 keepOnRoad 每步推回路面（不用方框，見 highway.ts）
     // 遊玩模式關閉（S52）時不蓋：高架、橫貫線、交流道指示牌、機場都是玩法用的，只畫單轉成的城市
-    this.highway = PLAY ? highwayFor(layout) : null;
+    // 巨人城（S229）不蓋：機場、軍事基地跟著沒有，換城改在城門旁的驛馬車站
+    this.highway = PLAY && !cityRuntime.theme.walled ? highwayFor(layout) : null;
     if (this.highway) {
       this.walkArea = this.highway.outer;
       // 落在地下道坑道、路口下層的橋墩不放（橋墩從地面畫起、方框不分高低，會浮在坑道上又擋住坑道）

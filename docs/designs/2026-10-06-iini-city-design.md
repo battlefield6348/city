@@ -3444,8 +3444,8 @@ headless（SwiftShader）基準：3D 城中心 4.5 FPS（每格 209 ms，其中 
 #### S229 巨人城主題、城牆與巨木森林
 
 - **S229-1** 後端與成員管理加主題 `titan`：`api/internal/user/team.go`（`Themes`）、`web/src/api/types.ts`（`TeamTheme`）、`web/src/views/MembersView.vue`（`THEME_LABELS`「巨人」）、`docs/api.md`（`GET /api/teams` 主題說明）、`web/src/city/cityThemes.ts`（`titan` 一組參數，先沿用預設外觀、`attractions: false`）。驗證：先寫失敗的 Go 測試（主題 `titan` 存得進去、不認得的回 400），`cd api && go test ./internal/user/`；curl 建團隊選 `titan`。commit `feat: 團隊城市新增巨人主題（S229-1）`
-- **S229-2** 巨人城拿掉高架與捷運：`cityThemes.ts` 加旗標（例如 `walled`），場景與 `suburbs.ts` 在這個旗標下不建高架、捷運，出城的路與機場聯絡道改走地面。驗證：既有 `suburbs.test.ts`、`rail.test.ts` 全綠，`VITE_PLAY_MODE=on npm run build`，Chromium 截圖巨人城與預設城市各一張。commit `feat: 巨人城不建高架與捷運（S229-2）`
-- **S229-3** 城牆與城門：新增 `web/src/city/titanWall.ts`（純函式：沿市中心外緣的牆線、出城道路上的城門、擋人擋車與子彈的方框、鉤索釘點用的實體），場景畫牆（石材、城門拱與門扇）並接進碰撞與 `solidMeshes`。驗證：先寫失敗的 `titanWall.test.ts`（牆包住所有工單地塊、城門落在出城道路上、牆擋人、射線打得到牆）；`npm test -- titanWall`；Chromium 截圖城牆、城門、站在牆頂。commit `feat: 巨人城城牆與城門（S229-3）`
+- **S229-2** 巨人城拿掉高架與捷運：`cityThemes.ts` 加旗標 `walled`，場景在這個旗標下不建高架（走現有「城市太小沒高架」的分支，捷運跟著沒有）。實作時發現機場是跟高架一起產生的（`highway.ts` 的 `airport`，軍事基地也看機場在哪邊），使用者 2026-12-08 決定：巨人城沒有機場與軍事基地，換城改在城門旁的驛馬車站（S229-3）。驗證：既有 `suburbs.test.ts`、`rail.test.ts` 全綠，`VITE_PLAY_MODE=on npm run build`，Chromium 截圖巨人城與預設城市各一張。commit `feat: 巨人城不建高架與捷運（S229-2）`
+- **S229-3** 城牆與城門：新增 `web/src/city/titanWall.ts`（純函式：沿市中心外緣的牆線、出城道路上的城門、擋人擋車與子彈的方框、鉤索釘點用的實體），場景畫牆（石材、城門拱與門扇）並接進碰撞與 `solidMeshes`；城門內側一座驛馬車站，按 E 送 `flight` 打開現有的換城選單（`CityFlight.vue`）。驗證：先寫失敗的 `titanWall.test.ts`（牆包住所有工單地塊、城門落在出城道路上、牆擋人、射線打得到牆）；`npm test -- titanWall`；Chromium 截圖城牆、城門、站在牆頂。commit `feat: 巨人城城牆與城門（S229-3）`
 - **S229-4** 牆外巨木森林：`titanWall.ts` 或新增 `giantForest.ts` 撒樹（牆外、外環內，避開道路與機場），InstancedMesh 畫巨木，樹幹擋人擋車、樹幹與樹冠可以當鉤索釘點。驗證：先寫失敗的測試（樹都在牆外、不壓到路與機場）；Chromium 截圖森林、鉤索釘在樹上擺盪。commit `feat: 巨人城牆外巨木森林（S229-4）`
 
 #### S230 中世紀建築

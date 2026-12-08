@@ -20,15 +20,16 @@ export interface CityTheme {
   attractions: boolean; // 郊區景點：聖地、八卦山、好市多、實驗室、賽道、海邊與軍港（false 只留外環、機場、軍事基地；suburbs.ts 的 bare）
   accentTint: number; // 建築點綴色保留比例，1 使用原本負責人色
   accentGlow: number; // 建築點綴色格（負責人顏色）自己發光多強；0 不發光（賽博龐克像霓虹燈條）
+  walled: boolean; // S229 巨人城：不建高架（捷運、機場、軍事基地跟著沒有），市中心外圍一圈城牆
   neon: boolean; // 只蓋大樓與摩天樓，外牆掛霓虹燈條、招牌、全息看板，天上有飛行車（cyberpunk.ts）
 }
 
 export const CITY_THEMES: Record<TeamTheme, CityTheme> = {
-  default: { wall: 1, windowHomes: 0.75, windowLit: 0.55, windowGain: 1.1, lamps: [[1, 0.72, 0.38], [0.85, 0.9, 1]], night: false, clock: null, rain: 0, clear: false, sky: null, green: 1, attractions: true, accentTint: 1, accentGlow: 0, neon: false },
+  default: { wall: 1, windowHomes: 0.75, windowLit: 0.55, windowGain: 1.1, lamps: [[1, 0.72, 0.38], [0.85, 0.9, 1]], night: false, clock: null, rain: 0, clear: false, sky: null, green: 1, attractions: true, accentTint: 1, accentGlow: 0, walled: false, neon: false },
   // S227：牆暗、窗光密沿用同事原值（使用者 2026-12-03：市區照 2077 夜城、偏好原本霧中建築），燈色改暖白 #F2C46D 與科技青 #64CBD3；負責人色照原色並發光（同事的霓虹保留）；霧色、夜晚、雨量、時刻照舊
-  cyberpunk: { wall: 0.32, windowHomes: 1, windowLit: 0.85, windowGain: 2.2, lamps: [[0.95, 0.77, 0.43], [0.39, 0.8, 0.83]], night: true, clock: 90, rain: 0.45, clear: false, sky: '#10303a', green: 0.82, attractions: false, accentTint: 1, accentGlow: 0.9, neon: true },
+  cyberpunk: { wall: 0.32, windowHomes: 1, windowLit: 0.85, windowGain: 2.2, lamps: [[0.95, 0.77, 0.43], [0.39, 0.8, 0.83]], night: true, clock: 90, rain: 0.45, clear: false, sky: '#10303a', green: 0.82, attractions: false, accentTint: 1, accentGlow: 0.9, walled: false, neon: true },
   // S229 巨人城：固定 14:00 晴天、不放郊區景點；城牆、森林、中世紀建築等外觀在之後的小任務接上
-  titan: { wall: 1, windowHomes: 0.75, windowLit: 0.55, windowGain: 1.1, lamps: [[1, 0.72, 0.38], [0.85, 0.9, 1]], night: false, clock: 840, rain: 0, clear: true, sky: null, green: 1, attractions: false, accentTint: 1, accentGlow: 0, neon: false }
+  titan: { wall: 1, windowHomes: 0.75, windowLit: 0.55, windowGain: 1.1, lamps: [[1, 0.72, 0.38], [0.85, 0.9, 1]], night: false, clock: 840, rain: 0, clear: true, sky: null, green: 1, attractions: false, accentTint: 1, accentGlow: 0, walled: true, neon: false }
 };
 
 export const themeOf = (name: string | undefined): CityTheme =>
