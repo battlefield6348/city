@@ -110,6 +110,7 @@ export interface CitySceneEvents {
   // 想變身但已經有人在變身（S126 使用者決定：同時只能一個人，不然太亂）
   kaijuBusy?: () => void;
   titanSlain?: () => void; // 自己砍倒了一隻巨人（S197 獎勵：解鎖調查兵團角色）
+  raidAlarm?: (count: number) => void; // 巨人城來了新一波攻城巨人（S232，城牆上敲鐘）
   // 按 C 叫車（S131）：ok 叫到了、wait 冷卻中（還要幾秒）、blocked 這裡不能叫、full 身旁沒有空位
   // 自己按牆上開關切了舞廳燈（2026-11-23）：CityView 沒開「跟著音樂」時提示去手機開
   disco?: (mode: DiscoMode) => void;

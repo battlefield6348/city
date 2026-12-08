@@ -15549,6 +15549,7 @@ export class CityScene {
   private raidTick = 0; // 距離上次把巨人放進 peers 幾秒（同送狀態 SEND_EVERY）
   private raidShown = new Set<number>(); // 現在放在 peers 裡的巨人（raidPeerId）
   private raidGateHp: number[] = [];
+  private raidLastId: number | null = null; // 看過的最大巨人編號；第一次收到不敲鐘（晚進城的人看到的是已經在的巨人）
   private wallView: THREE.Group | null = null;
   setScoutUniform(on: boolean) {
     this.scoutUniform = on;
@@ -16148,6 +16149,15 @@ export class CityScene {
     }
     for (const id of this.raidShown) if (!seen.has(id)) this.removePeer(id);
     this.raidShown = seen;
+    // 新一波：城牆上敲三聲鐘、畫面提示（S232-3）
+    if (v) {
+      const fresh = v.titans.filter((t) => this.raidLastId !== null && t.id > this.raidLastId).length;
+      this.raidLastId = Math.max(this.raidLastId ?? 0, ...v.titans.map((t) => t.id));
+      if (fresh && this.mode === 'walk') {
+        for (let i = 0; i < 3; i++) setTimeout(() => playSacred('churchBell', { gain: 0.5 }), i * 900);
+        this.events.raidAlarm?.(fresh);
+      }
+    }
     const tw = this.titanWall;
     if (!tw || !this.wallView) return;
     const alive = v?.titans.some((t) => t.phase !== 'down') ?? false;

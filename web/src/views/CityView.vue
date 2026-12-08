@@ -885,6 +885,7 @@ onMounted(async () => {
         () => message.error('砍倒巨人的紀錄沒存成功')
       );
     },
+    raidAlarm: (n) => message.warning(`🔔 城牆上敲鐘了：${n} 隻巨人從森林來攻城！城門關上了`, { duration: 6000 }), // S232-3
     summonWheel: (open, slot) => (summonWheel.value = open ? slot : undefined),
     warshipSignal: (kind, from) => {
       // 軍艦（S147）：船上的人收到「需要裝填」「已裝填」：畫面中央提示、聊天列記一行
