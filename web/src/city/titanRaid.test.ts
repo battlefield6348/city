@@ -311,6 +311,18 @@ describe('森林小巨人與城門開關（S234）', () => {
     expect(mine).not.toContain('vent');
   });
 
+  it('隔著城牆打不到牆裡的人（牆比小巨人高）', () => {
+    const r = createRaid(11);
+    stepRaid(r, 0.5, fw());
+    const s = smalls(r)[0]!;
+    const z = l.minZ + 10;
+    Object.assign(s, { x: l.maxX + 3, z, home: { x: l.maxX + 3, z }, roamTo: null, rest: 99 });
+    const me = { x: l.maxX - 1.5, z, y: 0 }; // 貼著牆內側，離牠 4.5
+    const ev: RaidEvent[] = [];
+    for (let t = 0; t < 10; t += 0.5) ev.push(...stepRaid(r, 0.5, fw([me])));
+    expect(ev.some((e) => e.kind === 'attack' && e.attack.id === s.id)).toBe(false);
+  });
+
   it('攻城的照舊只算 MAX_RAID_TITANS 隻，小巨人不佔名額', () => {
     const r = createRaid(7);
     for (let i = 0; i < 6; i++) {

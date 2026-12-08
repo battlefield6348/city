@@ -46,8 +46,10 @@ export function kaijuDistance(p: { x: number; y: number; z: number }, k: { x: nu
 }
 
 /** 射線（eye 起、dir 單位向量）打到怪獸身體的距離；沒打到 null。slab 法。 */
-export function rayKaiju(eye: { x: number; y: number; z: number }, dir: { x: number; y: number; z: number }, k: { x: number; y: number; z: number; heading: number }): number | null {
-  const o = toKaiju(eye, k);
+export function rayKaiju(eye: { x: number; y: number; z: number }, dir: { x: number; y: number; z: number }, k: { x: number; y: number; z: number; heading: number }, scale = 1): number | null {
+  // scale：畫小的巨人（S234 森林小巨人）——起點換成縮放前的座標再量，距離乘回來
+  const r = toKaiju(eye, k);
+  const o = { x: r.x / scale, y: r.y / scale, z: r.z / scale };
   const c = Math.cos(k.heading);
   const s = Math.sin(k.heading);
   const d = { x: dir.x * c - dir.z * s, y: dir.y, z: dir.x * s + dir.z * c };
@@ -65,7 +67,7 @@ export function rayKaiju(eye: { x: number; y: number; z: number }, dir: { x: num
     hi = Math.min(hi, Math.max(t1, t2));
     if (lo > hi) return null;
   }
-  return lo;
+  return lo * scale;
 }
 
 // 吐息能量（S126 使用者要求）：滿的時候按住最多噴 BREATH_SECONDS 秒，放開才充能，0 到滿 BREATH_CHARGE 秒；用光要放開、充到 BREATH_MIN 才能再噴

@@ -11598,7 +11598,7 @@ export class CityScene {
     let kaijuDist = Infinity;
     for (const [id, p] of this.peers) {
       if (!p.kaiju) continue;
-      const d = rayKaiju(origin, dir, { ...p.shown, y: this.groundAt(p.shown, 0) });
+      const d = rayKaiju(origin, dir, { ...p.shown, y: this.groundAt(p.shown, 0) }, p.kaiju.root.scale.x);
       if (d !== null && d < kaijuDist) [kaijuId, kaijuDist] = [id, d];
     }
     if (kaijuId !== null) consider(kaijuDist, 'metal');
@@ -11839,7 +11839,7 @@ export class CityScene {
       const { origin, direction } = this.raycaster.ray;
       const ground = this.rayFloor(origin, direction);
       let d = Math.min(wall?.distance ?? Infinity, ground ?? Infinity, HELI_ROCKET_RANGE);
-      for (const p of this.peers.values()) if (p.kaiju) d = Math.min(d, rayKaiju(origin, direction, { ...p.shown, y: this.groundAt(p.shown, 0) }) ?? Infinity);
+      for (const p of this.peers.values()) if (p.kaiju) d = Math.min(d, rayKaiju(origin, direction, { ...p.shown, y: this.groundAt(p.shown, 0) }, p.kaiju.root.scale.x) ?? Infinity);
       to = origin.clone().addScaledVector(direction, d);
     }
     // 從機身飛到目標的路上碰到建築就炸在牆上（使用者回報 2D 瞄哪打哪、穿牆；3D 準心射線起點是鏡頭不是機身，一樣會漏）
@@ -15816,7 +15816,7 @@ export class CityScene {
     let near = hit?.distance ?? Infinity;
     const start = origin.clone().addScaledVector(direction, skip);
     for (const [id, p] of this.liveTitans()) {
-      const t = rayKaiju(start, direction, { ...p.shown, y: this.groundAt(p.shown, 0) });
+      const t = rayKaiju(start, direction, { ...p.shown, y: this.groundAt(p.shown, 0) }, p.kaiju.root.scale.x);
       if (t === null || t < 1e-3) continue; // 起點已經在身體裡
       const d = skip + t;
       if (d >= near) continue;
@@ -15896,13 +15896,15 @@ export class CityScene {
   private pushOffTitans(pos: THREE.Vector3, vel: THREE.Vector3, feet: number) {
     for (const [, p] of this.liveTitans()) {
       const c = p.kaiju.root.position;
-      if (feet > c.y + KAIJU_HEIGHT * 0.8) continue;
+      const k = p.kaiju.root.scale.x; // 森林小巨人畫一半大（S234）
+      if (feet > c.y + KAIJU_HEIGHT * 0.8 * k) continue;
       const dx = pos.x - c.x;
       const dz = pos.z - c.z;
       const d = Math.hypot(dx, dz);
-      if (d >= TITAN_BODY_R || d < 1e-6) continue;
-      pos.x = c.x + (dx / d) * TITAN_BODY_R;
-      pos.z = c.z + (dz / d) * TITAN_BODY_R;
+      const r = TITAN_BODY_R * k;
+      if (d >= r || d < 1e-6) continue;
+      pos.x = c.x + (dx / d) * r;
+      pos.z = c.z + (dz / d) * r;
       const inward = (vel.x * dx + vel.z * dz) / d;
       if (inward < 0) {
         vel.x -= (dx / d) * inward;

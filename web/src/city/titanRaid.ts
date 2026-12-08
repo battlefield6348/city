@@ -197,9 +197,10 @@ function spawnWave(r: Raid, w: RaidWorld, ev: RaidEvent[]) {
 /** 森林小巨人補到 smallTarget 隻（S234）：出生點挑離其他巨人最遠的那幾個裡隨機一個，不擠在一起 */
 function spawnSmall(r: Raid, forest: Point[]) {
   if (!r.smallTarget) r.smallTarget = SMALL_MIN + Math.floor(rand(r) * (SMALL_MAX - SMALL_MIN + 1));
-  if ((r.smallCd = Math.max(0, r.smallCd)) > 0) return;
+  r.smallCd = Math.max(0, r.smallCd);
+  if (r.smallCd > 0) return;
+  const far = (p: Point) => Math.min(...r.titans.map((t) => Math.hypot(t.x - p.x, t.z - p.z))); // 沒有巨人時是 Infinity
   for (let n = r.titans.filter((t) => t.small).length; n < r.smallTarget; n++) {
-    const far = (p: Point) => Math.min(Infinity, ...r.titans.map((t) => Math.hypot(t.x - p.x, t.z - p.z)));
     const pick = [...forest].sort((a, b) => far(b) - far(a)).slice(0, Math.max(1, Math.ceil(forest.length / 4)));
     const p = pick[Math.floor(rand(r) * pick.length)]!;
     r.titans.push({ id: r.nextId++, x: p.x, z: p.z, heading: rand(r) * Math.PI * 2, gate: 0, phase: 'roam', target: null, smashed: [], age: 0, cd: 0, downFor: 0, outside: true, windup: null, ventCd: 0, strikeCd: 0, small: true, home: { x: p.x, z: p.z }, roamTo: null, rest: 0 });
@@ -208,7 +209,7 @@ function spawnSmall(r: Raid, forest: Point[]) {
 
 /** 小巨人走一步（S234）：先打（只拍不蒸氣），再追牆外的玩家，不然在出生點附近晃；這一步走到牆邊就退回去 */
 function stepSmall(r: Raid, t: RaidTitan, dt: number, w: RaidWorld, ev: RaidEvent[]) {
-  if (fight(r, t, dt, w.players ?? [], ev, true)) return;
+  if (fight(r, t, dt, (w.players ?? []).filter((p) => !insideWall(w.wall, p)), ev, true)) return; // 城牆比小巨人高，打不到牆裡的人
   const home = t.home ?? t;
   const from = { x: t.x, z: t.z, heading: t.heading };
   const dist = (p: Point) => Math.hypot(p.x - t.x, p.z - t.z);
