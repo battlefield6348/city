@@ -71,3 +71,4 @@
 - S212：`assetRegistry.test.ts` 檢查全城素材清冊（`docs/city-asset-registry.json`／`.md`）跟 `web/public` 一致：每個素材目錄都有登記、路徑與授權檔存在、md 總表列到每一項、狀態只用約定的幾種。加素材到 `web/public` 時同一個 commit 更新清冊。
 
 - S229 巨人城：團隊主題多 `titan`，城牆、城門、驛馬車站與牆外巨木森林在 `city/`（`titanWall.ts`、`giantForest.ts`），細節見 `city/CLAUDE.md`。
+- S230 巨人城中世紀建築：工單房子、石塔、市政廳、油燈路燈用 Kenney Fantasy Town Kit 零件拼（`city/medievalCity.ts`），細節見 `city/CLAUDE.md`。

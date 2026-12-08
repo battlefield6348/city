@@ -83,3 +83,4 @@ Vue 3 前端（Vite + TypeScript + naive-ui + pinia + vue-router）。結構與�
 - S226：`public/models/poly-pizza/` 加台灣常見車款 scooter125、one-ton、city-car、taxi-tw、city-bus（CC-BY 3.0，作者在同層 `License.txt`）；`public/models/car-kit/` 加 `truck-flat`（發財車）、`garbage-truck`（Kenney，CC0）
 
 - S225：`public/models/cyberpunk-kit/cyberpunk-kit.glb`（Quaternius Cyberpunk Game Kit，CC0，只合併用到的 17 個招牌、冷氣、天線、電視，清單在同層 `License.txt`），賽博龐克城市的外牆裝飾，`src/city/cyberpunkModel.ts` 用
+- S230：`public/models/fantasy-town-kit/`（Kenney Fantasy Town Kit 2.0，CC0，只放用到的 14 個零件 glb 與 `Textures/colormap.png`，清單在同層 `License.txt`），巨人城的工單房子、石塔、市政廳、油燈路燈，`src/city/medievalCity.ts` 列零件、`CityScene` 合併畫

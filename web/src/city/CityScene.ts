@@ -224,7 +224,7 @@ import { DECOR_MODELS, decorSpots, type DecorKind } from './decor';
 import { downtownSample, skylineTowers, spanBoxes, spanHit, wallPipeBoxes } from './cyberpunk';
 import { futureBuildings, keySeed, type FutureScope, type Series } from './futureCity';
 import { FINISHES, glassHook, holoMaterial, ownerDimHook, type Finish } from './futureBuildings';
-import { MEDIEVAL_PARTS, medievalPlan, medievalShape, type MedievalPart, type MedievalPlan } from './medievalCity';
+import { MEDIEVAL_PARTS, medievalHall, medievalPlan, medievalShape, type MedievalPart, type MedievalPlan, type PartAt } from './medievalCity';
 import { FUTURE_VEHICLES, futureVehicle, PRIVATE_BIKE_ZONES } from './futureVehicles';
 import { CYBER_KIT_URL, cyberKit, disposeCyberKit, futureShopFacade, makeFutureCityHall, makeCyberCity, makeDropship, makeSkyCar, type CyberCity, type CyberKit } from './cyberpunkModel';
 import { DOOR_DIR, FLOOR_HEIGHT, MODELS, STACKS, doorSide, pickModel, type Kit as ModelKit, type ModelPlacement, type Side } from './model';
@@ -1439,6 +1439,7 @@ const ROAD_TILES: Record<TileKind | 'lamp' | 'signal' | 'sign' | 'barrier' | 'co
 };
 type RoadKit = Record<keyof typeof ROAD_TILES, KitMesh[]>;
 const LAMP_SCALE = 2 / 0.675; // 路燈模型高 0.675，放大到原本的 2（約 7.5 公尺）；燈臂伸出約 0.59
+const LANTERN_SCALE = 1.6 / 1.56; // 巨人城油燈柱（S230-2，Fantasy Town Kit lantern 高 1.56）：約 6 公尺，比一般路燈矮一點
 const SIGNAL_SCALE = 1.1 / 0.515; // 紅綠燈模型高 0.515，放大到原本的桿加燈箱 1.1
 const SIGN_BEFORE = 6; // 指示牌放在交流道（地面道路穿過高架底下那點）前多遠
 const PROP_SCALE = 3; // 施工路障跟街道零件一樣放大
@@ -1566,22 +1567,25 @@ const medievalCache = new Map<string, THREE.BufferGeometry>();
 function medievalGeometry(kit: MedievalKit, plan: MedievalPlan, shape: string, hs: number): THREE.BufferGeometry {
   const key = `${shape}|${hs}`;
   let geo = medievalCache.get(key);
-  if (!geo) {
-    const m = new THREE.Matrix4();
-    const q = new THREE.Quaternion();
-    const up = new THREE.Vector3(0, 1, 0);
-    const parts = plan.parts.flatMap((p) => kit[p.name].map((km) => {
-      m.compose(new THREE.Vector3(p.x * hs, p.y * FLOOR_HEIGHT, p.z * hs), q.setFromAxisAngle(up, p.ry), new THREE.Vector3((p.sx ?? 1) * hs, (p.sy ?? 1) * FLOOR_HEIGHT, (p.sz ?? 1) * hs));
-      const g = km.geo.clone().applyMatrix4(m);
-      for (const name of Object.keys(g.attributes)) if (name !== 'position' && name !== 'normal' && name !== 'uv') g.deleteAttribute(name);
-      return g;
-    }));
-    const same = parts.every((g) => g.index) ? parts : parts.map((g) => (g.index ? g.toNonIndexed() : g)); // 有的有索引、有的沒有不能合
-    geo = mergeGeometries(same) ?? new THREE.BufferGeometry();
-    for (const g of new Set([...parts, ...same])) g.dispose();
-    medievalCache.set(key, geo);
-  }
+  if (!geo) medievalCache.set(key, (geo = mergeParts(kit, plan.parts, hs, FLOOR_HEIGHT)));
   return geo.clone();
+}
+
+/** 零件清單合成一份幾何：位置與縮放乘上 h（水平）、v（垂直），零件共用一張色票所以合得起來 */
+function mergeParts(kit: MedievalKit, list: PartAt[], h: number, v: number): THREE.BufferGeometry {
+  const m = new THREE.Matrix4();
+  const q = new THREE.Quaternion();
+  const up = new THREE.Vector3(0, 1, 0);
+  const parts = list.flatMap((p) => kit[p.name].map((km) => {
+    m.compose(new THREE.Vector3(p.x * h, p.y * v, p.z * h), q.setFromAxisAngle(up, p.ry), new THREE.Vector3((p.sx ?? 1) * h, (p.sy ?? 1) * v, (p.sz ?? 1) * h));
+    const g = km.geo.clone().applyMatrix4(m);
+    for (const name of Object.keys(g.attributes)) if (name !== 'position' && name !== 'normal' && name !== 'uv') g.deleteAttribute(name);
+    return g;
+  }));
+  const same = parts.every((g) => g.index) ? parts : parts.map((g) => (g.index ? g.toNonIndexed() : g)); // 有的有索引、有的沒有不能合
+  const geo = mergeGeometries(same) ?? new THREE.BufferGeometry();
+  for (const g of new Set([...parts, ...same])) g.dispose();
+  return geo;
 }
 
 
@@ -22293,9 +22297,12 @@ export class CityScene {
           border.dispose();
         }
       }
-      const hall = cityRuntime.theme.neon ? makeFutureCityHall(d.depth / 2 - 0.24) : makeCityHall(); // AI 城（S227）：雙塔市政中心，占地同市政大樓
-      // 整棟不會動的方塊照材質合併（2026-11-30 效能：原本 93 塊各畫一次）；AI 城市政中心本來就只有三塊，而且牆與窗格玻璃的材質鍵一樣，合了玻璃會變牆
-      if (!cityRuntime.theme.neon) mergeStatic(hall);
+      // AI 城（S227）：雙塔市政中心；巨人城（S230）：零件拼的市政廳加鐘樓；占地都同市政大樓
+      const medieval = cityRuntime.theme.walled && this.medievalKit;
+      const hall = cityRuntime.theme.neon ? makeFutureCityHall(d.depth / 2 - 0.24) : medieval ? this.makeMedievalHall(this.medievalKit!) : makeCityHall();
+      // 整棟不會動的方塊照材質合併（2026-11-30 效能：原本 93 塊各畫一次）；AI 城市政中心本來就只有三塊，而且牆與窗格玻璃的材質鍵一樣，合了玻璃會變牆；
+      // 巨人城的主樓與鐘樓已經各合成一塊，分開留著空中碰撞才是兩根柱子（合了鐘樓的高度會蓋滿整棟）
+      if (!cityRuntime.theme.neon && !medieval) mergeStatic(hall);
       hall.position.set(d.x + d.width / 2, PLATE_TOP, d.z + d.depth / 2);
       // 空中也是實體（2026-12-03 使用者：市政大樓應該要是實體）：合併前照每塊方塊的外框記柱狀碰撞，直升機、飛機、跳傘、手榴彈用
       hall.updateMatrixWorld(true);
@@ -23598,15 +23605,18 @@ export class CityScene {
 
     // 路燈：燈桿、往路面伸出去的橫桿、燈頭（不受光照，夜晚看起來亮著），夜晚再加一圈地上的光暈
     // S44-3：有零件時桿子與燈臂用 Kenney 的彎頭路燈（燈臂原本朝 −z，轉到 (dx, dz)），燈頭照舊貼在燈臂末端下面
-    const reach = kit ? 0.5 : 0.45;
+    // 巨人城（S230-2）：路燈換套件的油燈柱（燈籠在柱頂、沒有燈臂），光暈照在柱子底下
+    const lantern = cityRuntime.theme.walled ? this.medievalKit?.lantern : undefined;
+    const reach = lantern ? 0 : kit ? 0.5 : 0.45;
     const poleH = 2;
-    const poles: Decor[] = kit || (cityRuntime.theme.neon && this.cyberKit) ? [] : lamps.flatMap((l) => [
+    const poles: Decor[] = kit || lantern || (cityRuntime.theme.neon && this.cyberKit) ? [] : lamps.flatMap((l) => [
       { x: l.x, y: poleH / 2, z: l.z, sx: 0.07, sy: poleH, sz: 0.07 },
       { x: l.x + (l.dx * reach) / 2, y: poleH, z: l.z + (l.dz * reach) / 2, sx: l.dx ? reach : 0.05, sy: 0.05, sz: l.dz ? reach : 0.05 }
     ]);
     // 賽博龐克（S225）：燈桿燈泡換成 cyberpunkModel.ts 的套件霓虹路燈，這裡只留地上的光暈
     const cyberLamps = cityRuntime.theme.neon && !!this.cyberKit?.has('Light_Street_1');
-    if (kit && !cyberLamps) this.addKit(kit.lamp, lamps.map((l) => ({ x: l.x, y: 0, z: l.z, sx: LAMP_SCALE, sy: LAMP_SCALE, sz: LAMP_SCALE, ry: Math.atan2(-l.dx, -l.dz) })));
+    if (lantern) this.addKit(lantern, lamps.map((l) => ({ x: l.x, y: 0, z: l.z, sx: LANTERN_SCALE, sy: LANTERN_SCALE, sz: LANTERN_SCALE })));
+    else if (kit && !cyberLamps) this.addKit(kit.lamp, lamps.map((l) => ({ x: l.x, y: 0, z: l.z, sx: LAMP_SCALE, sy: LAMP_SCALE, sz: LAMP_SCALE, ry: Math.atan2(-l.dx, -l.dz) })));
     // 施工路障（S44-4，使用者要求）：施工中的建築門口旁邊擺一座混凝土護欄（貼著牆、平行）和兩個三角錐，不擋門口；只是裝飾、不擋人
     if (kit) {
       const barriers: Decor[] = [];
@@ -23626,7 +23636,7 @@ export class CityScene {
     const headY = kit ? 0.575 * LAMP_SCALE - 0.03 : poleH - 0.04;
     const bulb = new THREE.MeshBasicMaterial({ color: st.lamp });
     if (PLAY) this.litColor(bulb, DAY.street.lamp, NIGHT.street.lamp, lampOn); // 遊戲時間：燈泡隨夜色漸亮（俯瞰的兩態不用）
-    if (!cyberLamps) this.addDecor(box, bulb, lamps.map((l) => (
+    if (!cyberLamps && !lantern) this.addDecor(box, bulb, lamps.map((l) => (
       { x: l.x + l.dx * reach, y: headY, z: l.z + l.dz * reach, sx: kit ? 0.18 : 0.3, sy: 0.04, sz: kit ? 0.18 : 0.3 }
     )));
     if (st.glow > 0 || PLAY) {
@@ -24469,6 +24479,19 @@ export class CityScene {
     }
     const flag = kit['banner-red'][0]!;
     this.addLayer(flag.geo.clone(), new THREE.MeshLambertMaterial(), banners, { pickable: true });
+  }
+
+  /** 巨人城市政廳（S230-2）：主樓、鐘樓各一塊（材質這棟自己的，clearCity 一起放） */
+  private makeMedievalHall(kit: MedievalKit) {
+    const { body, tower } = medievalHall();
+    const mat = new THREE.MeshLambertMaterial({ map: kit.wall[0]!.map });
+    const hall = new THREE.Group();
+    for (const list of [body, tower]) {
+      const mesh = new THREE.Mesh(mergeParts(kit, list, 1, 1), mat);
+      mesh.castShadow = mesh.receiveShadow = true;
+      hall.add(mesh);
+    }
+    return hall;
   }
 
   /** 系列模組四種表面全城共用（同一個著色器程式）；換佈局不重建，dispose 才釋放 */

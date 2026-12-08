@@ -27,4 +27,4 @@
 	• BlueSky:	 kenney.bsky.social
 	• Instagram: instagram.com/kenney_nl
 
-IINI City 只放用到的零件（S230，2026-12-08 從 kenney.nl 下載 2.0 版）：wall、wall-door、wall-window-stone、wall-window-small、wall-wood、wall-wood-window-shutters、wall-wood-window-small、wall-wood-detail-cross、roof、roof-high、roof-high-point、chimney、banner-red（.glb），共用 Textures/colormap.png。
+IINI City 只放用到的零件（S230，2026-12-08 從 kenney.nl 下載 2.0 版）：wall、wall-door、wall-window-stone、wall-window-small、wall-wood、wall-wood-window-shutters、wall-wood-window-small、wall-wood-detail-cross、roof、roof-high、roof-high-point、chimney、banner-red、lantern（.glb），共用 Textures/colormap.png。

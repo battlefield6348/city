@@ -56,7 +56,7 @@ S212 建立（Retro 2.5D 路線圖階段 04）。記錄城市用到的每一包�
 | `cooking-ui` | 料理 HUD 圖示 | Kenney Food Kit 衍生縮圖＋IINI 原創向量圖 | CC0（縮圖）＋專案原創 | v2.18 | `home-cooking` | `home-cooking/ui/License.txt` | 多人料理的介面圖示 | 使用中 | 沿用 | 通過 |  |
 | `quaternius-future-downtown` | Downtown City MegaKit — Building Small 1 | Quaternius | CC0 1.0 | Standard 免費版 | `models/future-downtown` | `models/future-downtown/License.txt` | S227 AI 城單棟工單建築樣本 | 使用中 | 沿用 | 通過 | 原始 ZIP 保留於暫存，轉檔腳本見 tools |
 | `quaternius-cyberpunk-kit` | Cyberpunk Game Kit（招牌、冷氣、天線、電視） | Quaternius | CC0 | 2022-07 | `models/cyberpunk-kit` | `models/cyberpunk-kit/License.txt` | 賽博龐克主題城市（S225）大樓外牆的霓虹招牌、冷氣、電視與屋頂天線 | 使用中 | 沿用 | 通過 | 17 個 glTF 合成一個 cyberpunk-kit.glb，清單在授權檔 |
-| `kenney-fantasy-town-kit` | Fantasy Town Kit | Kenney | CC0 | 2.0（2025-08-03） | `models/fantasy-town-kit` | `models/fantasy-town-kit/License.txt` | 巨人城（S230）工單建築的中世紀房子與石塔（零件拼） | 使用中 | 沿用 | 通過 | 只放用到的 13 個零件 glb 與 Textures/colormap.png，清單在授權檔 |
+| `kenney-fantasy-town-kit` | Fantasy Town Kit | Kenney | CC0 | 2.0（2025-08-03） | `models/fantasy-town-kit` | `models/fantasy-town-kit/License.txt` | 巨人城（S230）工單建築的中世紀房子與石塔（零件拼）、油燈路燈、市政廳（S230） | 使用中 | 沿用 | 通過 | 只放用到的 14 個零件 glb 與 Textures/colormap.png，清單在授權檔 |
 | `city-wildlife` | 城市野生動物與街道小動物 | Poly by Google 等（Poly Pizza 單件下載，逐檔記在授權檔） | CC-BY 3.0 | 2026-12-03 下載 | `models/wildlife` | `models/wildlife/License.txt` | 建築屋頂／日本神社鳥居與石燈籠／空地／高空黑色鳥類（Crow、Raven、Flying Crow、Animated Flying Bird）、小巷與街邊老鼠（Spiny mouse） | 使用中 | 沿用 | 需標示作者 | 全部 5 支 GLB 原始檔未修改，逐檔來源列於 models/wildlife/License.txt（含 p4puYPVor6 展翅拍打動畫飛鳥）；貓咪共用 models/home/cat.glb |
 
 授權狀態統計：通過 19 項、需標示作者 5 項、AI 生成未宣告授權 3 項、需標示出處 2 項、第三方著作權 1 項、缺授權檔 1 項、來源不明 1 項、再散布待確認 1 項（照 JSON 算的，改了清冊要更新）。

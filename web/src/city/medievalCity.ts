@@ -21,7 +21,8 @@ export const MEDIEVAL_PARTS = [
   'roof-high',
   'roof-high-point',
   'chimney',
-  'banner-red'
+  'banner-red',
+  'lantern'
 ] as const;
 export type MedievalPart = (typeof MEDIEVAL_PARTS)[number];
 
@@ -118,4 +119,62 @@ export function medievalPlan(floors: number, key: string): MedievalPlan {
   parts.push({ name: 'chimney', x: CELLS[1 - l.door]!, y: n + 0.1, z: 0.5, ry: 0 });
   // 旗幟掛在沒門那格的正面：兩層以上掛二樓，平房掛一樓
   return { kind: 'house', parts, banner: { x: CELLS[1 - l.door]!, y: n >= 2 ? 1 : 0, z: -0.62, ry: FACE.nz } };
+}
+
+/**
+ * 巨人城的市政廳（S230-2）：蓋在原本市政大樓的占地裡（`cityHall.ts` 的 `cityHallBodies` 前兩塊，擋人擋車照舊），
+ * 座標是廣場局部的世界單位、正面朝 +z（同 HALL），零件的 sx／sy／sz 是實際縮放（不是模組）。
+ * 主樓 8 × 3 格兩層（一樓石牆、二樓木構）、拉長的紅瓦高屋頂；正門前的台階那塊改成 2 × 2 格四層的鐘樓（門在正面、尖錐屋頂、兩面旗）
+ */
+export const HALL_FLOOR = 1.2;
+export function medievalHall(): { body: PartAt[]; tower: PartAt[] } {
+  const body: PartAt[] = [];
+  // 主樓：x −6.8～6.8、z −4.15～0.65（同 cityHallBodies 第一塊）
+  const nx = 8, nz = 3, x0 = -6.8, z0 = -4.15, cw = 13.6 / nx, cd = 4.8 / nz;
+  const wallAt = (out: PartAt[], cx: number, cz: number, y: number, f: Face, name: MedievalPart, w: number, d: number, h: number) =>
+    out.push({ name, x: cx, y, z: cz, ry: FACE[f], ...(f === 'px' || f === 'nx' ? { sx: w, sz: d } : { sx: d, sz: w }), sy: h });
+  for (let y = 0; y < 2; y++) {
+    for (let i = 0; i < nx; i++) {
+      for (let k = 0; k < nz; k++) {
+        const cx = x0 + (i + 0.5) * cw, cz = z0 + (k + 0.5) * cd;
+        const faces: Face[] = [];
+        if (i === 0) faces.push('nx');
+        if (i === nx - 1) faces.push('px');
+        if (k === 0) faces.push('nz');
+        if (k === nz - 1) faces.push('pz');
+        for (const f of faces) {
+          const name: MedievalPart = y === 0 ? (f === 'pz' || f === 'nz' ? 'wall-window-stone' : 'wall') : f === 'nz' || f === 'pz' ? 'wall-wood-window-shutters' : 'wall-wood-detail-cross';
+          wallAt(body, cx, cz, y * HALL_FLOOR, f, name, cw, cd, HALL_FLOOR);
+        }
+      }
+    }
+  }
+  // 屋頂：每一欄前後各一片拉長的高屋頂（一片蓋半個進深），往中間升高
+  const half = (nz * cd) / 2, zc = z0 + half;
+  for (let i = 0; i < nx; i++) {
+    const cx = x0 + (i + 0.5) * cw;
+    body.push({ name: 'roof-high', x: cx, y: 2 * HALL_FLOOR, z: zc - half / 2, ry: FACE.pz, sx: half, sy: half * 0.85, sz: cw });
+    body.push({ name: 'roof-high', x: cx, y: 2 * HALL_FLOOR, z: zc + half / 2, ry: FACE.nz, sx: half, sy: half * 0.85, sz: cw });
+  }
+  for (const x of [-4.25, 4.25]) body.push({ name: 'chimney', x, y: 2 * HALL_FLOOR + 0.3, z: zc - half / 2, ry: 0, sx: cw, sy: 1.6, sz: cd });
+  // 鐘樓：台階那塊（z 0.65～3.45）正中間 2 × 2 格
+  const tower: PartAt[] = [];
+  const tw = 1.6, td = 1.3, floors = 4, tz0 = 0.65;
+  for (let y = 0; y < floors; y++) {
+    for (const i of [0, 1]) {
+      for (const k of [0, 1]) {
+        const cx = (i - 0.5) * tw, cz = tz0 + (k + 0.5) * td;
+        const faces: Face[] = [i ? 'px' : 'nx', k ? 'pz' : 'nz'];
+        for (const f of faces) {
+          if (f === 'nz' && y < 2) continue; // 背面貼著主樓
+          const name: MedievalPart = y === 0 && f === 'pz' ? (i === 0 ? 'wall-door' : 'wall-window-stone') : y % 2 ? 'wall-window-small' : 'wall';
+          wallAt(tower, cx, cz, y * HALL_FLOOR, f, name, tw, td, HALL_FLOOR);
+        }
+      }
+    }
+  }
+  tower.push({ name: 'roof-high-point', x: 0, y: floors * HALL_FLOOR, z: tz0 + td, ry: 0, sx: 2 * tw * 1.05, sy: 3.2, sz: 2 * td * 1.05 });
+  // 旗幟：鐘樓正面三樓兩格各一面（旗面在牆外）
+  for (const i of [0, 1]) tower.push({ name: 'banner-red', x: (i - 0.5) * tw, y: 2 * HALL_FLOOR, z: tz0 + 2 * td - 0.36 * td, ry: FACE.pz, sx: td, sy: HALL_FLOOR, sz: tw * 0.9 });
+  return { body, tower };
 }
