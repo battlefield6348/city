@@ -218,6 +218,10 @@ func TestTeams(t *testing.T) {
 	if w.Code != 201 || team.Name != "AI Team" || team.Theme != "cyberpunk" {
 		t.Fatalf("create: %d %s", w.Code, w.Body)
 	}
+	// S229 巨人城主題
+	if w := e.do("PATCH", fmt.Sprintf("/api/teams/%d", team.ID), admin, map[string]any{"theme": "titan"}); w.Code != 200 || !strings.Contains(w.Body.String(), `"theme":"titan"`) {
+		t.Fatalf("titan theme: %d %s", w.Code, w.Body)
+	}
 	if w := e.do("POST", "/api/teams", admin, map[string]any{"name": "AI Team"}); w.Code != 409 {
 		t.Fatalf("dup: %d", w.Code)
 	}

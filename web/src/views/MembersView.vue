@@ -35,7 +35,7 @@ const roleOptions = (['member', 'admin', 'viewer'] as const).map((r) => ({ label
 
 // 團隊（S225）：照人分，每隊一座城市
 const teams = ref<Team[]>([]);
-const THEME_LABELS: Record<TeamTheme, string> = { default: '一般', cyberpunk: '賽博龐克' };
+const THEME_LABELS: Record<TeamTheme, string> = { default: '一般', cyberpunk: '賽博龐克', titan: '巨人' };
 const themeOptions = (Object.keys(THEME_LABELS) as TeamTheme[]).map((t) => ({ label: THEME_LABELS[t], value: t }));
 const teamOptions = computed(() => [{ label: '沒有團隊', value: 0 }, ...teams.value.map((t) => ({ label: t.name, value: t.id }))]);
 const teamName = (id: number | null) => teams.value.find((t) => t.id === id)?.name ?? '—';

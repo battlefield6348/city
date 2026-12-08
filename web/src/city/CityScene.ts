@@ -4293,6 +4293,7 @@ export class CityScene {
       // 天氣由遊戲日期決定（gameDay）
       this.weather = weatherAt(w, this.gameDay(), minute);
       if (cityRuntime.theme.rain) this.weather = { ...this.weather, rain: Math.max(this.weather.rain, cityRuntime.theme.rain), snow: 0 };
+      if (cityRuntime.theme.clear) this.weather = { ...this.weather, rain: 0, snow: 0 };
       const overcast = Math.max(this.weather.rain, this.weather.snow * 0.6);
       const a = (this.atm = atmosphereAt(key / 4, { ...seasonEnv(w), overcast, sunsetToward: sea }));
       this.atmColors.sky.set(a.sky);

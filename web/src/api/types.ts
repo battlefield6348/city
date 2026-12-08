@@ -22,7 +22,7 @@ export interface User {
 }
 
 // 團隊（S225，/api/teams）：每隊一座城市，theme 是城市主題（city/cityThemes.ts 的鍵）
-export type TeamTheme = 'default' | 'cyberpunk';
+export type TeamTheme = 'default' | 'cyberpunk' | 'titan';
 export interface Team {
   id: number;
   name: string;

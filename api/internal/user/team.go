@@ -20,7 +20,7 @@ type Team struct {
 }
 
 // Themes 可選的城市主題；前端 web/src/city/cityThemes.ts 要有同名的設定，改一邊要改另一邊。
-var Themes = []string{"default", "cyberpunk"}
+var Themes = []string{"default", "cyberpunk", "titan"}
 
 // RegisterTeams 掛 GET /teams（所有登入者，城市選要去哪座用）。
 func RegisterTeams(g *gin.RouterGroup, db *gorm.DB) {
