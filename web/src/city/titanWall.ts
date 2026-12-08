@@ -77,11 +77,6 @@ export function wallBoxes(w: TitanWall, radius: number): Box[] {
   return w.pieces.filter((p) => p.bottom === 0).map((p) => grow(p.box));
 }
 
-export function insideWall(w: TitanWall, p: Point): boolean {
-  const l = w.line;
-  return p.x > l.minX && p.x < l.maxX && p.z > l.minZ && p.z < l.maxZ;
-}
-
 export function nearCoach(w: TitanWall, p: Point): boolean {
   return Math.hypot(p.x - w.coach.at.x, p.z - w.coach.at.z) < COACH_R;
 }

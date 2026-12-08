@@ -3993,17 +3993,19 @@ export class CityScene {
       this.driveBoxes.push(...titanWallBoxes(tw, 0), tw.coach.hut);
       // 空中（直升機、手榴彈落點、跳傘）照牆頂；門楣不放（門洞底下的地面才是地面）
       for (const p of tw.pieces) if (p.bottom === 0) this.hallSolids.push({ box: p.box, top: p.top });
+      // 沒標 decor 的網格是實體（子彈擋得住）
+      this.wallMeshes = [];
       const view = makeTitanWall(tw, this.palette === NIGHT);
       this.city.add(view);
-      this.wallMeshes = [];
+      view.traverse((m) => m instanceof THREE.Mesh && !m.userData.decor && this.wallMeshes.push(m));
       // 牆外到外環的巨木森林（S229-4）
       const trees = (this.giantTrees = giantTrees(tw, suburbs, 229));
+      const trunks = trunkBoxes(trees, 0);
       this.propBoxes.push(...trunkBoxes(trees, PLAYER_RADIUS));
-      this.driveBoxes.push(...trunkBoxes(trees, 0));
-      for (const t of trees) this.hallSolids.push({ box: trunkBoxes([t], 0)[0]!, top: t.h });
+      this.driveBoxes.push(...trunks);
+      trunks.forEach((box, i) => this.hallSolids.push({ box, top: trees[i]!.h }));
       const forest = makeGiantForest(trees, { bark: this.tone('#6b5443', 'ground'), leaf: this.tone('#4f7d3f', 'conifer'), leafDark: this.tone('#3c6533', 'conifer') });
       this.city.add(forest);
-      view.traverse((m) => m instanceof THREE.Mesh && !m.userData.decor && this.wallMeshes.push(m));
       forest.traverse((m) => m instanceof THREE.Mesh && !m.userData.decor && this.wallMeshes.push(m));
     } else this.giantTrees = [];
     if (!this.highway) {
@@ -7648,6 +7650,8 @@ export class CityScene {
       if (this.heliFloor(q) > y + LAND_GAP) return true;
       if (this.railHit(q, y, HELI_TOP, HELI_PROP_R)) return true;
       if (this.cyber && spanHit(this.cyber.wires.spans, q, y, HELI_TOP, HELI_PROP_R)) return true;
+      // 巨人城門楣（S229）：懸在門洞上方，hallSolids 表示不了
+      if (this.titanWall?.pieces.some((w) => w.bottom > 0 && y < w.top && y + HELI_TOP > w.bottom && inBox(q, w.box, HELI_PROP_R))) return true;
       return this.shotProps.some((s) => y < s.top && q.x > s.box.minX - HELI_PROP_R && q.x < s.box.maxX + HELI_PROP_R && q.z > s.box.minZ - HELI_PROP_R && q.z < s.box.maxZ + HELI_PROP_R);
     });
   };
@@ -15797,7 +15801,7 @@ export class CityScene {
       out.push(s);
     }
     for (const [key, lm] of this.landmarks) if (!this.collapses.has(key)) out.push({ box: grow([lm.box], { x: r, z: r })[0]!, bottom: -Infinity, top: lm.y + lm.top });
-    for (const p of this.titanWall?.pieces ?? []) out.push({ box: grow([p.box], { x: r, z: r })[0]!, bottom: p.bottom ? p.bottom : -Infinity, top: p.top });
+    for (const p of this.titanWall?.pieces ?? []) out.push({ box: grow([p.box], { x: r, z: r })[0]!, bottom: p.bottom || -Infinity, top: p.top });
     for (const t of this.giantTrees) {
       out.push({ box: trunkBoxes([t], r)[0]!, bottom: -Infinity, top: t.crownY }); // 樹幹
       const c = t.crown * 0.8; // 樹冠（往裡縮一點，碰到葉子邊緣不卡）

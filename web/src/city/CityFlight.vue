@@ -92,7 +92,7 @@ onBeforeUnmount(() => {
 
 <template>
   <div class="flight" :class="{ flying: !!route }" data-testid="city-flight">
-    <div v-if="!route" class="flight-pick" role="dialog" aria-label="選擇景點航線">
+    <div v-if="!route" class="flight-pick" role="dialog" :aria-label="coach ? '選擇要前往的城市' : '選擇景點航線'">
       <template v-if="coach">
         <h3>🐎 驛馬車站</h3>
         <p class="flight-sub">搭馬車前往其他團隊的城市（會重新載入）</p>
@@ -101,11 +101,11 @@ onBeforeUnmount(() => {
       <template v-else>
         <h3>✈ IINI 機場 · 景點航線</h3>
         <p class="flight-sub">選一條航線，坐在靠窗位欣賞窗外。</p>
+        <button v-for="r in ROUTES" :key="r.id" type="button" class="flight-route" :data-testid="`flight-route-${r.id}`" @click="route = r">
+          <strong>{{ r.title }}</strong>
+          <span>{{ r.blurb }}</span>
+        </button>
       </template>
-      <button v-for="r in coach ? [] : ROUTES" :key="r.id" type="button" class="flight-route" :data-testid="`flight-route-${r.id}`" @click="route = r">
-        <strong>{{ r.title }}</strong>
-        <span>{{ r.blurb }}</span>
-      </button>
       <template v-if="cities.length">
         <p v-if="!coach" class="flight-sub">飛往其他團隊的城市（會重新載入）</p>
         <button v-for="c in cities" :key="c.id" type="button" class="flight-route" :data-testid="`flight-city-${c.id}`" @click="flyTo(c.id)">

@@ -24,12 +24,16 @@ describe('巨人城牆外的巨木森林（S229）', () => {
       const ring = sub.roads[0]!.pts;
       const rMinX = Math.min(...ring.map((p) => p.x));
       const rMaxX = Math.max(...ring.map((p) => p.x));
+      const rMinZ = Math.min(...ring.map((p) => p.z));
+      const rMaxZ = Math.max(...ring.map((p) => p.z));
       for (const t of trees) {
         const l = wall.line;
         const outside = t.x < l.minX - WALL_T / 2 - t.r || t.x > l.maxX + WALL_T / 2 + t.r || t.z < l.minZ - WALL_T / 2 - t.r || t.z > l.maxZ + WALL_T / 2 + t.r;
         expect(outside).toBe(true);
         expect(t.x).toBeGreaterThan(rMinX);
         expect(t.x).toBeLessThan(rMaxX);
+        expect(t.z).toBeGreaterThan(rMinZ);
+        expect(t.z).toBeLessThan(rMaxZ);
         expect(t.h).toBeGreaterThan(WALL_H); // 比城牆高
       }
     });
