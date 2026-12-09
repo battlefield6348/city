@@ -23,6 +23,8 @@
 
 - 住家二樓哆啦O夢中槍（2026-12-07 使用者）：`homeSofaBuddy.ts` 的 `rayHit` 照打到的零件中心分部位（`buddyZone`：頭、身體、左右手、左右腳，比例照 `sofa-buddy.glb` 量的，換模型要重量），`hit(zone)` 播各自的抖動、疊在原本動作上；`CityScene.shoot` 照 `birdHit` 同樣方式接（火箭不算），閃命中標記、金屬火花。shortcut：近戰、爆炸打它沒反應；只在本機、不同步。
 
+- 鎖游標（2026-12-09 使用者回報準心亂跑）：`lockPointer` 帶 `unadjustedMovement: true`。實測 Chrome／Windows 鎖游標時偶爾送出單一約半個螢幕寬（約 680 像素）的假 `movementX`，鏡頭一幀甩約 160°；改用原始輸入（不套 Windows 滑鼠加速）。瀏覽器回 `NotSupportedError` 就照舊鎖。shortcut：只修 `CityScene`，公會地下城、`flight/` 自己鎖的還沒改；仍有尖峰再加「丟掉異常大的單一事件」的過濾。
+
 - `cityRoomSync.ts` 管理城市頁的訂閱、送包計時與退房，並依連線編號選主機，分派 Hop 和接收世界快照。頁面保留封包內容、在線名單與 UI 事件，`realtime.ts` 保留 WebSocket 傳輸。
 
 - `cityInput.ts` 集中 WASD 與方向鍵對應。步行輸入轉為水平世界方向，俯瞰 2D、3D 與 Retro 各自提供前方；街道及地下室載具共用左轉為正的轉向。輸入事件何時允許或清空仍由場景管理。

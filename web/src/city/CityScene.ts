@@ -21509,8 +21509,12 @@ export class CityScene {
   // 被拒時「點一下繼續走」維持顯示，再點一次就好
   private lockPointer() {
     if (this.pixelOn || this.retro || this.cookCam.on) return; // 2D、Retro、料理鏡頭不鎖游標
-    const req = this.labels.domElement.requestPointerLock() as unknown as Promise<void> | undefined;
-    req?.catch(() => {});
+    // unadjustedMovement：Chrome／Windows 鎖游標偶爾送出約半個螢幕寬的假 movementX，鏡頭一幀甩 160°（2026-12-09 準心軌跡實測）；不支援就照舊鎖
+    const el = this.labels.domElement;
+    const req = (el as unknown as { requestPointerLock(o?: { unadjustedMovement?: boolean }): Promise<void> | undefined }).requestPointerLock({ unadjustedMovement: true });
+    req?.catch((e: unknown) => {
+      if ((e as DOMException)?.name === 'NotSupportedError') (el.requestPointerLock() as unknown as Promise<void> | undefined)?.catch(() => {});
+    });
   }
 
   private onKeyUp = (e: KeyboardEvent) => {
