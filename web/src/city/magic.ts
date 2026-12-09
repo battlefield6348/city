@@ -39,8 +39,8 @@ function rng(key: string) {
 /** 照單號擺每棟蓋好的大樓頂上的尖塔、角樓、旗子與門旁的長旗。住宅（Suburban）本來就是斜屋頂，只插一面小旗。 */
 export type RoofPiece = Exclude<MagicPiece, 'lantern'>;
 
-export function magicDecor(layout: Pick<CityLayout, 'buildings' | 'districts'>): Record<RoofPiece, MagicItem[]> {
-  const out: Record<RoofPiece, MagicItem[]> = { spire: [], turret: [], turretRoof: [], banner: [], flag: [] };
+export function magicDecor(layout: Pick<CityLayout, 'buildings' | 'districts'>): Record<RoofPiece, (MagicItem & { key: string })[]> {
+  const out: Record<RoofPiece, (MagicItem & { key: string })[]> = { spire: [], turret: [], turretRoof: [], banner: [], flag: [] };
   const byKey = new Map(layout.districts.map((d) => [d.key, d]));
   for (const b of layout.buildings) {
     const d = byKey.get(b.districtKey);
@@ -55,15 +55,15 @@ export function magicDecor(layout: Pick<CityLayout, 'buildings' | 'districts'>):
     const r = rng(b.key);
     if (m.kit === 'suburban') {
       // 斜屋頂的屋脊插一面小三角旗（屋脊在模型頂）
-      out.flag.push({ x: b.x, y: size.height * p.sy, z: b.z, ry: r() * Math.PI * 2, sx: 0.35, sy: 0.35, sz: 0.35 });
+      out.flag.push({ key: b.key, x: b.x, y: size.height * p.sy, z: b.z, ry: r() * Math.PI * 2, sx: 0.35, sy: 0.35, sz: 0.35 });
       continue;
     }
     const roof = size.roof * p.sy;
     const w = Math.min(hx, hz) * 2 * SPIRE_FILL;
     // 尖塔照門轉、四邊對齊外牆
     const ry = p.rotY;
-    out.spire.push({ x: b.x, y: roof, z: b.z, ry, sx: w, sy: w * SPIRE_PITCH, sz: w });
-    if (b.builtFloors >= FLAG_FLOORS) out.flag.push({ x: b.x, y: roof + w * 2 * SPIRE_PITCH - 0.05, z: b.z, ry: r() * Math.PI * 2, sx: 0.6, sy: 0.6, sz: 0.6 });
+    out.spire.push({ key: b.key, x: b.x, y: roof, z: b.z, ry, sx: w, sy: w * SPIRE_PITCH, sz: w });
+    if (b.builtFloors >= FLAG_FLOORS) out.flag.push({ key: b.key, x: b.x, y: roof + w * 2 * SPIRE_PITCH - 0.05, z: b.z, ry: r() * Math.PI * 2, sx: 0.6, sy: 0.6, sz: 0.6 });
     if (b.builtFloors >= TURRET_FLOORS) {
       // 四角各一座六角角樓（兩節塔身加尖頂），貼著屋頂邊往內
       const s = Math.min(hx, hz) * 0.42;
@@ -73,8 +73,8 @@ export function magicDecor(layout: Pick<CityLayout, 'buildings' | 'districts'>):
       for (const [cx, cz] of [[-1, -1], [1, -1], [-1, 1], [1, 1]] as const) {
         const x = b.x + cx * inX;
         const z = b.z + cz * inZ;
-        for (let k = 0; k < segs; k++) out.turret.push({ x, y: roof + k * TURRET.h * s, z, ry: 0, sx: s, sy: s, sz: s });
-        out.turretRoof.push({ x, y: roof + segs * TURRET.h * s, z, ry: 0, sx: s, sy: s * 1.3, sz: s });
+        for (let k = 0; k < segs; k++) out.turret.push({ key: b.key, x, y: roof + k * TURRET.h * s, z, ry: 0, sx: s, sy: s, sz: s });
+        out.turretRoof.push({ key: b.key, x, y: roof + segs * TURRET.h * s, z, ry: 0, sx: s, sy: s * 1.3, sz: s });
       }
     }
     if (b.builtFloors >= BANNER_FLOORS) {
@@ -88,7 +88,7 @@ export function magicDecor(layout: Pick<CityLayout, 'buildings' | 'districts'>):
       const bry = Math.atan2(-n.z, n.x);
       for (const side of [-1, 1]) {
         const along = side * half * 0.62;
-        out.banner.push({ x: b.x + n.x * (off + 0.01) + t.x * along, y: roof - len - 0.05, z: b.z + n.z * (off + 0.01) + t.z * along, ry: bry, sx: s, sy: s, sz: (s * BANNER.w * 0.9) / BANNER.w });
+        out.banner.push({ key: b.key, x: b.x + n.x * (off + 0.01) + t.x * along, y: roof - len - 0.05, z: b.z + n.z * (off + 0.01) + t.z * along, ry: bry, sx: s, sy: s, sz: (s * BANNER.w * 0.9) / BANNER.w });
       }
     }
   }

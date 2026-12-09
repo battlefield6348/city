@@ -248,7 +248,7 @@ export const hitChance = (dist: number) => Math.max(0.15, Math.min(0.85, 0.97 - 
  * 下了車的警察每格要做什麼：target 是你（null 是你不在、例如死了）、onFoot 你在不在走路、car 他那台警車的位置。
  * 回傳往哪個方向跑（單位向量，不跑是 null）與要不要開槍；狀態（aim、return、aboard）直接改在 cop 上。
  */
-export function copThink(cop: Cop, target: Point | null, onFoot: boolean, car: Point, canSee: boolean, dt: number): { run: Point | null; fire: boolean } {
+export function copThink(cop: Cop, target: Point | null, onFoot: boolean, car: Point, canSee: boolean, dt: number, interval = FIRE_EVERY): { run: Point | null; fire: boolean } {
   if (cop.state === 'down' || cop.state === 'aboard') return { run: null, fire: false };
   const toCar = Math.hypot(car.x - cop.x, car.z - cop.z);
   const dist = target ? Math.hypot(target.x - cop.x, target.z - cop.z) : Infinity;
@@ -265,11 +265,11 @@ export function copThink(cop: Cop, target: Point | null, onFoot: boolean, car: P
   }
   cop.heading = angleTo(cop, target!);
   if (dist <= SHOOT_RANGE && canSee) {
-    if (cop.state !== 'aim') cop.t = FIRE_EVERY * 0.5; // 剛停下來先瞄一下
+    if (cop.state !== 'aim') cop.t = interval * 0.5; // 剛停下來先瞄一下
     cop.state = 'aim';
     cop.t -= dt;
     if (cop.t > 0) return { run: null, fire: false };
-    cop.t = FIRE_EVERY;
+    cop.t = interval;
     return { run: null, fire: true };
   }
   cop.state = 'run';

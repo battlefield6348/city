@@ -25,3 +25,9 @@ describe('巨人城的叫車輪盤（S233）', () => {
     expect(summonSlots(false, false)).toBe(SUMMON_SLOTS);
   });
 });
+
+it('魔法城只顯示飛天掃把，角色資格不會加回馬匹', () => {
+  for (const scout of [false, true]) {
+    expect(summonSlots(scout, false, false, false, true).map((slot) => slot.kind)).toEqual(['broom']);
+  }
+});

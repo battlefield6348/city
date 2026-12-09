@@ -5,14 +5,21 @@ import { computed, onBeforeUnmount, onMounted, ref, shallowRef, watch, nextTick 
 import { useRouter } from 'vue-router';
 import { api } from '@/api/client';
 import type { Team } from '@/api/types';
+import type { CityDeparture } from './cityEvents';
 import CitySeatMap from './CitySeatMap.vue';
 import { DEFAULT_SEAT } from './flight/cabin';
 import { FlightView, type Backdrop } from './flight/flightScene';
 import { phaseLabel, ROUTES, type FlightPhase, type FlightRoute } from './flight/route';
 
 // backdrop：起降時窗外畫城市（CityView 給城市場景的 flightBackdrop）；team：現在在哪座團隊城市（S225，null 是預設城市）
-// coach（S231 巨人城驛馬車站）：只列其他團隊的城市，沒有景點航線
-const props = defineProps<{ backdrop?: Backdrop; team: number | null; coach?: boolean }>();
+// 驛馬車站與魔法傳送門只列其他城市。
+const props = defineProps<{ backdrop?: Backdrop; team: number | null; departure: CityDeparture }>();
+const departures = {
+  airport: { title: '✈ IINI 機場 · 景點航線', description: '選一條航線，坐在靠窗位欣賞窗外。', leave: '離開航廈' },
+  coach: { title: '🐎 驛馬車站', description: '搭馬車前往其他團隊的城市（會重新載入）', leave: '離開車站' },
+  portal: { title: '魔法傳送門', description: '選擇要傳送到的城市（會重新載入）', leave: '離開傳送門' }
+};
+const departureInfo = computed(() => departures[props.departure]);
 
 // 飛往別隊城市（S225）：整頁重新載入那座城市（等於重新讀檔），不放航程動畫
 const router = useRouter();
@@ -92,27 +99,23 @@ onBeforeUnmount(() => {
 
 <template>
   <div class="flight" :class="{ flying: !!route }" data-testid="city-flight">
-    <div v-if="!route" class="flight-pick" role="dialog" :aria-label="coach ? '選擇要前往的城市' : '選擇景點航線'">
-      <template v-if="coach">
-        <h3>🐎 驛馬車站</h3>
-        <p class="flight-sub">搭馬車前往其他團隊的城市（會重新載入）</p>
-        <p v-if="!cities.length" class="flight-sub">目前沒有其他團隊的城市。</p>
-      </template>
-      <template v-else>
-        <h3>✈ IINI 機場 · 景點航線</h3>
-        <p class="flight-sub">選一條航線，坐在靠窗位欣賞窗外。</p>
+    <div v-if="!route" class="flight-pick" role="dialog" :aria-label="departure === 'airport' ? '選擇景點航線' : '選擇要前往的城市'">
+      <h3>{{ departureInfo.title }}</h3>
+      <p class="flight-sub">{{ departureInfo.description }}</p>
+      <p v-if="departure !== 'airport' && !cities.length" class="flight-sub">目前沒有其他團隊的城市。</p>
+      <template v-if="departure === 'airport'">
         <button v-for="r in ROUTES" :key="r.id" type="button" class="flight-route" :data-testid="`flight-route-${r.id}`" @click="route = r">
           <strong>{{ r.title }}</strong>
           <span>{{ r.blurb }}</span>
         </button>
       </template>
       <template v-if="cities.length">
-        <p v-if="!coach" class="flight-sub">飛往其他團隊的城市（會重新載入）</p>
+        <p v-if="departure === 'airport'" class="flight-sub">飛往其他團隊的城市（會重新載入）</p>
         <button v-for="c in cities" :key="c.id" type="button" class="flight-route" :data-testid="`flight-city-${c.id}`" @click="flyTo(c.id)">
           <strong>前往{{ c.name }}</strong>
         </button>
       </template>
-      <button type="button" class="flight-leave" @click="emit('close')">{{ coach ? '離開車站' : '離開航廈' }}（Esc）</button>
+      <button type="button" class="flight-leave" @click="emit('close')">{{ departureInfo.leave }}（Esc）</button>
     </div>
     <template v-else>
       <div ref="stage" class="flight-stage" />

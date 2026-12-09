@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { GUARD_SPAWN_MAX, GUARD_SPAWN_MIN, guardSpawnSpot, guardsFor } from './magicGuards';
+import { GUARD_SPAWN_MAX, GUARD_SPAWN_MIN, guardHitChance, guardSpawnSpot, guardsFor } from './magicGuards';
 
 const seq = (vals: number[]) => {
   let i = 0;
@@ -7,6 +7,12 @@ const seq = (vals: number[]) => {
 };
 
 describe('S229 魔法衛兵', () => {
+  it('衛兵近距離也會失準，遠距離與對掃把騎士更難命中', () => {
+    expect(guardHitChance(0, false)).toBeLessThanOrEqual(0.45);
+    expect(guardHitChance(8, false)).toBeLessThan(guardHitChance(2, false));
+    expect(guardHitChance(8, true)).toBeLessThan(guardHitChance(8, false));
+  });
+
   it('星數決定人數，最多 3 星', () => {
     expect([0, 1, 2, 3, 5].map(guardsFor)).toEqual([0, 2, 4, 6, 6]);
   });

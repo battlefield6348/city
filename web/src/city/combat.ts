@@ -23,7 +23,7 @@ export const isExplosive = (w: Weapon) => w === 'rocket' || w === 'grenade';
 /** 打得爛載具的（S74）：爆炸物，加上火神機砲（子彈先在開槍的人那邊累積，夠了才打爆，見 `wearDown`）。 */
 export const breaksVehicles = (w: Weapon) => isExplosive(w) || w === 'minigun';
 // 爆炸是什麼炸的（擊殺通知用；2026-11-25 使用者：所有爆炸、怪獸殺人都顯示火箭筒）：傷害照 w（火箭）算，死法照這個寫
-export const BLAST_CAUSES = ['beam', 'titan', 'shell', 'missile', 'blast'] as const;
+export const BLAST_CAUSES = ['beam', 'titan', 'shell', 'missile', 'blast', 'spell-lightning', 'spell-fire'] as const;
 export type BlastCause = (typeof BLAST_CAUSES)[number];
 const isBlastCause = (k: unknown): k is BlastCause => typeof k === 'string' && (BLAST_CAUSES as readonly string[]).includes(k);
 

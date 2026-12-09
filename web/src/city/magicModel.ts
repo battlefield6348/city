@@ -106,6 +106,7 @@ export interface MagicCity {
   root: THREE.Group;
   /** 每格：燈籠上下飄（t 是秒） */
   update(t: number): void;
+  collapse(shapes: ReadonlyMap<string, THREE.Matrix4 | null>): void;
   dispose(): void;
 }
 
@@ -150,7 +151,19 @@ export function makeMagicCity(layout: CityLayout, kit: MagicKit, plate: number):
     return mesh;
   };
   const decor = magicDecor(layout);
-  for (const part of Object.keys(decor) as RoofPiece[]) instanced(part, decor[part]);
+  const roofs = new Map<string, { mesh: THREE.InstancedMesh; index: number; base: THREE.Matrix4 }[]>();
+  for (const part of Object.keys(decor) as RoofPiece[]) {
+    const items = decor[part];
+    const mesh = instanced(part, items);
+    if (!mesh) continue;
+    items.forEach(({ key }, index) => {
+      const base = new THREE.Matrix4();
+      mesh.getMatrixAt(index, base);
+      const pieces = roofs.get(key) ?? [];
+      pieces.push({ mesh, index, base });
+      roofs.set(key, pieces);
+    });
+  }
 
   // 浮空燈籠：燈籠本身照色票、自己發暖光（emissiveMap 用同一張色票，玻璃與燭火最亮），外面一圈疊加的光暈
   const lanterns: Lantern[] = lanternsAt(lampPosts(layout));
@@ -260,6 +273,19 @@ export function makeMagicCity(layout: CityLayout, kit: MagicKit, plate: number):
   return {
     root,
     update,
+    collapse(shapes) {
+      const changed = new Set<THREE.InstancedMesh>();
+      for (const [key, shape] of shapes) {
+        for (const { mesh, index, base } of roofs.get(key) ?? []) {
+          mesh.setMatrixAt(index, shape ? m4.multiplyMatrices(shape, base) : base);
+          changed.add(mesh);
+        }
+      }
+      for (const mesh of changed) {
+        mesh.instanceMatrix.needsUpdate = true;
+        mesh.computeBoundingSphere();
+      }
+    },
     dispose() {
       root.removeFromParent();
       for (const o of owned) o.dispose();
@@ -442,4 +468,73 @@ export function glowMask(map: THREE.Texture | null): THREE.Texture | null {
   tex.colorSpace = THREE.SRGBColorSpace;
   glowMasks.set(map, tex);
   return tex;
+}
+
+/** 城市入口的紫色光門。放進城市群組，跟著佈局重建與釋放。 */
+export function makeMagicPortal(): THREE.Group {
+  const portal = new THREE.Group();
+  const pedestal = new THREE.Mesh(
+    new THREE.CylinderGeometry(2, 2.2, 0.26, 12),
+    new THREE.MeshStandardMaterial({ color: '#48405d', roughness: 0.86 })
+  );
+  pedestal.position.y = 0.13;
+  portal.add(pedestal);
+
+  const frame = new THREE.Mesh(
+    new THREE.TorusGeometry(1.55, 0.19, 12, 48),
+    new THREE.MeshStandardMaterial({ color: '#716091', emissive: '#663dc0', emissiveIntensity: 0.8 })
+  );
+  const light = new THREE.Mesh(
+    new THREE.TorusGeometry(1.36, 0.045, 8, 48),
+    new THREE.MeshBasicMaterial({ color: '#dfb8ff' })
+  );
+  const veil = new THREE.Mesh(
+    new THREE.CircleGeometry(1.37, 48),
+    new THREE.MeshBasicMaterial({ color: '#9955ef', transparent: true, opacity: 0.56, depthWrite: false, side: THREE.DoubleSide })
+  );
+  for (const part of [frame, light, veil]) part.position.y = 1.9;
+  portal.add(frame, light, veil);
+  return portal;
+}
+
+/** 原創競速飛天掃把。北向為柄尖，束枝和黃銅箍在尾端。 */
+export function makeFlyingBroom() {
+  const obj = new THREE.Group();
+  const frame = new THREE.Group();
+  frame.scale.setScalar(0.48);
+  obj.add(frame);
+  const seat = new THREE.Object3D();
+  seat.name = 'broom-seat';
+  seat.position.set(0, 0.32, -0.15);
+  frame.add(seat);
+  const wood = new THREE.MeshStandardMaterial({ color: '#603923', roughness: 0.48 });
+  const brass = new THREE.MeshStandardMaterial({ color: '#d8a255', metalness: 0.65, roughness: 0.3 });
+  const twigs = new THREE.MeshStandardMaterial({ color: '#80502c', roughness: 0.88 });
+  const handle = new THREE.Mesh(new THREE.TubeGeometry(new THREE.CatmullRomCurve3([
+    new THREE.Vector3(0, 0.24, -0.74), new THREE.Vector3(0, 0.28, -0.15),
+    new THREE.Vector3(0, 0.33, 0.62), new THREE.Vector3(0, 0.47, 1.05)
+  ]), 20, 0.045, 8), wood);
+  frame.add(handle);
+  for (let i = 0; i < 19; i++) {
+    const angle = i * 2.39996;
+    const radius = 0.045 * Math.sqrt(i);
+    const from = new THREE.Vector3(Math.cos(angle) * radius * 0.46, 0.24 + Math.sin(angle) * radius * 0.27, -0.52);
+    const to = new THREE.Vector3(Math.cos(angle) * radius, 0.21 + Math.sin(angle) * radius * 0.6, -1.19 + (i % 4) * 0.05);
+    const branch = new THREE.Mesh(new THREE.CylinderGeometry(0.009, 0.023, from.distanceTo(to), 5), twigs);
+    branch.position.copy(from).lerp(to, 0.5);
+    branch.quaternion.setFromUnitVectors(new THREE.Vector3(0, 1, 0), to.sub(from).normalize());
+    frame.add(branch);
+  }
+  for (const z of [-0.57, -0.68]) {
+    const collar = new THREE.Mesh(new THREE.TorusGeometry(0.09, 0.018, 8, 18), brass);
+    collar.position.set(0, 0.24, z);
+    frame.add(collar);
+  }
+  obj.traverse((part) => {
+    if (part instanceof THREE.Mesh) {
+      part.castShadow = true;
+      part.userData.own = true;
+    }
+  });
+  return { obj, rotor: new THREE.Object3D(), tail: new THREE.Object3D() };
 }

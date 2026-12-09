@@ -8,6 +8,11 @@ export const GUARD_SPAWN_EVERY = 1.2; // 不夠人時隔幾秒補一個（一個
 export const GUARD_SPAWN_MIN = 6; // 現身離你多遠（視線外優先）
 export const GUARD_SPAWN_MAX = 12;
 export const GUARD_PORTAL_SECONDS = 1.4; // 傳送光圈留多久
+export const GUARD_CAST_INTERVAL = 1.9;
+export const GUARD_HIT_RADIUS = 0.27;
+export const guardHitChance = (distance: number, riding: boolean) =>
+  Math.max(0.1, Math.min(0.45, 0.48 - distance * 0.028 - (riding ? 0.08 : 0)));
+
 export const GUARD_BOLT = '#9fdcff'; // 衛兵的光彈顏色（藍白；玩家的光彈是金色）
 export const GUARD_TRIES = 24;
 

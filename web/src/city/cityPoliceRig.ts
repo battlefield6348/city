@@ -11,13 +11,14 @@ export const NAVY = new THREE.Color('#1d3461');
 
 export const OLIVE = new THREE.Color('#4b5a2a'); // 軍綠（S126 軍隊）
 
-export type CopClip = 'run' | 'aim' | 'idle' | 'down';
+export type CopClip = 'run' | 'aim' | 'idle' | 'down' | 'ride';
 
-const COP_CLIPS: Record<CopClip, string> = { run: 'sprint', aim: 'holding-right-shoot', idle: 'idle', down: 'die' };
+const COP_CLIPS: Record<CopClip, string> = { run: 'sprint', aim: 'holding-right-shoot', idle: 'idle', down: 'die', ride: 'drive' };
 
 export type CopKit = { scene: THREE.Object3D; clips: THREE.AnimationClip[]; scale: number }[];
 
 export interface CopRig {
+  broom?: THREE.Group;
   root: THREE.Object3D;
   mixer: THREE.AnimationMixer;
   actions: Record<CopClip, THREE.AnimationAction>;
@@ -100,6 +101,26 @@ export function makeCopTemplate(scene: THREE.Object3D, soldier = false) {
     cap.traverse((o) => (o.castShadow = o instanceof THREE.Mesh));
     head.add(cap);
   }
+}
+
+/** 魔法兵使用深紫長袍、立領披肩與銀扣。 */
+export function makeMagicGuardTemplate(scene: THREE.Object3D) {
+  const violet = new THREE.Color('#473372');
+  scene.traverse((part) => {
+    if (!(part instanceof THREE.Mesh) || !part.name.startsWith('body-mesh')) return;
+    const material = (part.material as THREE.MeshStandardMaterial).clone();
+    if (material.map) material.map = policeTexture(material.map, violet);
+    part.material = material;
+  });
+  const torso = scene.getObjectByName('torso') ?? scene.getObjectByName('body');
+  if (!torso) return;
+  const cloak = new THREE.Mesh(
+    new THREE.CylinderGeometry(0.068, 0.115, 0.22, 12, 1, true, Math.PI * 0.17, Math.PI * 1.66),
+    new THREE.MeshLambertMaterial({ color: violet, side: THREE.DoubleSide })
+  );
+  cloak.position.set(0, -0.06, -0.015);
+  cloak.rotation.y = Math.PI;
+  torso.add(cloak);
 }
 
 // 賽博龐克城市的武裝特警（2026-12-02 使用者：不要太擬人的模型，用原本的 Q 版角色加客製裝備）：

@@ -39,13 +39,17 @@ export interface CityTheme {
   castle: boolean; // 魔法學院城外觀（S229，magic.ts／magicModel.ts）：屋頂尖塔、旗幟、浮空燈籠取代路燈、市政大樓換學院城堡
   paving: Paving | null; // 石板路（S229 外觀第二輪）：null 照原本的柏油、標線、斑馬線
   decor: Record<DecorKind, DecorModel> | null; // 行道樹、花台換別的模型（S229 魔法樹）；null 照 decor.ts 的 Kenney 圓錐樹
+  police: boolean; // 通緝與警力
+  broom: boolean; // 只使用單人飛天掃把
+  helicopters: boolean; // 私人直升機與停機坪
+  portal: boolean; // 以魔法傳送門取代高架、捷運與機場
   guards: boolean; // 魔法衛兵（S229）：警察換成穿長袍的衛兵，徒步、傳送光圈現身、施法；不派警車、警用直升機、警方戰鬥機（magicGuards.ts）
   extras: boolean; // 額外玩法與元素（S229）：false 時沒有野生 UFO、可駕駛 UFO、異世界廢車場、秘技變怪獸／巨人，C 輪盤沒有 UFO 格；魔法城只留基本步行探索
   wand: boolean; // 只有魔杖（S229）：沒有槍、手榴彈、刀，換武器輪盤只有魔杖；左鍵光彈、按住右鍵畫符（spells/wandSpell.ts）
 }
 
 const BASE: Omit<CityTheme, 'wall' | 'windowHomes' | 'windowLit' | 'windowGain' | 'lamps' | 'night' | 'clock' | 'rain' | 'sky' | 'green' | 'attractions' | 'accentTint' | 'accentGlow' | 'neon' | 'walled' | 'clear'> = {
-  wallTint: null, noWeather: false, base: true, home: true, club: true, traffic: true, castle: false, wand: false, extras: true, guards: false, paving: null, decor: null
+  wallTint: null, noWeather: false, base: true, home: true, club: true, traffic: true, castle: false, wand: false, extras: true, guards: false, police: true, helicopters: true, broom: false, portal: false, paving: null, decor: null
 };
 
 export const CITY_THEMES: Record<TeamTheme, CityTheme> = {
@@ -54,8 +58,8 @@ export const CITY_THEMES: Record<TeamTheme, CityTheme> = {
   cyberpunk: { ...BASE, wall: 0.32, windowHomes: 1, windowLit: 0.85, windowGain: 2.2, lamps: [[0.95, 0.77, 0.43], [0.39, 0.8, 0.83]], night: true, clock: 90, rain: 0.45, clear: false, sky: '#10303a', green: 0.82, attractions: false, accentTint: 1, accentGlow: 0.9, walled: false, neon: true },
   // S231 巨人城：固定 14:00 晴天、不放郊區景點；城牆、森林、中世紀建築等外觀在之後的小任務接上
   titan: { ...BASE, wall: 1, windowHomes: 0.75, windowLit: 0.55, windowGain: 1.1, lamps: [[1, 0.72, 0.38], [0.85, 0.9, 1]], night: false, clock: 840, rain: 0, clear: true, sky: null, green: 1, attractions: false, accentTint: 1, accentGlow: 0, walled: true, neon: false },
-  // S229 魔法學院城（2026-12-08 使用者）：只留市區與機場、沒有車流；固定 20:00（我定的）、不下雨雪；牆染成暖米色石頭、窗光燭火橘，天空往深靛藍混
-  magic: { ...BASE, clear: false, walled: false, wall: 0.78, wallTint: [1, 0.88, 0.7], windowHomes: 0.95, windowLit: 0.7, windowGain: 1.7, lamps: [[1, 0.66, 0.3], [1, 0.84, 0.52]], night: true, clock: 20 * 60, rain: 0, noWeather: true, sky: '#1c1a3c', green: 0.9, attractions: false, base: false, home: false, club: false, traffic: false, accentTint: 1, accentGlow: 0, neon: false, castle: true, wand: true, extras: false, guards: true,
+  // S229 魔法學院城（2026-12-08 使用者）：市區以傳送門連到其他城市、沒有車流；固定 20:00（我定的）、不下雨雪；牆染成暖米色石頭、窗光燭火橘，天空往深靛藍混
+  magic: { ...BASE, clear: false, walled: false, wall: 0.78, wallTint: [1, 0.88, 0.7], windowHomes: 0.95, windowLit: 0.7, windowGain: 1.7, lamps: [[1, 0.66, 0.3], [1, 0.84, 0.52]], night: true, clock: 20 * 60, rain: 0, noWeather: true, sky: '#1c1a3c', green: 0.9, attractions: false, base: false, home: false, club: false, traffic: false, accentTint: 1, accentGlow: 0, neon: false, castle: true, wand: true, extras: false, police: true, guards: true, helicopters: false, broom: true, portal: true,
     // 外觀第二輪（2026-12-08 使用者）：石板路（ambientCG CC0）、魔法樹（Quaternius CC0）；天上的蠟燭與貓頭鷹跟著 castle
     paving: { road: 'textures/stone-paving/cobblestone.jpg', walk: 'textures/stone-paving/flagstone.jpg', roadTile: 0.9, walkTile: 1.4, stone: '#6e6862', tint: '#d8cfc2' },
     decor: MAGIC_DECOR }

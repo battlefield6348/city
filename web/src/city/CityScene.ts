@@ -2,7 +2,7 @@ import { onHome } from './costco';
 import { HEAT_COOL, OVERHEAT_SECONDS, PLASMA_BLAST, heatUp, seekStep, smartAim } from './cyberArms';
 import { SpellFx, SpellInk } from './spellView'; // S229 魔杖
 import { castOf, COOLDOWN, HEAL_AMOUNT, SHIELD_CENTER_Y, SHIELD_SECONDS, shieldEntry, inkStep, inReach, isSelfSpell, MAX_SPELLS, packSpell, PUSH_SECONDS as SPELL_PUSH, pushDist, pushVector, spellRadius, SPELLS, spellSize, STUN_SECONDS as SPELL_STUN, type SpellKind, type SpellShot } from './spells/wandSpell';
-import { GUARD_BOLT, GUARD_PORTAL_SECONDS, GUARD_SPAWN_EVERY, guardsFor, guardSpawnSpot } from './magicGuards'; // S229 魔法衛兵
+import { GUARD_BOLT, GUARD_CAST_INTERVAL, GUARD_HIT_RADIUS, GUARD_PORTAL_SECONDS, GUARD_SPAWN_EVERY, guardHitChance, guardsFor, guardSpawnSpot } from './magicGuards'; // S229 魔法衛兵
 import type { Point as InkPoint } from './spells/recognizer';
 import {IncidentOcclusion} from './hop/incidentOcclusion';
 import {driftTarget,incidentFrame} from './hop/presentation';
@@ -172,7 +172,7 @@ import { MEDIEVAL_PARTS, medievalHall, medievalPlan, medievalShape, type Medieva
 import { FUTURE_VEHICLES, futureVehicle, PRIVATE_BIKE_ZONES } from './futureVehicles';
 import { airFlightAt, planPadFlight, timeAirFlight, type AirFlightLeg, type AirPad } from './airPads';
 import { makeFutureKatana } from './futureKatana';
-import { disposeMagicKit, glowMask, loadMagicKit, makeMagicCastle, makeMagicCity, pavedBoxes, pavedPlane, pavingTexture, type MagicCity, type MagicKit } from './magicModel';
+import { disposeMagicKit, glowMask, loadMagicKit, makeMagicCastle, makeMagicCity, makeMagicPortal, makeFlyingBroom, pavedBoxes, pavedPlane, pavingTexture, type MagicCity, type MagicKit } from './magicModel';
 import { CYBER_KIT_URL, cyberKit, disposeCyberKit, futureShopFacade, makeFutureCityHall, makeCyberCity, makeDropship, makeSkyCar, type CyberCity, type CyberKit } from './cyberpunkModel';
 import { DOOR_DIR, FLOOR_HEIGHT, MODELS, STACKS, doorSide, pickModel, type Kit as ModelKit, type ModelPlacement, type Side } from './model';
 import { cumulative, isGrand, MIN_FLOORS, relative, type Offset, type Rebuild } from './rebuild';
@@ -267,7 +267,7 @@ import { WeatherFx } from './weatherFx';
 import { disposeKit, disposeObject, dropModel, type KitMesh, loadMeshes } from './cityModelAssets';
 import { BARREL_FORWARD, fitWand, fitGun, GUN_MODELS, type GunKit, gunModel, type Held, HELD_OFFSET, MAG_DROP, makeBlade, placeHeld, RELOAD_RAISE, RELOAD_SHIFT, RELOAD_TILT, STAB_REACH, STAB_SECONDS, STAB_TILT, swapHeld, UP, VIEW_OFFSET, VIEW_SCALE, VIEW_SHRINK } from './cityHeldModel';
 import { makeResRig, RES_POSE, type ResKit, type ResRig } from './cityResidentRig';
-import { COP_AVATARS, type CopClip, type CopKit, type CopRig, makeCopRig, makeCopTemplate, makeSwatTemplate, NAVY, OLIVE, setCopPose, SWAT_AVATARS } from './cityPoliceRig';
+import { COP_AVATARS, type CopClip, type CopKit, type CopRig, makeCopRig, makeCopTemplate, makeMagicGuardTemplate, makeSwatTemplate, NAVY, OLIVE, setCopPose, SWAT_AVATARS } from './cityPoliceRig';
 import { BIKE_ACC, bodyRise, camberTilt, CAR_KIT_URL, CAR_LENGTH, CAR_SCALE, CAR_VARIANTS, carLift, carLook, type CarPart, type CarShape, fitAccessory, fitVehicle, hoverCar, hubRise, isHoverCar, KIT_SPOILER_W, KIT_WHEEL_D, KIT_WHEELS, type KitRim, onWheel, SHOWROOM_BODY, SHOWROOM_CARS, showroomCar, splitWheels, TAIWAN_CARS, VEHICLES } from './cityVehicleModel';
 import { CAR_SEAT, makeCockpit } from './cityCockpit';
 import { ACCENT_CELLS, accentTexture, DIM_MIX, dimInShader, seasonalGeometryCached, seriesGeometryCached } from './cityBuildingMaterial';
@@ -640,6 +640,7 @@ const HELI_ENTER = 0.9; // 離直升機多近按 F 上得去
 const HELI_EXIT = 0.6; // 下機站到機身左邊多遠
 // 追機鏡頭：在機尾後多遠（distance）、多高（height），離地面、屋頂至少 floor，看向機頭前 ahead、高 lookY 的地方
 const HOP_CAM = {distance:3.3,height:1.6,floor:.3,ahead:1,lookY:.35};
+const BROOM_AIM_CONE = Math.PI / 60; // 準心左右或上下最多輔助 3 度。
 const HELI_CAM = { distance: 3.2, height: 1.3, floor: 0.15, ahead: 2, lookY: 0.3 };
 const ROTOR_SPEED = 28; // 旋翼轉速（弧度／秒）
 const RIDE_PITCH = [-0.75, 1.2] as const; // 當乘客：往上看到快正上方（打天上的直升機）
@@ -1209,6 +1210,18 @@ function placeSeated(rig: Rig, s: { x: number; z: number; heading: number }, y: 
   rig.root.rotation.set(0, h, tilt); // XYZ：先繞自己的前後軸傾，再轉到車頭方向
 }
 
+/** 將坐姿的髖部對到掃把實際座位，轉彎或俯仰時也跟著柄走。 */
+function placeBroomRider(rig: Pick<Rig, 'root'>, broom: THREE.Group) {
+  const seat = broom.getObjectByName('broom-seat');
+  const hip = rig.root.getObjectByName('torso');
+  if (!seat || !hip) return;
+  rig.root.visible = true;
+  rig.root.position.copy(broom.position);
+  rig.root.quaternion.copy(broom.quaternion);
+  const target = seat.getWorldPosition(new THREE.Vector3());
+  rig.root.position.add(target.sub(hip.getWorldPosition(new THREE.Vector3())));
+}
+
 // 自己頭上的泡泡：0 大小的錨點（CSS2D 會把元素中心對到那一點），泡泡用 CSS 往上長
 function bubbleAnchor() {
   const el = document.createElement('div');
@@ -1585,6 +1598,7 @@ export class CityScene {
   private decorKit: DecorKit | null = null;
   // 賽博龐克主題（S225）：套件模型與整城的霓虹、招牌、飛行車（掛 scene 不在 city 群組，自己釋放）
   private cyberKit: CyberKit | null = null;
+  private magicPortal: Point | null = null;
   private magicKit: MagicKit | null = null; // S229 魔法學院城的 Castle Kit／Graveyard Kit 零件（主題 castle 才載）
   private magic: MagicCity | null = null; // S229 魔法學院城的屋頂尖塔、旗幟、浮空燈籠
   private futureMats: Record<Finish, THREE.Material> | null = null;
@@ -2864,6 +2878,7 @@ export class CityScene {
         this.copKit = all.map((g) => {
           const scale = AVATAR_HEIGHT / new THREE.Box3().setFromObject(g.scene).getSize(new THREE.Vector3()).y;
           if (cityRuntime.theme.neon) makeSwatTemplate(g.scene, g.animations, () => gunModel('rifle', 1, true, this.gunKit));
+          else if (cityRuntime.theme.guards) makeMagicGuardTemplate(g.scene);
           else makeCopTemplate(g.scene);
           return { scene: g.scene, clips: g.animations, scale };
         });
@@ -3048,7 +3063,7 @@ export class CityScene {
       if (npc) this.setPeer(npcKaijuId(id), NPC_KAIJU_NAME, AVATARS[0]!, npc);
       else if (this.peers.has(npcKaijuId(id))) this.removePeer(npcKaijuId(id));
     }
-    if (state.mode === 'orbit' || state.mode === 'off') return this.removePeer(id, false);
+    if (state.mode === 'orbit' || state.mode === 'off' || (!cityRuntime.theme.helicopters && !cityRuntime.theme.broom && state.mode === 'heli') || (cityRuntime.theme.broom && ['drive', 'carride', 'plane', 'planeride', 'ride', 'boat', 'boatride'].includes(state.mode))) return this.removePeer(id, false);
     // 別人開槍、打人也嚇到附近的居民（S53；火箭、手榴彈的爆炸走 boom）
     if (state.pose === 'shoot' || state.pose === 'punch') this.resThreats.push({ x: state.x, z: state.z, r: state.pose === 'shoot' ? SCARE.shot : SCARE.melee });
     let p = this.peers.get(id);
@@ -3146,11 +3161,12 @@ export class CityScene {
         this.scene.add(p.plane.obj);
       }
     } else if (state.mode === 'heli') {
-      // 別人開的直升機（S35）：每個人自己城裡停機坪上那台不同步（shortcut），這裡只畫正在開的
-      this.dropPeerRig(p);
+      // 遠端飛行只畫正在使用的載具。魔法城也顯示掃把上的騎士。
+      if (cityRuntime.theme.broom) this.loadPeerRig(id, p, avatar);
+      else this.dropPeerRig(p);
       this.dropPeerCar(p);
       if (!p.heli) {
-        p.heli = cityRuntime.theme.neon ? makeSkyCar() : makeHeli(this.aircraft?.heli);
+        p.heli = cityRuntime.theme.broom ? makeFlyingBroom() : cityRuntime.theme.neon ? makeSkyCar() : makeHeli(this.aircraft?.heli);
         p.heli.obj.rotation.order = 'YXZ';
         this.scene.add(p.heli.obj);
       }
@@ -3360,6 +3376,7 @@ export class CityScene {
 
   // 別人不開了：自己城裡的直升機搬到他畫出來的最後位置
   private takeHeliFrom(p: Peer) {
+    if (cityRuntime.theme.broom) return;
     const h = this.heli;
     if (!h || this.piloting) return;
     h.state = this.peerHeliState(p);
@@ -3452,7 +3469,7 @@ export class CityScene {
         // 騎摩托車、坐後座（S43）的動作照模式給：carride 的封包不帶動作，照 p.state.pose 會每格 idle／pillion 來回重設（審查抓到）
         clearSwimPose(p.rig.root);
         clearLeviSpin(p.rig.root);
-        setPose(p.rig, p.state.mode === 'drive' ? (isScooter(p.car?.variant ?? p.state.variant) ? 'idle' : isChair(p.car?.variant ?? p.state.variant) ? 'pillion' : 'ride') : p.state.mode === 'carride' ? 'pillion' : p.state.pose); // 滑板車（S158）站著騎、辦公椅（S163）坐著
+        setPose(p.rig, p.state.mode === 'drive' ? (isScooter(p.car?.variant ?? p.state.variant) ? 'idle' : isChair(p.car?.variant ?? p.state.variant) ? 'pillion' : 'ride') : p.state.mode === 'carride' ? 'pillion' : p.state.mode === 'heli' && cityRuntime.theme.broom ? 'ride' : p.state.pose); // 滑板車（S158）站著騎、辦公椅（S163）坐著
         p.rig.mixer.update(this.animDt(p.rig, p.rig.root.position, dt));
         if (p.state.mode === 'walk' && p.state.pose !== 'die' && this.world.floatingAt(p.shown, ground + p.lift)) applySwimPose(p.rig.root, Math.hypot(p.motion.x, p.motion.z) > 0.05, (p.state.swim?.drowning ?? 0) > 0, Date.now()/1000);
         poseRite(p.rig.root, p.state.rite, Date.now() / 1000);
@@ -3577,7 +3594,9 @@ export class CityScene {
       }
       if (helm) p.tag.visible = false;
       // 別人手上的槍（S35-3）
-      const gun = p.rig && p.state.mode === 'walk' && p.state.pose !== 'die' && !helm && !peerPig ? p.state.gun : null;
+      const gun = p.rig && cityRuntime.theme.broom && p.state.mode === 'heli'
+        ? 'pistol'
+        : p.rig && p.state.mode === 'walk' && p.state.pose !== 'die' && !helm && !peerPig ? p.state.gun : null;
       p.held = swapHeld(this.scene, p.held, gun, cityRuntime.theme.neon, this.gunKit, cityRuntime.theme.wand ? { kit: this.wandKit } : undefined);
       if (p.held && p.rig) placeHeld(p.held.obj, p.rig.root);
       if (p.car) {
@@ -3610,6 +3629,10 @@ export class CityScene {
         p.heli.obj.rotation.set(0, heading, 0);
         p.heli.rotor.rotation.y += ROTOR_SPEED * dt;
         p.heli.tail.rotation.x += ROTOR_SPEED * 1.5 * dt;
+        if (cityRuntime.theme.broom && p.rig) {
+          placeBroomRider(p.rig, p.heli.obj);
+          if (p.held) placeHeld(p.held.obj, p.rig.root);
+        }
       }
       if (p.kaiju) {
         p.kaiju.root.position.set(x, ground, z);
@@ -3901,8 +3924,8 @@ export class CityScene {
     this.addUnderpasses(this.worldGeometry.unders);
     // 環城高架（S35）：城市夠大才蓋；走路、開車的範圍擴到高架外緣，空地由 keepOnRoad 每步推回路面（不用方框，見 highway.ts）
     // 遊玩模式關閉（S52）時不蓋：高架、橫貫線、交流道指示牌、機場都是玩法用的，只畫單轉成的城市
-    // 巨人城（S231）不蓋：機場、軍事基地跟著沒有，換城改在城門旁的驛馬車站
-    this.worldGeometry.highway = PLAY && !cityRuntime.theme.walled ? highwayFor(layout) : null;
+    // 巨人城用驛馬車站、魔法城用傳送門；這兩個主題都跳過高架、捷運及機場。
+    this.worldGeometry.highway = PLAY && !cityRuntime.theme.walled && !cityRuntime.theme.portal ? highwayFor(layout) : null;
     if (this.worldGeometry.highway) {
       this.worldGeometry.walkArea = this.worldGeometry.highway.outer;
       // 落在地下道坑道、路口下層的橋墩不放（橋墩從地面畫起、方框不分高低，會浮在坑道上又擋住坑道）
@@ -3970,6 +3993,20 @@ export class CityScene {
     }
     // 郊區（S38）：範圍擴到郊區外框，能不能去由 keep 每步判斷；建築擋人、擋車
     this.worldGeometry.cityArea = walkBounds(layout);
+    if (cityRuntime.theme.portal) {
+      const at = { x: 0, z: this.worldGeometry.cityArea.maxZ - 0.5 };
+      this.magicPortal = at;
+      const portal = makeMagicPortal();
+      portal.position.set(at.x, this.world.groundAt(at, 0), at.z);
+      this.city.add(portal);
+      const label = document.createElement('div');
+      label.className = 'city-sign';
+      label.textContent = '魔法傳送門';
+      const sign = new CSS2DObject(label);
+      sign.position.set(at.x, SIGN_Y, at.z);
+      this.city.add(sign);
+      this.signs.push(sign);
+    }
     // 遊玩模式關閉（S52）：只畫單轉成的城市，郊區、停機坪、小飛機、武器店、販賣機都不放
     if (!PLAY) {
       this.rebakePixel();
@@ -4087,7 +4124,7 @@ export class CityScene {
     this.worldGeometry.driveBoxes.push(...cafeWalls);
     this.worldGeometry.driveBoxes.push(...siteBoxes(suburbs, 0, 'drive'), ...homeBoxes(this.worldGeometry.home, 0, 'drive'));
     this.worldGeometry.driveBoxes.push(...deckBoxes(suburbs.bikeway)); // 觀海平台（S158）擋車，人走得上去
-    this.parkTrackBikes(suburbs);
+    if (!cityRuntime.theme.broom) this.parkTrackBikes(suburbs);
     this.placeSuburbs();
     if (this.homePigPen && this.homePigPenView) {
       const p = this.homePigPen.center;
@@ -5435,6 +5472,7 @@ export class CityScene {
 
   // F：開車時下車；走路時上最近的那台車（開著的、停著的都行），那台車離開車流
   private toggleCar() {
+    if (cityRuntime.theme.broom) return;
     if (this.driving && this.racing()) return; // 比賽中不能下車（S88-4）
     // 郊區公路上原本不能下車（S38）；2026-11-03 起走路不限範圍、2026-12-02 使用者回報我的車下不了車，改成哪裡都能下
     if (this.driving) return this.getOut(true);
@@ -5527,7 +5565,7 @@ export class CityScene {
       const cleaning = this.cleanHint();
       const rw = this.railWalk;
       const t = rw?.kind === 'train' ? trainsAt(this.activeRail!, this.railClock())[rw.k] : null;
-      hint = this.cbPilot ? 'combiner-pilot' : this.cbRun ? 'combiner-run' : this.seaPilot ? 'sea-monster' : this.atHelm ? 'warship-steer' : this.aaGun ? 'aa-gun' : this.seaCombat?.active ? 'gunnery' : !this.warship && this.seaCombat?.near(this.eye, this.feet()) ? 'cannon' : this.interior ? this.roomHint() : this.atDoor('helm') ? 'warship-helm' : this.atDoor('turret') ? 'warship-load' : this.atDoor('aa') ? 'warship-aa' : this.armyRide ? (this.armyRide.kind === 'jet' ? 'army-fly' : 'army-drive') : rw ? (rw.kind === 'station' ? (this.openTrainAt(rw.st) !== null ? 'board' : this.activeRail?.stations[rw.st]?.transfer ? 'transfer' : 'platform') : t && doorsOpen(t) > 0 ? 'train-stop' : null) : this.boating ? 'boating' : this.nearBoat() || this.nearPeerBoat() ? 'boat' : this.flying ? 'flying' : this.nearPlane() ? 'plane' : this.piloting ? 'pilot' : this.riding ? (this.riding.kind === 'car' ? 'carride' : 'ride') : this.nearHeli() || this.nearPeerHeli() ? 'heli' : this.nearPeerPlane() ? 'plane' : this.sweeping ? null : this.nearSpringBoard() ? 'spring-board' : (this.inOfficeRoom && !this.driving && atOfficeExit(this.eye) && !this.lying() ? 'office-exit' : this.inOfficeRoom && !this.driving && atClubSwitch(this.eye) ? 'office-screen' : this.inOfficeRoom && !this.driving && atBar(this.eye) && this.blackoutAt === null ? 'office-bar' : !this.inOfficeRoom && atOfficeDoor(this.officeAt, this.eye) ? 'office-door' : null) ?? this.costcoOrHomeHint() ?? (this.nearCityHall() ? 'civic' : null) ?? (this.nearLab() ? 'lab' : null) ?? (this.cbPadHere() ? (this.cbRole ? 'combiner-wait' : 'combiner-pad') : null) ?? (this.nearGate() ? 'terminal' : this.nearCoach() ? 'coach' : this.nearCityGate() !== null ? 'city-gate' : null) ?? (this.leisureHere()?.kind === 'gossip' ? 'gossip' : null) ?? (cleaning ? cleaning : this.lying() ? 'lying' : this.loungerHere() ? (this.loungerHere()!.kind === 'lie' ? 'lounge' : this.inOfficeRoom ? 'office-seat' : 'cafe-seat') : this.riteSpot() ? `rite-${this.riteSpot()!.id}` : this.nearTemple() ? 'temple' : this.tower ? null : this.driving ? (isChair(this.driving.car.variant) ? 'chair' : 'drive') : this.nearPeerCar() || this.nearestCar() || this.nearCruiser() || this.nearArmyUnit() ? 'enter' : this.nearStation() ? 'station' : null);
+      hint = this.cbPilot ? 'combiner-pilot' : this.cbRun ? 'combiner-run' : this.seaPilot ? 'sea-monster' : this.atHelm ? 'warship-steer' : this.aaGun ? 'aa-gun' : this.seaCombat?.active ? 'gunnery' : !this.warship && this.seaCombat?.near(this.eye, this.feet()) ? 'cannon' : this.interior ? this.roomHint() : this.atDoor('helm') ? 'warship-helm' : this.atDoor('turret') ? 'warship-load' : this.atDoor('aa') ? 'warship-aa' : this.armyRide ? (this.armyRide.kind === 'jet' ? 'army-fly' : 'army-drive') : rw ? (rw.kind === 'station' ? (this.openTrainAt(rw.st) !== null ? 'board' : this.activeRail?.stations[rw.st]?.transfer ? 'transfer' : 'platform') : t && doorsOpen(t) > 0 ? 'train-stop' : null) : this.boating ? 'boating' : this.nearBoat() || this.nearPeerBoat() ? 'boat' : this.flying ? 'flying' : this.nearPlane() ? 'plane' : this.piloting ? 'pilot' : this.riding ? (this.riding.kind === 'car' ? 'carride' : 'ride') : this.nearHeli() || this.nearPeerHeli() ? 'heli' : this.nearPeerPlane() ? 'plane' : this.sweeping ? null : this.nearSpringBoard() ? 'spring-board' : (this.inOfficeRoom && !this.driving && atOfficeExit(this.eye) && !this.lying() ? 'office-exit' : this.inOfficeRoom && !this.driving && atClubSwitch(this.eye) ? 'office-screen' : this.inOfficeRoom && !this.driving && atBar(this.eye) && this.blackoutAt === null ? 'office-bar' : !this.inOfficeRoom && atOfficeDoor(this.officeAt, this.eye) ? 'office-door' : null) ?? this.costcoOrHomeHint() ?? (this.nearCityHall() ? 'civic' : null) ?? (this.nearLab() ? 'lab' : null) ?? (this.cbPadHere() ? (this.cbRole ? 'combiner-wait' : 'combiner-pad') : null) ?? (this.nearGate() ? 'terminal' : this.nearCoach() ? 'coach' : this.nearMagicPortal() ? 'magic-portal' : this.nearCityGate() !== null ? 'city-gate' : null) ?? (this.leisureHere()?.kind === 'gossip' ? 'gossip' : null) ?? (cleaning ? cleaning : this.lying() ? 'lying' : this.loungerHere() ? (this.loungerHere()!.kind === 'lie' ? 'lounge' : this.inOfficeRoom ? 'office-seat' : 'cafe-seat') : this.riteSpot() ? `rite-${this.riteSpot()!.id}` : this.nearTemple() ? 'temple' : this.tower ? null : this.driving ? (isChair(this.driving.car.variant) ? 'chair' : 'drive') : this.nearPeerCar() || this.nearestCar() || this.nearCruiser() || this.nearArmyUnit() ? 'enter' : this.nearStation() ? 'station' : null);
     }
     const bay = this.inCarModBay();
     if (bay !== this.carModBayOn) {
@@ -5678,13 +5716,14 @@ export class CityScene {
     if (!this.wheel && !this.pingWheel) this.look.enabled = true;
     this.events.summonWheel?.(false, null);
     if (!choose) return;
-    const kind = summonSlot(sw.dx, sw.dy, summonSlots(this.scoutKit, cityRuntime.theme.walled, cityRuntime.theme.extras));
+    if (cityRuntime.theme.broom) return this.summonBroom();
+    const kind = summonSlot(sw.dx, sw.dy, summonSlots(this.scoutKit, cityRuntime.theme.walled, cityRuntime.theme.extras, cityRuntime.theme.helicopters, cityRuntime.theme.broom));
     if (!kind) return this.summonCar(cityRuntime.theme.walled ? HORSE_VARIANT : this.myVehicle); // 巨人城（S233）只有馬
     if (kind === 'moto') return this.summonCar(this.myMoto); // S226 我的機車
     if (kind === 'horse') return this.summonCar(HORSE_VARIANT); // 調查兵團（S197）：叫一匹馬到身旁，F 騎上去
     if (kind === 'ufo') return this.enterPilotUfo(false); // 叫出玩家可駕駛的 UFO（自由飛行＋按 R 噴射躍遷 AI 城市）
     if (kind === 'car' || kind === 'supercar') return this.summonCar(VEHICLES.indexOf(kind === 'car' ? randomCar() : 'supercar'));
-    this.summonSpecial(kind);
+    if (kind !== 'broom') this.summonSpecial(kind);
   }
 
   private emitLaborStatus() {
@@ -6205,7 +6244,8 @@ export class CityScene {
 
   // 叫特殊載具（S144）：直升機、飛機、坦克、戰鬥機都只有固定那幾台，叫來放到身旁就直接坐上去——
   // 直升機不是主機的話停著會被主機的位置（hl）拉回停機坪，所以不停著等你按 F；坦克、戰鬥機借基地停著的那台，下車照舊開回基地
-  private summonSpecial(kind: Exclude<SummonKind, 'car' | 'supercar' | 'horse' | 'moto' | 'ufo'>) {
+  private summonSpecial(kind: Exclude<SummonKind, 'car' | 'supercar' | 'horse' | 'moto' | 'ufo' | 'broom'>) {
+    if (kind === 'heli' && !cityRuntime.theme.helicopters) return;
     const now = performance.now() / 1000;
     if (this.summonBlocked()) return this.events.summon?.('blocked');
     const left = this.summonAt + SUMMON_COOLDOWN - now;
@@ -6248,7 +6288,25 @@ export class CityScene {
     this.events.summon?.('ride');
   }
 
+  private summonBroom() {
+    if (this.summonBlocked()) return this.events.summon?.('blocked');
+    const spot = this.summonSpot({ len: 1.2, w: 0.28 });
+    if (!spot) return this.events.summon?.('full');
+    if (this.heli) dropModel(this.scene, this.heli.obj);
+    const model = makeFlyingBroom();
+    model.obj.rotation.order = 'YXZ';
+    this.scene.add(model.obj);
+    this.heli = { ...model, state: {
+      x: spot.x, y: this.world.groundAt(spot, 0), z: spot.z, heading: this.avatar?.root.rotation.y ?? 0,
+      vx: 0, vz: 0, vy: 0, spin: 0, roll: 0
+    }, spin: 0, wreck: null, parked: false };
+    this.boardHeli();
+    this.updateWalkBoxes();
+    this.events.summon?.('ride');
+  }
+
   private summonCar(v: number) {
+    if (cityRuntime.theme.broom) return;
     const tr = this.traffic?.state;
     const now = performance.now() / 1000;
     if (!tr || this.summonBlocked()) return this.events.summon?.('blocked');
@@ -6892,7 +6950,7 @@ export class CityScene {
     return members;
   }
   private initHop() {
-    if(!this.layout)return;
+    if (cityRuntime.theme.broom || !this.layout) return;
     const graph=roadGraph(this.layout,this.worldGeometry.highway,this.worldGeometry.suburbs,this.worldGeometry.leisure);
     if(this.hop?.world.graph.signature===graph.signature)return;
     const interrupted=this.hopView().ride;
@@ -7223,7 +7281,7 @@ export class CityScene {
 
   /** 不是主機：照主機的車流校正（照編號原地改，車的 InstancedMesh 不用重建；自己正在開的不動）。 */
   applyTraffic(data: unknown) {
-    if (this.trafficHost || !this.traffic) return;
+    if (cityRuntime.theme.broom || this.trafficHost || !this.traffic) return;
     const tr = this.traffic.state;
     const got = unpackTraffic(data, tr, this.traffic.roads, CAR_VARIANTS);
     if (!got) return;
@@ -7277,6 +7335,7 @@ export class CityScene {
   /** 主機：處理別的分頁送來的搶車、撞車、停車（找不到那台、是自己正在開的就不理）。 */
   applyTrafficEvent(data: unknown, from: number) {
     const e = parseTrafficEvent(data, CAR_VARIANTS);
+    if (cityRuntime.theme.broom && e?.k !== 'npc') return;
     const tr = this.traffic?.state;
     if (e?.k === 'npc') {
       // 打倒居民（S53）：打的人要在射程內
@@ -7560,7 +7619,7 @@ export class CityScene {
   // 佈局變了重新放藏槍點的槍（S35-2）：不在 city 群組，自己釋放
   // 停機坪（S35）：屋頂最高那棟的屋頂中央畫停機坪（在 city 群組，重建時一起清）；直升機第一次才放上去，之後停在哪就在哪
   private placeHeli(layout: CityLayout) {
-    if (cityRuntime.theme.walled) return; // 巨人城（S233）沒有直升機
+    if (cityRuntime.theme.walled || !cityRuntime.theme.helicopters) return;
     this.skyCarAssist = null;
     this.roofSkyPad = null;
     const pad = helipadBuilding(layout);
@@ -7624,7 +7683,7 @@ export class CityScene {
       this.scene.add(next.obj);
       Object.assign(cur, next);
     };
-    if (this.heli && !cityRuntime.theme.neon) swap(this.heli, makeHeli(k.heli)); // AI 城是飛天車，不換
+    if (this.heli && !cityRuntime.theme.neon && !cityRuntime.theme.broom) swap(this.heli, makeHeli(k.heli)); // AI 城是飛天車，不換
     if (this.plane) swap(this.plane, makeSmallPlane(k.plane));
   }
 
@@ -7640,12 +7699,13 @@ export class CityScene {
 
   // 停著（含殘骸）的直升機擋人、擋車的方框；在飛、自己在開時 null
   private parkedHeliBox(r: number): Box | null {
+    if (cityRuntime.theme.broom) return null;
     const h = this.heli;
     return h && h.parked ? heliBox(h.state, r) : null;
   }
 
   /** 直升機被擊落（S35）：殘骸燒黑往下掉、HELI_RESPAWN 秒後停機坪上換一台新的；自己在開的話人也陣亡。 */
-  private shootDownHeli(kill: Kill = { by: null, how: 'crash' }) {
+  private shootDownHeli(kill: Kill = { by: null, how: cityRuntime.theme.broom ? 'broom-crash' : 'crash' }) {
     const h = this.heli;
     if (!h || h.wreck !== null) return;
     h.wreck = HELI_RESPAWN;
@@ -7745,7 +7805,7 @@ export class CityScene {
     this.skyCarAssist = null;
     const s = this.heli!.state;
     if (!grounded(s, this.heliFloor)) {
-      if (!cityRuntime.theme.neon) this.bailOut(s);
+      if (!cityRuntime.theme.neon && !cityRuntime.theme.broom) this.bailOut(s);
       return;
     }
     this.piloting = false;
@@ -7988,6 +8048,7 @@ export class CityScene {
         mesh.computeBoundingSphere();
       }
     }
+    this.magic?.collapse(shapes);
     for (const p of this.props) p.visible = !this.dimmed.has(p.userData.owner) && !this.collapses.has(p.userData.owner); // 起重機、旗子跟著倒
     // 城外地標：整組照倒塌形狀壓扁（群組的父層是單位矩陣，形狀是世界座標），長回來就放回原本的矩陣
     for (const [key, shape] of shapes) {
@@ -10112,6 +10173,7 @@ export class CityScene {
 
   // 別人在開的直升機（S35：同時只有一台，有人在開時自己城裡那台藏起來）
   private peerPilot(): [number, Peer] | null {
+    if (cityRuntime.theme.broom) return null;
     for (const e of this.peers) if (e[1].state.mode === 'heli') return e;
     return null;
   }
@@ -10300,6 +10362,7 @@ export class CityScene {
 
   /** 車流主機送的直升機狀態（S35）：[x, y, z, heading, 是不是殘骸]；給晚進城的人、沒人在開時對齊。 */
   heliSync(): [number, number, number, number, 0 | 1] | null {
+    if (cityRuntime.theme.broom) return null;
     const s = this.heli?.state;
     if (!s) return null;
     const r2 = (n: number) => Math.round(n * 100) / 100;
@@ -10308,12 +10371,13 @@ export class CityScene {
 
   /** 不是主機：照主機的直升機狀態（自己或別人在開時不理，那時以開的人為準）。 */
   applyHeli(data: unknown) {
+    if (cityRuntime.theme.broom) return;
     const h = this.heli;
     if (!h || this.aboard || this.peerPilot() || !Array.isArray(data) || data.length !== 5) return;
     if (!data.every((n) => typeof n === 'number' && Number.isFinite(n) && Math.abs(n) < 10000)) return;
     const [x, y, z, heading, wreck] = data as number[];
     if (!wreck && h.wreck !== null) {
-      const pad = this.layout && helipadBuilding(this.layout);
+      const pad = !cityRuntime.theme.broom && this.layout && helipadBuilding(this.layout);
       if (pad) this.spawnHeli(pad);
     } else if (wreck && h.wreck === null) this.shootDownHeli();
     Object.assign(this.heli!.state, { x, y, z, heading });
@@ -10561,7 +10625,11 @@ export class CityScene {
     const touches = new Set(this.skyCarTouch.values());
     const throttle = Math.sign(fw + Number(touches.has('forward')) - Number(touches.has('back')));
     const yaw = Math.sign(-st + Number(touches.has('left')) - Number(touches.has('right')));
-    const vertical = Math.sign(lift + Number(touches.has('up')) - Number(touches.has('down')));
+    let vertical = Math.sign(lift + Number(touches.has('up')) - Number(touches.has('down')));
+    if (this.onBroom && !vertical && (throttle || yaw) && dt > 0) {
+      const hover = this.heliFloor(h.state) + 0.32;
+      vertical = Math.min(1, Math.max(0, (hover - h.state.y) / (HELI_CLIMB * dt)));
+    }
     const assist = this.skyCarAssist;
     if (assist && !throttle && !yaw && !vertical) {
       const pose = airFlightAt(assist.legs, assist.elapsed + dt);
@@ -10619,7 +10687,7 @@ export class CityScene {
     if (!h) return;
     if (h.wreck !== null) {
       h.wreck -= dt;
-      const pad = this.layout && helipadBuilding(this.layout);
+      const pad = !cityRuntime.theme.broom && this.layout && helipadBuilding(this.layout);
       if (h.wreck <= 0 && pad) return this.spawnHeli(pad);
     }
     // 別人在開：同時只有一台，自己城裡這台藏起來、不動也不擋（他不開了再搬到他最後的位置，見 setPeer）
@@ -10666,6 +10734,11 @@ export class CityScene {
     h.obj.position.set(s.x, s.y, s.z);
     const forward = s.vx * Math.sin(s.heading) + s.vz * Math.cos(s.heading);
     h.obj.rotation.set((forward / HELI_SPEED) * HELI_TILT, s.heading, s.roll);
+    if (cityRuntime.theme.broom && this.piloting && this.avatar) {
+      setPose(this.avatar, 'ride');
+      this.avatar.mixer.update(dt);
+      placeBroomRider(this.avatar, h.obj);
+    }
   }
 
   /** 走路站在哪座聖地的平台上（S38-2 起有儀式的才算）。 */
@@ -11287,7 +11360,7 @@ export class CityScene {
   // 換彈匣（R，或彈匣打空時自動）：RELOAD 秒後補滿（備彈無限，S73），期間不能開槍
   private startReload() {
     const gun = this.weapon;
-    if (!isGun(gun) || this.reloading || !this.canShoot() || (this.ammo[gun] ?? 0) >= MAG[gun]) return;
+    if (!isGun(gun) || (cityRuntime.theme.wand && gun === 'pistol') || this.reloading || !this.canShoot() || (this.ammo[gun] ?? 0) >= MAG[gun]) return;
     this.cancelGrenade();
     this.reloading = { gun, done: performance.now() / 1000 + RELOAD[gun] };
     this.emitWeapon();
@@ -11317,14 +11390,18 @@ export class CityScene {
 
   // 能打人、被打的狀態：走路中（不是開車、飛行、看面板、死掉）
   // 搭電梯、空中（S36）不能打也不會被打；頂樓可以（2026-11-03 使用者要求：頂樓也能跑跳、開槍）
-  private canFight() {
-    return !this.kaiju && !this.cbRun && this.mode === 'walk' && !this.driving && !this.inVehicle && !this.flight && !this.paused && this.dead === null && (!this.tower || this.tower.phase === 'roof') && !this.inSanctuary() && !this.inOfficeRoom && !this.inHall; // OFFICE（S162）全年齡：裡面不能打、也不會被打
+  private get onBroom() {
+    return cityRuntime.theme.broom && this.piloting;
+  }
+
+  private canFight(allowBroom = false) {
+    return !this.kaiju && !this.cbRun && this.mode === 'walk' && !this.driving && (!this.inVehicle || (allowBroom && this.onBroom)) && !this.flight && !this.paused && this.dead === null && (!this.tower || this.tower.phase === 'roof') && !this.inSanctuary() && !this.inOfficeRoom && !this.inHall; // OFFICE（S162）全年齡：裡面不能打、也不會被打
   }
 
   // 能開槍、換槍、換彈匣：能打的時候，或在汽車機車上（被打照舊只看 canFight：車上只怕打得爛車的武器）
   private canShoot() {
     if (this.seaCombat?.active || this.boating || this.seaPilot || this.racing() || this.kaiju) return false; // 比賽中不能開槍（S88-4）；怪獸用吐息（S126）
-    return this.canFight() || (this.inCar && this.mode === 'walk' && !this.flight && !this.paused && this.dead === null && !this.inSanctuary());
+    return this.canFight(true) || (this.inCar && this.mode === 'walk' && !this.flight && !this.paused && this.dead === null && !this.inSanctuary());
   }
 
   // 站在郊區平台上（S38）：安全區，不能打、不會受傷、車撞不到
@@ -11351,7 +11428,7 @@ export class CityScene {
   private attack() {
     if (this.lying()) return; // 躺椅上（S132）不出手；照樣打得到你，起身才能還手
     if (this.rushAttack()) return; // PS5 搶購賽（S180）：手上有道具就用道具
-    if (this.inCar) {
+    if (this.inCar || this.onBroom) {
       if (isGun(this.weapon)) this.shoot(this.weapon); // 車上只能開槍，拳頭小刀不理
       return;
     }
@@ -11413,9 +11490,18 @@ export class CityScene {
     this.resThreats.push({ x: this.eye.x, z: this.eye.z, r: SCARE.shot }); // 槍聲嚇到附近的居民（S53）
     const { range } = WEAPONS[gun];
     const { origin, dir } = this.aimRay();
-    // AI 城（2026-12-03 使用者）：智慧步槍的子彈轉向準心附近的目標（中間被牆擋就照原本的準心）
-    if (cityRuntime.theme.neon && gun === 'rifle') {
-      const t = smartAim(origin, dir, this.cyberTargets(), range);
+    const broomRiders = wand ? [...this.peers].flatMap(([id, p]) =>
+      p.state.mode === 'heli' ? [{ id, x: p.shown.x, y: this.world.groundAt(p.shown, p.state.level ?? undefined) + p.lift + 0.12, z: p.shown.z }] : []
+    ) : [];
+    const flyingWand = wand && this.onBroom;
+    // 航空施法只輕微修正空中目標，遮住時維持原本的準心方向。
+    if (flyingWand || (cityRuntime.theme.neon && gun === 'rifle')) {
+      const targets = flyingWand ? [
+        ...broomRiders,
+        ...this.copTargets().filter((p) => this.world.groundAt(p, 0) + 0.04 < p.y),
+        ...this.peerCopTargets().filter((p) => this.world.groundAt(p, 0) + 0.04 < p.y)
+      ] : this.cyberTargets();
+      const t = smartAim(origin, dir, targets, range, flyingWand ? BROOM_AIM_CONE : undefined);
       const v = t && new THREE.Vector3(t.x - origin.x, t.y - origin.y, t.z - origin.z);
       if (v) {
         const d = v.length();
@@ -11462,7 +11548,7 @@ export class CityScene {
     if (wallHit) consider(wallHit.distance, 'concrete', faceNormal(wallHit));
     if (baseHit) consider(baseHit.dist, 'concrete', baseHit.normal);
     const people = this.fighters().map(([id, p]) => ({ id, x: p.shown.x, y: this.world.groundAt(p.shown, p.state.level ?? undefined) + p.state.jump, z: p.shown.z }));
-    const to = shotTarget(origin, dir, people, range, wall);
+    const to = shotTarget(origin, dir, [...people, ...broomRiders], range, wall);
     // 打中後要做的事（S206）：開槍當下判定好，等曳光彈飛到命中點才做（扣血、命中標記、碎屑、彈孔）
     const land: (() => void)[] = [];
     if (to !== null) {
@@ -11518,8 +11604,8 @@ export class CityScene {
     // S74 起也算警用直升機（自己的、別人的）與小飛機（自己城裡那台、別人在開的），火神機砲打得爆
     const helis: { x: number; y: number; z: number; heading: number; wreck?: () => void }[] = [];
     const own = this.heli;
-    if (own) helis.push({ ...own.state, wreck: own.wreck === null ? chew(own, VEHICLE_HP.air, () => this.shootDownHeli()) : undefined });
-    for (const [id, p] of this.peers) if (p.state.mode === 'heli') helis.push({ ...p.shown, y: this.world.groundAt(p.shown) + p.lift, wreck: hitPeer(id, VEHICLE_HP.air) });
+    if (own && !wand) helis.push({ ...own.state, wreck: own.wreck === null ? chew(own, VEHICLE_HP.air, () => this.shootDownHeli()) : undefined });
+    for (const [id, p] of this.peers) if (!wand && p.state.mode === 'heli') helis.push({ ...p.shown, y: this.world.groundAt(p.shown) + p.lift, wreck: hitPeer(id, VEHICLE_HP.air) });
     const cp = this.copter;
     if (cp && cp.wreck === null) helis.push({ x: cp.x, y: cp.y, z: cp.z, heading: cp.heading, wreck: chew(cp, VEHICLE_HP.air, () => { cp.wreck = 0; this.crime('police'); }) });
     for (const [owner, p] of this.peerPolice) {
@@ -11664,8 +11750,15 @@ export class CityScene {
       if (dir.lengthSq() < 1e-6) dir.copy(this.walkRetro.forward());
       return { origin, dir: dir.normalize() };
     }
+    this.camera.updateMatrixWorld();
     this.raycaster.setFromCamera(this.inCar ? CAR_AIM : SCREEN_CENTER, this.camera);
-    return { origin: this.raycaster.ray.origin.clone(), dir: this.raycaster.ray.direction.clone() };
+    const origin = this.raycaster.ray.origin.clone();
+    const dir = this.raycaster.ray.direction.clone();
+    if (this.onBroom) {
+      // 從魔杖所在的深度開始取準心射線，避免追蹤鏡頭與騎士之間的地面或牆面把法術截住。
+      origin.addScaledVector(dir, Math.max(0, this.muzzle().sub(origin).dot(dir)));
+    }
+    return { origin, dir };
   }
 
   // 用掉一發（備彈無限，S73）：彈匣空了 updateReload 會自動換
@@ -11739,14 +11832,19 @@ export class CityScene {
     const { w, h } = this.spellInk!.size();
     const c = castOf(ink.pts, h);
     if (isSelfSpell(c.kind)) return this.castSelf(c.kind, c.power); // 治癒、傳送、護盾、召喚：不發射，在自己身上生效
-    // 命中與飛行方向一律照按下右鍵當下的準心（畫面中央）：鏡頭畫的時候本來就停住，這裡再對回去一次保險
-    this.camera.quaternion.copy(ink.quat);
-    // 形狀從它畫在畫面上的位置出發（筆劃重心往前 1.6），飛向準心打到的點
-    let cx = 0, cy = 0;
-    for (const p of ink.pts) [cx, cy] = [cx + p.x, cy + p.y];
-    const ndc = new THREE.Vector2(((cx / ink.pts.length) / w) * 2 - 1, -((cy / ink.pts.length) / h) * 2 + 1);
-    this.raycaster.setFromCamera(ndc, this.camera);
-    const start = c.kind === 'tap' ? null : this.raycaster.ray.at(1.6, new THREE.Vector3());
+    // 掃把可在畫符時轉向，放開時以當下準心瞄準，從魔杖發射。
+    let start: THREE.Vector3 | null = null;
+    if (!this.onBroom) {
+      this.camera.quaternion.copy(ink.quat);
+      if (c.kind !== 'tap') {
+        let cx = 0, cy = 0;
+        for (const p of ink.pts) [cx, cy] = [cx + p.x, cy + p.y];
+        const ndc = new THREE.Vector2(((cx / ink.pts.length) / w) * 2 - 1, -((cy / ink.pts.length) / h) * 2 + 1);
+        this.camera.updateMatrixWorld();
+        this.raycaster.setFromCamera(ndc, this.camera);
+        start = this.raycaster.ray.at(1.6, new THREE.Vector3());
+      }
+    }
     this.attackAt = -Infinity; // 畫符本身就要時間，不吃光彈的冷卻
     this.shoot('pistol', 0, { ...c, start });
     this.events.spell?.(c.kind, 0);
@@ -11947,8 +12045,17 @@ export class CityScene {
         const q = { x: p.shown.x, y: this.world.groundAt(p.shown, p.state.level ?? undefined), z: p.shown.z };
         if (inReach(at, q, r)) this.spellFx!.ring(q, SPELL_STUN, 0.35, () => { const o = this.peers.get(id); return o ? { x: o.shown.x, y: this.world.groundAt(o.shown, o.state.level ?? undefined), z: o.shown.z } : null; });
       }
-    } else if (kind === 'zigzag') this.explode(at, 'grenade', false, r);
-    else if (kind === 'triangle') this.explode(at, 'grenade', false, r);
+    } else if (kind === 'zigzag' || kind === 'triangle') {
+      this.explode(at, 'grenade', false, r, kind === 'zigzag' ? 'spell-lightning' : 'spell-fire');
+      for (const b of this.layout?.buildings ?? []) {
+        if (!b.builtFloors || this.collapses.has(b.key)) continue;
+        const half = b.size / 2;
+        const dx = Math.max(0, Math.abs(at.x - b.x) - half);
+        const dy = Math.max(0, PLATE_TOP - at.y, at.y - this.world.roofTop(b));
+        const dz = Math.max(0, Math.abs(at.z - b.z) - half);
+        if (Math.hypot(dx, dy, dz) <= r) this.collapse(b.key, null, true, Math.atan2(b.x - at.x, b.z - at.z));
+      }
+    }
   }
 
   /** 別人放的魔法（S229，CityView 收到 sp）：照他的形狀、大小飛一份；打中後的畫面照畫，自己在範圍內就被推飛、定身、回血（傷害照他送的 hit）。 */
@@ -12076,7 +12183,7 @@ export class CityScene {
   private heliFire() {
     const h = this.heli;
     const now = performance.now() / 1000;
-    if (!h || this.dead !== null || now - this.heliRocketAt < HELI_ROCKET_COOLDOWN) return;
+    if (cityRuntime.theme.broom || !h || this.dead !== null || now - this.heliRocketAt < HELI_ROCKET_COOLDOWN) return;
     this.heliRocketAt = now;
     const st = h.state;
     const f = { x: Math.sin(st.heading), z: Math.cos(st.heading) };
@@ -12274,18 +12381,21 @@ export class CityScene {
   // police（S73，使用者要求警用直升機的飛彈什麼都炸得到）：警察的火箭——炸到的不算自己犯罪、不算自己打中（命中標記、擊殺），
   // 別人收到的打擊帶 cop（擊殺通知沒有兇手）；不炸警用直升機自己、不炸別人的警察（他的警察追他、跟這架無關）
   private explode(at: THREE.Vector3, w: 'rocket' | 'grenade' = 'rocket', police = false, r = BLAST_RADIUS, how?: BlastCause) {
-    this.boom(at);
+    const spell = how === 'spell-lightning' || how === 'spell-fire';
+    if (!spell) this.boom(at);
     if (!police) this.rushZapBlast(at); // PS5 搶購賽（S180）生存模式：炸 NPC
     if (!police && this.inWarship(at, r)) this.hurtWarship(SHIP_BLAST[w]); // 炸到軍艦（2026-11-17）
     this.seaLife?.hit(at,WEAPONS[w].damage,r);
-    this.myBooms.push([Math.round(at.x * 100) / 100, Math.round(at.y * 100) / 100, Math.round(at.z * 100) / 100]);
+    if (!spell) this.myBooms.push([Math.round(at.x * 100) / 100, Math.round(at.y * 100) / 100, Math.round(at.z * 100) / 100]);
     const k = how ? { k: how } : {}; // 擊殺通知寫什麼炸的（光束、砲彈、巨人爆炸…）
     const hit = (to: number) => {
       this.hits.push(police ? { to, w, cop: 1, ...k } : { to, w, ...k });
       if (!police) this.markHit(to);
     };
-    const people = this.fighters().map(([id, p]) => ({ id, x: p.shown.x, z: p.shown.z }));
-    for (const id of blastTargets(at, people, r)) hit(id);
+    const people = this.fighters().map(([id, p]) => ({
+      id, ...p.shown, y: this.world.groundAt(p.shown, p.state.level ?? undefined) + p.lift
+    }));
+    for (const id of spell ? people.filter((p) => inReach(at, p, r)).map((p) => p.id) : blastTargets(at, people, r)) hit(id);
     // 別人變的怪獸（S126）：爆炸碰到身體就算；警察、軍隊的火箭不算（打不痛）
     if (!police) for (const [id, p] of this.peers) if (p.kaiju && kaijuDistance(at, { ...p.shown, y: this.world.groundAt(p.shown, 0) }) < r + 0.5) id === this.npc?.id ? this.hitNpcKaiju(w) : hit(id);
     for (const id of blastTargets(at, this.residentTargets(), r)) this.hitResident(id, !police);
@@ -12329,7 +12439,7 @@ export class CityScene {
     if (police) return this.policeHitMe(at, how);
     // 在車上開火箭、丟手榴彈炸到自己的車：跟別人炸的一樣，人陣亡（車上能開槍後才有，2026-11-05）
     if (this.inCar && near(this.eye)) return this.driving ? this.dieInCar({ by: null, how: how ?? w }) : this.dieRiding({ by: null, how: how ?? w });
-    if (this.canFight() && !this.shielded() && Math.hypot(this.eye.x - at.x, this.eye.z - at.z) < r) {
+    if (this.canFight() && !this.shielded() && (spell ? inReach(at, { x: this.eye.x, y: this.feet(), z: this.eye.z }, r) : Math.hypot(this.eye.x - at.x, this.eye.z - at.z) < r)) {
       this.hp = 0;
       this.events.hp(0, true);
       this.die('hit', { by: null, how: how ?? w }); // 自己的火箭、手榴彈炸到自己
@@ -12690,14 +12800,14 @@ export class CityScene {
 
   private updateHeld() {
     if (this.cookCam.t > 0) { if (this.held) this.held.obj.visible = false; return; } // 料理鏡頭不拿槍（S186）
-    const gun = this.cbRun || this.pilotUfo || this.homeSeated() || this.weapon === 'punch' || this.seaCombat?.active || this.seaPilot || this.kaiju || this.mode !== 'walk' || this.driving || this.inVehicle || this.dead !== null || this.inSanctuary() || this.lying() || this.inOfficeRoom || this.inHall || this.rebuildPlay ? null : this.weapon; // OFFICE（S162）不拿武器
+    const gun = this.cbRun || this.pilotUfo || this.homeSeated() || this.weapon === 'punch' || this.seaCombat?.active || this.seaPilot || this.kaiju || this.mode !== 'walk' || this.driving || (this.inVehicle && !this.onBroom) || this.dead !== null || this.inSanctuary() || this.lying() || this.inOfficeRoom || this.inHall || this.rebuildPlay ? null : this.weapon; // OFFICE（S162）不拿武器
     const h = (this.held = swapHeld(this.scene, this.held, gun, cityRuntime.theme.neon, this.gunKit, cityRuntime.theme.wand ? { kit: this.wandKit } : undefined));
     const fx = this.odmFx;
     if (fx) for (const b of fx.blades) b.visible = false;
     if (!h) return;
     h.obj.visible = !this.scoped && !this.flight;
     if (fx && gun === 'knife' && this.odmGear()) return this.placeBlades(h.obj, fx.blades); // 鉤索時是雙刀（S188）
-    if (!this.thirdPerson) {
+    if (!this.thirdPerson && !this.onBroom) {
       h.obj.position.copy(VIEW_OFFSET).applyQuaternion(this.camera.quaternion).add(this.camera.position);
       h.obj.quaternion.copy(this.camera.quaternion).multiply(BARREL_FORWARD);
       h.obj.scale.setScalar(VIEW_SCALE * (VIEW_SHRINK[gun!] ?? 1));
@@ -15496,14 +15606,14 @@ export class CityScene {
     // 開飛機、直升機、開車時只有打得爛載具的打得到（爆炸物，S74 加上火神機砲）
     if (this.flying) return breaksVehicles(weapon) ? this.crashPlane(kill) : undefined;
     if (this.boating) return breaksVehicles(weapon) ? this.sinkBoat(this.boating, kill) : undefined; // 開船（S139）同開飛機
-    if (this.piloting) return breaksVehicles(weapon) ? this.shootDownHeli(kill) : undefined;
+    if (this.piloting && !(this.onBroom && weapon === 'pistol')) return breaksVehicles(weapon) ? this.shootDownHeli(kill) : undefined;
     // 開戰鬥機被火箭筒、追蹤彈炸到就墜機陣亡（2026-11-12 使用者要地面鎖得到天上的戰鬥機；坦克飛彈車照舊打不動）
     if (this.armyRide?.plane) return breaksVehicles(weapon) ? this.crashArmy(kill) : undefined;
     // 開車時車被炸到（S35）：車燒黑、輪胎全爆變殘骸，人陣亡
     if (this.driving) return breaksVehicles(weapon) ? this.dieInCar(kill) : undefined;
     if (this.riding?.kind === 'boat') return; // 郵輪乘客（S221）：外面的火力打不到，只有船沉到底或被打爆才跟著陣亡（rideBoat）
     if (this.riding) return breaksVehicles(weapon) ? this.dieRiding(kill) : undefined;
-    if (!this.canFight() || !this.world.walkArea) return;
+    if (!this.canFight(true) || !this.world.walkArea) return;
     const attackerPeer = !cop ? this.peers.get(from) : undefined;
     const fromVirusPig = attackerPeer?.state.mode === 'walk' && attackerPeer.state.pig === 'green' && weapon === 'punch';
     if (fromVirusPig && this.pigForm && this.pigFormKind === 'green') return; // 同為病毒豬不互相攻擊
@@ -15524,8 +15634,9 @@ export class CityScene {
         this.forceGreenPig('💚🧟 你被病毒豬毒死了，徹底變成【病毒綠豬】了！！');
         return;
       }
-      return this.die('hit', kill);
+      return this.onBroom ? this.shootDownHeli(kill) : this.die('hit', kill);
     }
+    if (this.onBroom) return;
     const by = this.peers.get(from)?.shown;
     const d = by ? Math.hypot(this.eye.x - by.x, this.eye.z - by.z) : 0;
     // 頂樓、空中（S36）不擊退：landingSpot 是照街上的牆算的
@@ -20917,10 +21028,19 @@ export class CityScene {
     return this.eye.y - EYE_HEIGHT < 0.5 && nearCoach(this.titanWall, this.eye);
   }
 
+  private nearMagicPortal() {
+    const at = this.magicPortal;
+    if (!at || this.mode !== 'walk' || this.driving || this.inVehicle || this.flight || this.tower || this.dead !== null) return false;
+    return this.feet() - this.world.groundAt(this.eye, 0) < 0.5
+      && Math.hypot(this.eye.x - at.x, this.eye.z - at.z) < 3;
+  }
+
   private openGate() {
-    if (this.paused || !this.events.flight || !(this.nearGate() || this.nearCoach())) return false;
+    if (this.paused || !this.events.flight) return false;
+    const departure = this.nearMagicPortal() ? 'portal' : this.nearCoach() ? 'coach' : this.nearGate() ? 'airport' : null;
+    if (!departure) return false;
     this.stopAiming(); this.keys.clear(); this.look.unlock();
-    this.events.flight(this.nearCoach());
+    this.events.flight(departure);
     return true;
   }
 
@@ -21225,7 +21345,7 @@ export class CityScene {
     if(this.hopCrashCamera&&this.look.isLocked&&(e.movementX||e.movementY))this.stopHopCrashCamera();
     // 開直升機也一樣（S35，使用者要求），上下看的範圍大一點
     const d = this.driving ?? (this.aboard || this.seaCombat?.active || this.seaPilot || this.aaGun ? this.heliLook : null); // 艦砲（S145）也用 heliLook，yaw 是絕對方向
-    if (!d || !this.look.isLocked || this.paused || this.wheel || this.pingWheel || this.summonWheel) return; // 選盤開著時滑鼠是選格子
+    if (!d || !this.look.isLocked || this.paused || this.ink || this.wheel || this.pingWheel || this.summonWheel) return; // 選盤開著時滑鼠是選格子
     // 艦砲的落點視角（V）：滑鼠拖落點——左右往側邊、上下拉遠拉近（使用者回報從高空看落點時不能移動）
     const c = this.seaCombat;
     if (c?.active && c.farView && this.farAim) {
@@ -21264,7 +21384,7 @@ export class CityScene {
     if (sw) {
       sw.dx += e.movementX;
       sw.dy += e.movementY;
-      this.events.summonWheel?.(true, summonSlot(sw.dx, sw.dy, summonSlots(this.scoutKit, cityRuntime.theme.walled, cityRuntime.theme.extras)));
+      this.events.summonWheel?.(true, summonSlot(sw.dx, sw.dy, summonSlots(this.scoutKit, cityRuntime.theme.walled, cityRuntime.theme.extras, cityRuntime.theme.helicopters, cityRuntime.theme.broom)));
     }
     if (!this.wheel) return;
     this.wheel.dx += e.movementX;
@@ -21340,7 +21460,7 @@ export class CityScene {
 
   // 自己犯了罪
   private crime(c: Crime) {
-    if (cityRuntime.theme.walled) return; // 巨人城（S233）沒有警察、不通緝
+    if (cityRuntime.theme.walled || !cityRuntime.theme.police) return;
     if (this.mode !== 'walk' || (this.anyKaiju() && c !== 'seaAttack' && c !== 'navalCollision')) return; // 變身怪獸不算犯罪（S126 使用者決定）
     this.wanted = commit(this.wanted, c);
     this.emitWanted();
@@ -21468,6 +21588,7 @@ export class CityScene {
   // 主機：沒有人在被追（自己沒有警察、別人也沒送警車來）時，每 PATROL_REFILL 秒補一台警車回車流，補到 PATROLS 台。
   // 叫走的不用一台一台還：被追的人中途離開、警車被打爛，車流都會自己補回來
   private refillPatrols(dt: number) {
+    if (cityRuntime.theme.guards || !cityRuntime.theme.police) return;
     const tr = this.traffic?.state;
     const chased = this.police.cruisers.length > 0 || [...this.peerPolice.values()].some((p) => p.view.cars.length > 0);
     if (!tr || chased || cityRuntime.theme.walled || tr.cars.filter((c) => c.variant === POLICE_VARIANT && !c.free).length >= PATROLS) {
@@ -21494,6 +21615,19 @@ export class CityScene {
     return !c.burnt && this.police.cops.some((p) => p.car === c.id && p.state !== 'down');
   }
 
+  private spawnMagicGuard(target: Point) {
+    const area = this.world.walkArea;
+    if (!area) return;
+    const at = guardSpawnSpot(target, Math.random,
+      (p) => inBox(p, area, -PLAYER_RADIUS) && !this.world.walkBoxes.some((box) => inBox(p, box, 0)),
+      (p) => !this.lineOfSight(p, target));
+    if (!at) return;
+    const id = this.police.nextId++;
+    this.police.cops.push({ ...at, id, car: ELITE_CAR, heading: Math.atan2(target.x - at.x, target.z - at.z), hp: COP_HP, state: 'run', t: 0 });
+    const fx = (this.spellFx ??= new SpellFx(this.scene, this.glowMap));
+    fx.ring({ ...at, y: this.world.groundAt(at, 0) }, GUARD_PORTAL_SECONDS, 0.55);
+  }
+
   private updatePolice(dt: number) {
     const target = this.policeTarget();
     const stars = cityRuntime.theme.walled ? 0 : this.kaiju ? (this.kaiju.titan ? 0 : MAX_STARS) : this.wanted.stars; // 巨人城（S233）不派警察；變身怪獸（S126）：全部警力（警車、警察、直升機）都來打你；巨人一個都不派（S197，變身前的星數也不追）
@@ -21510,7 +21644,15 @@ export class CityScene {
     const active = P.cruisers.filter((c) => this.cruiserActive(c));
     if (active.length && active.length + taken > PATROLS && peerCars.some((p) => p.n > 0 && this.connId !== null && p.id < this.connId)) this.releaseCruiser(active[active.length - 1]!);
     // 能追的不夠幾顆星的台數：先叫車流裡最近的警車（使用者要求：不要憑空生；照星數叫最近的，使用者選），車流裡沒有了才憑空派新的
-    if (active.length < Math.min(cruisersFor(stars), PATROLS - taken) && !this.recruitPatrol(target)) {
+    if (cityRuntime.theme.guards) {
+      if (P.cops.filter((cop) => cop.state !== 'down').length < guardsFor(stars)) {
+        P.respawn -= dt;
+        if (P.respawn <= 0) {
+          this.spawnMagicGuard(target);
+          P.respawn = GUARD_SPAWN_EVERY;
+        }
+      }
+    } else if (active.length < Math.min(cruisersFor(stars), PATROLS - taken) && !this.recruitPatrol(target)) {
       P.respawn -= dt;
       if (P.respawn <= 0) {
         this.spawnCruiser(target);
@@ -21613,6 +21755,17 @@ export class CityScene {
     // 下了車的警察：跑、瞄、開槍、跑回車上
     for (const cop of P.cops) {
       if (cop.state === 'aboard' || cop.state === 'down') continue;
+      if (cityRuntime.theme.guards && (this.onBroom || cop.drop)) {
+        this.flyMagicGuard(cop, target, dt);
+        if (cop.drop) {
+          const dist = Math.hypot(target.x - cop.x, target.z - cop.z);
+          const y = this.world.groundAt(cop, 0) + cop.drop;
+          const visible = dist < SEE_RANGE && Math.abs(y - this.feet()) < 1.5 && this.lineOfSight(cop, target);
+          seen ||= visible;
+          if (visible && copThink(cop, target, true, cop, true, dt, GUARD_CAST_INTERVAL).fire) this.copFire(cop, dist);
+          continue;
+        }
+      }
       if (cop.drop) {
         // 高級武裝警察從運兵艇往下降：降落中不跑不打，落地揚一團灰
         if (stepDrop(cop, dt)) this.addPuff(new THREE.Vector3(cop.x, this.world.groundAt(cop, 0) + 0.1, cop.z), 0.5, 0.8, '#8a8f99');
@@ -21625,7 +21778,7 @@ export class CityScene {
       const canSee = dist < SEE_RANGE && Math.abs(this.feet() - this.world.groundAt(cop, 0)) < 1.5 && this.lineOfSight(cop, target);
       if (canSee) seen = true;
       // 車被炸爛了回不去：一直當你在走路（不然跑回原地就算上車、人不見了，審查抓到）
-      const act = copThink(cop, target, target.onFoot || wrecked, wrecked ? cop : car.state, canSee, dt);
+      const act = copThink(cop, target, target.onFoot || wrecked, wrecked ? cop : car.state, canSee, dt, cityRuntime.theme.guards ? GUARD_CAST_INTERVAL : undefined);
       if (act.run) {
         const step = COP_RUN * dt;
         const q = moveWithin(cop, act.run.x * step, act.run.z * step, this.world.walkBoxes, this.world.walkArea);
@@ -21634,16 +21787,58 @@ export class CityScene {
       }
       if (act.fire) this.copFire(cop, dist);
     }
-    if (this.updateCopter(dt, target, stars)) seen = true;
+    if (!cityRuntime.theme.guards && this.updateCopter(dt, target, stars)) seen = true;
     this.policeSeen = seen;
     this.drawPolice(dt);
   }
 
+  /** 魔法兵跟著目標的高度起降，越過屋頂時保留離屋面的距離。 */
+  private flyMagicGuard(cop: Cop, target: Point, dt: number) {
+    const ground = this.world.groundAt(cop, 0);
+    const floor = this.heliFloor(cop);
+    const y = ground + (cop.drop ?? 0);
+    const targetY = this.onBroom ? Math.max(floor + 0.34, this.feet()) : floor;
+    const climb = (0.7 + 1.3 * THREE.MathUtils.clamp((y - floor) / 1.2, 0, 1)) * dt;
+    const nextY = y + THREE.MathUtils.clamp(targetY - y, -1.6 * dt, climb);
+    if (Math.hypot(target.x - cop.x, target.z - cop.z) > 0.1) {
+      cop.heading = Math.atan2(target.x - cop.x, target.z - cop.z);
+    }
+    if (this.onBroom && Math.hypot(target.x - cop.x, target.z - cop.z) > 2) {
+      const step = 6.8 * dt;
+      const next = { x: cop.x + Math.sin(cop.heading) * step, z: cop.z + Math.cos(cop.heading) * step };
+      if (this.world.walkArea && inBox(next, this.world.walkArea, 0)) {
+        const clearance = this.heliFloor(next) + 0.34;
+        if (nextY >= clearance - 0.02 && !this.heliBlocked(next, nextY, cop.heading)) {
+          Object.assign(cop, next);
+        } else if (nextY < clearance) {
+          cop.drop = Math.max(0, Math.min(clearance, y + climb) - ground);
+          return;
+        }
+      }
+    }
+    const height = nextY - this.world.groundAt(cop, 0);
+    cop.drop = height >= 0.04 ? height : undefined;
+  }
+
   // 警察開一槍：彈道從他手上到你（沒中就偏一點），中了扣血
   private copFire(cop: Cop, dist: number) {
-    const from = new THREE.Vector3(cop.x + Math.cos(cop.heading) * -0.08, this.world.groundAt(cop, 0) + AVATAR_HEIGHT * 0.6, cop.z - Math.sin(cop.heading) * -0.08);
-    const hit = Math.random() < hitChance(dist);
+    const from = new THREE.Vector3(cop.x + Math.cos(cop.heading) * -0.08, this.world.groundAt(cop, 0) + (cop.drop ?? 0) + AVATAR_HEIGHT * 0.6, cop.z - Math.sin(cop.heading) * -0.08);
+    const guards = cityRuntime.theme.guards;
+    const hit = Math.random() < (guards ? guardHitChance(dist, this.onBroom) : hitChance(dist));
     const aim = this.kaiju ? new THREE.Vector3(this.eye.x, this.eye.y - EYE_HEIGHT + KAIJU_HEIGHT * (0.3 + Math.random() * 0.4), this.eye.z) : this.driving ? new THREE.Vector3(this.driving.state.x, this.eye.y - EYE_HEIGHT + 0.25, this.driving.state.z) : new THREE.Vector3(this.eye.x, this.eye.y - 0.15, this.eye.z);
+    if (guards) {
+      if (!hit) {
+        const spread = (0.45 + Math.random() * 0.65) * (Math.random() < 0.5 ? -1 : 1);
+        aim.x += Math.cos(cop.heading) * spread;
+        aim.z -= Math.sin(cop.heading) * spread;
+      }
+      const fx = (this.spellFx ??= new SpellFx(this.scene, this.glowMap));
+      fx.cast('tap', [], from, aim, () => {
+        const distance = Math.hypot(this.eye.x - aim.x, this.eye.y - 0.15 - aim.y, this.eye.z - aim.z);
+        if (hit && distance < GUARD_HIT_RADIUS) this.copHurt(COP_DAMAGE, 'guard-magic');
+      }, GUARD_BOLT, SPELLS.tap.size);
+      return;
+    }
     if (!hit) aim.add(new THREE.Vector3((Math.random() - 0.5) * 1.2, (Math.random() - 0.3) * 0.6, (Math.random() - 0.5) * 1.2));
     this.addTracer(from, aim, hit ? () => (cop.elite ? this.copHurt(ELITE_DAMAGE, 'rifle') : this.copHurt()) : null); // 中了等子彈飛到才扣血（S206）
     this.resThreats.push({ x: cop.x, z: cop.z, r: SCARE.shot });
@@ -21699,13 +21894,14 @@ export class CityScene {
   }
 
   // 被警察（S56）、基地衛兵（S128）打中：扣到 0 就死
-  private copHurt(damage = COP_DAMAGE, how: 'pistol' | 'rifle' = 'pistol') {
+  private copHurt(damage = COP_DAMAGE, how: 'pistol' | 'rifle' | 'guard-magic' = 'pistol') {
     // 開車、騎車、開直升機、飛機、當乘客時手槍打不到（同 takeHit；死在載具上不會復活，審查抓到）；看面板、手機時也不算（同 canFight）
-    if (this.isPigInvincible() || this.shielded() || this.kaiju || this.dead !== null || this.tower || this.inSanctuary() || this.flight || this.aboard || this.driving || this.paused || this.inHome()) return; // 幽靈豬／黃金豬／絕對防禦／住家裡打不到
+    if (this.isPigInvincible() || this.shielded() || this.kaiju || this.dead !== null || this.tower || this.inSanctuary() || this.flight || (this.aboard && !(how === 'guard-magic' && this.onBroom)) || this.driving || this.paused || this.inHome()) return; // 幽靈豬／黃金豬／絕對防禦／住家裡打不到
     this.hp = Math.max(0, this.hp - damage);
     this.hurtAt = performance.now() / 1000;
     this.events.hp(this.hp, true);
     if (this.hp) return;
+    if (this.onBroom) return this.shootDownHeli({ by: null, how });
     this.die('hit', { by: null, how });
   }
 
@@ -21728,6 +21924,7 @@ export class CityScene {
     if (mine) this.crime('copHit');
     if (cop.hp <= 0) {
       Object.assign(cop, { hp: 0, state: 'down', t: 0 });
+      if (cityRuntime.theme.guards) cop.drop = undefined;
       if (mine) this.crime('police');
     }
     this.resThreats.push({ x: cop.x, z: cop.z, r: SCARE.down });
@@ -21829,7 +22026,7 @@ export class CityScene {
         this.copRigs.set(cop.id, rig);
       }
       rig.root.visible = true;
-      const pose: CopClip = cop.state === 'down' ? 'down' : cop.state === 'aim' ? 'aim' : 'run';
+      const pose: CopClip = cop.state === 'down' ? 'down' : cityRuntime.theme.guards && cop.drop ? 'ride' : cop.state === 'aim' ? 'aim' : 'run';
       if (pose !== rig.pose) {
         rig.actions[pose].reset().play().crossFadeFrom(rig.actions[rig.pose], 0.15, false);
         rig.pose = pose;
@@ -21838,7 +22035,28 @@ export class CityScene {
       rig.root.rotation.y = cop.heading;
       if (cop.elite) rig.root.scale.setScalar(kit[cop.id % kit.length]!.scale * ELITE_SCALE); // 高級武裝警察高一個頭
       rig.mixer.update(this.animDt(rig, cop, dt));
+      this.drawGuardBroom(rig, pose === 'ride');
     }
+  }
+
+  private drawGuardBroom(rig: CopRig, riding: boolean) {
+    if (!cityRuntime.theme.guards) return;
+    if (riding && !rig.broom) {
+      rig.broom = makeFlyingBroom().obj;
+      this.scene.add(rig.broom);
+    }
+    if (!rig.broom) return;
+    rig.broom.visible = riding;
+    if (!riding) return;
+    rig.broom.position.copy(rig.root.position);
+    rig.broom.quaternion.copy(rig.root.quaternion);
+    placeBroomRider(rig, rig.broom);
+  }
+
+  private disposeGuardBroom(rig: CopRig) {
+    if (!rig.broom) return;
+    rig.broom.removeFromParent();
+    disposeObject(rig.broom);
   }
 
   // 一台警車的樣子：車款 police 加紅藍閃燈（自己的、別人的警察共用）
@@ -21911,6 +22129,7 @@ export class CityScene {
     rig.mixer.stopAllAction();
     this.scene.remove(rig.root);
     rig.root.traverse((o) => o instanceof THREE.SkinnedMesh && o.skeleton.dispose());
+    this.disposeGuardBroom(rig);
     this.copRigs.delete(id);
   }
 
@@ -22154,7 +22373,7 @@ export class CityScene {
 
   // 別人的、站著的警察（打得到的；舊版沒送編號的不算）
   private peerCopTargets() {
-    return [...this.peerPolice].flatMap(([owner, p]) => p.view.cops.filter((c) => c.pose !== 'down' && c.id >= 0).map((c) => ({ owner, cop: c.id, x: c.x, y: this.world.groundAt(c, 0), z: c.z })));
+    return [...this.peerPolice].flatMap(([owner, p]) => p.view.cops.filter((c) => c.pose !== 'down' && c.id >= 0).map((c) => ({ owner, cop: c.id, x: c.x, y: this.world.groundAt(c, 0) + (c.drop ?? 0), z: c.z })));
   }
 
   // 打到別人的警察：送給他（由他扣血、炸車、擊落），自己照打警察算通緝（使用者決定：幫忙打也會被通緝）
@@ -22242,7 +22461,8 @@ export class CityScene {
   /** 別人的警察（S56-4，CityView 照他的 po 給；沒有是 null）：只畫出來。 */
   setPeerPolice(id: number, view: PoliceView | null) {
     const cur = this.peerPolice.get(id);
-    if (!view) {
+    if (view && cityRuntime.theme.guards) view = { ...view, cars: [], heli: null, jets: [] };
+    if (!view || !cityRuntime.theme.police) {
       if (cur) this.dropPeerPolice(id);
       return;
     }
@@ -22256,6 +22476,7 @@ export class CityScene {
     for (const v of p.cars) this.freeCruiserView(v);
     for (const r of p.cops) {
       r.mixer.stopAllAction();
+      this.disposeGuardBroom(r);
       this.scene.remove(r.root);
       r.root.traverse((o) => o instanceof THREE.SkinnedMesh && o.skeleton.dispose());
     }
@@ -22298,6 +22519,7 @@ export class CityScene {
       const kit = this.copKit;
       while (p.cops.length > v.cops.length) {
         const r = p.cops.pop()!;
+        this.disposeGuardBroom(r);
         this.scene.remove(r.root);
         r.root.traverse((o) => o instanceof THREE.SkinnedMesh && o.skeleton.dispose());
       }
@@ -22308,13 +22530,14 @@ export class CityScene {
       }
       p.cops.forEach((r, i) => {
         const c = v.cops[i]!;
-        const pose: CopClip = c.pose === 'down' ? 'down' : c.pose === 'aim' ? 'aim' : 'run';
+        const pose: CopClip = c.pose === 'down' ? 'down' : cityRuntime.theme.guards && c.drop ? 'ride' : c.pose === 'aim' ? 'aim' : 'run';
         if (pose !== r.pose) {
           r.actions[pose].reset().play().crossFadeFrom(r.actions[r.pose], 0.15, false);
           r.pose = pose;
         }
         near(r.root, c.x, this.world.groundAt(c, 0) + (c.drop ?? 0), c.z, c.heading);
         r.mixer.update(this.animDt(r, c, dt));
+        this.drawGuardBroom(r, pose === 'ride');
       });
       if (v.heli && !p.heli) {
         p.heli = this.makeCopterModel();
@@ -24409,7 +24632,7 @@ export class CityScene {
     const roads = JSON.stringify(layout.roads);
     if (this.traffic?.roads !== roads) {
       // 路網變了重建車流：離開車流的車（停著的、正在開的）帶過去，free 的車不看車道
-      const kept = this.traffic?.state.cars.filter((c) => c.free) ?? [];
+      const kept = cityRuntime.theme.broom ? [] : this.traffic?.state.cars.filter((c) => c.free) ?? [];
       this.traffic = { roads, state: createTraffic(layout, 1, CAR_MODELS.length, this.traffic?.state.nextId) };
       if ((cityRuntime.theme.walled || !cityRuntime.theme.traffic)) this.traffic.state.cars = []; // 巨人城（S233）沒有車流：結構留著給叫出來的馬用
       // 城裡固定 PATROLS 台警車（使用者決定，比較不吃效能）：多的換成別的車款（照順序，各分頁算出來一樣）
@@ -25449,6 +25672,7 @@ export class CityScene {
   }
 
   private clearCity(retainArcades = false) {
+    this.magicPortal = null;
     this.futureStreet?.dispose();
     this.futureStreet = null;
     this.futureRegion = null;
@@ -25650,7 +25874,7 @@ export class CityScene {
     if (this.cbPilot) { if (this.look.isLocked && !this.paused) this.pilotButton(e.button, true); return; } // 合體駕駛：左右鍵出拳（S207 第 3 段）
     // 開直升機時左鍵發射火箭（S125 使用者要求）：3D 打準心、2D 打游標
     if (e.button === 0 && this.aaGun && this.mode === 'walk' && !this.paused && this.look.isLocked) { this.aaFiring = true; return; }
-    if (e.button === 0 && this.piloting && this.mode === 'walk' && !this.paused && (this.look.isLocked || this.freeCursor)) return this.heliFire();
+    if (e.button === 0 && this.piloting && !this.onBroom && this.mode === 'walk' && !this.paused && (this.look.isLocked || this.freeCursor)) return this.heliFire();
     if (e.button === 0 && this.armyRide && this.mode === 'walk' && !this.paused && (this.look.isLocked || this.freeCursor)) return this.armyFire();
     if (e.button === 0 && this.seaPilot && this.mode === 'walk' && !this.paused && (this.look.isLocked || this.freeCursor)) { const p = this.seaCrosshair(); if (p) this.seaLife?.attackAt(p); return; }
     if (e.button === 0 && (this.seaCombat?.active || this.boating) && this.mode === 'walk' && !this.paused && (this.look.isLocked || this.freeCursor)) { this.fireCannon(); return; }
@@ -27066,7 +27290,7 @@ export class CityScene {
     if (this.avatar) this.avatar.root.visible = false;
     this.canopy.visible = false;
     // 開飛機時換遠的霧（S40-3）；下機換回走路的。飛行（進出行走）中不管，那段由 enterWalk／exitWalk 自己套
-    const flyView = this.mode === 'walk' && (!!this.flying || !!this.seaCombat?.active || !!this.gondolaWalk || (!!this.worldGeometry.leisure && insideBox(this.worldGeometry.leisure.mountain, this.eye)));
+    const flyView = this.mode === 'walk' && ((cityRuntime.theme.broom && this.piloting) || !!this.flying || !!this.seaCombat?.active || !!this.gondolaWalk || (!!this.worldGeometry.leisure && insideBox(this.worldGeometry.leisure.mountain, this.eye)));
     if (flyView !== this.flyView && !this.flight) {
       this.flyView = flyView;
       if (this.mode === 'walk') this.applyView(flyView ? FLY_VIEW : WALK_VIEW);
@@ -27158,14 +27382,16 @@ export class CityScene {
     this.updateCleaning(world);
     this.updateLapTimer();
     this.updateGateMark(performance.now());
-    this.updatePolice(world);
-    if (this.updatePoliceJets(world)) this.policeSeen = true; // S179：戰鬥機看得到你也算（通緝不退）
-    this.updateGuards(dt);
-    this.drawPeerPolice(dt);
+    if (cityRuntime.theme.police) {
+      this.updatePolice(world);
+      if (!cityRuntime.theme.guards && this.updatePoliceJets(world)) this.policeSeen = true; // S179：戰鬥機看得到你也算（通緝不退）
+      this.updateGuards(dt);
+      this.drawPeerPolice(dt);
+    }
     this.drawArmy(dt);
     this.updateDebris(dt);
     this.updateWreckBits(dt);
-    this.updateWanted(dt);
+    if (cityRuntime.theme.police) this.updateWanted(dt);
     this.updateTitanTheme();
     this.updateTitanicTheme();
     this.updateScouts(dt);

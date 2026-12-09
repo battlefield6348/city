@@ -72,7 +72,7 @@ import type { SiteKind } from '@/city/suburbs';
 import { CityScene } from '@/city/CityScene';
 import { CAR_VARIANTS } from '@/city/cityVehicleModel';
 import { setCityTheme } from '@/city/cityRuntime';
-import { ELEVATOR_SECONDS, type PilotHud, type CarHint, type CityMode, type DeathCause, type LaborHud, type LapTimer, type RebuildHud, type RushHud, type TowerHint } from '@/city/cityEvents';
+import { ELEVATOR_SECONDS, type PilotHud, type CarHint, type CityMode, type CityDeparture, type DeathCause, type LaborHud, type LapTimer, type RebuildHud, type RushHud, type TowerHint } from '@/city/cityEvents';
 import { isEditable } from '@/city/cityInput';
 import type { Team } from '@/api/types';
 import CityRace from '@/city/CityRace.vue';
@@ -557,6 +557,7 @@ let driveHintTimer: ReturnType<typeof setTimeout> | undefined;
 // 在汽車機車上（駕駛或乘客）：能開槍（2026-11-05），武器與準心照常顯示，準心往上移（CityScene 的 CAR_AIM）
 const inCar = computed(() => carHint.value === 'drive' || carHint.value === 'carride');
 const piloting = computed(() => inCar.value || carHint.value === 'army-drive' || carHint.value === 'army-fly' || carHint.value === 'pilot' || carHint.value === 'ride' || carHint.value === 'flying' || carHint.value === 'boating' || carHint.value === 'platform' || carHint.value === 'transfer' || carHint.value === 'board' || carHint.value === 'train-stop' || carHint.value === 'combiner-run' || carHint.value === 'combiner-pilot'); // 合體出擊中、駕駛中（S207）也收起血條、武器
+const broomActive = computed(() => cityTheme.value.broom && carHint.value === 'pilot');
 const CAR_HINT_TEXT: Record<NonNullable<CarHint>, string> = {
   hop: 'Hop 專屬接送 · E 上下車',
   'army-drive': 'W／S 前進後退 · A／D 轉向 · 空白鍵 手煞車 · 滑鼠 瞄準 · 左鍵 開火 · F 下車',
@@ -571,6 +572,7 @@ const CAR_HINT_TEXT: Record<NonNullable<CarHint>, string> = {
   lab: '高級實驗室 · 按 E 進入課程',
   terminal: '機場航廈 · 按 E 選航線（景點、其他團隊城市）',
   coach: '驛馬車站 · 按 E 搭車前往其他團隊的城市',
+  'magic-portal': '魔法傳送門 · 按 E 選擇目的地',
   'city-gate': '城門 · 按 E 開門（幾秒後自己關上）',
   'combiner-pad': '合體出擊平台 · 按 E 待命（三座平台都有人就出擊）· 按 R 直接出擊（缺的部位交給頭胸控制）',
   'combiner-wait': '待命中 · 按 R 不等了直接出擊（名單上的人一起去，缺的交給頭胸）· 再按 E 或走開取消',
@@ -676,7 +678,7 @@ const pingWheel = ref<PingKind | null | undefined>(undefined); // 標記輪盤�
 const summonWheel = ref<SummonKind | null | undefined>(undefined); // 叫車輪盤（S144）：undefined 是沒開、null 是在中間（放開叫我的車）
 // 調查兵團角色（S197）多一格馬，格數變了角度跟著重排（場景用同一份 summonSlots）
 const SUMMON_ITEMS = computed(() => {
-  const slots = summonSlots(isScout(auth.user), cityTheme.value.walled, cityTheme.value.extras); // 巨人城（S233）只有馬
+  const slots = summonSlots(isScout(auth.user), cityTheme.value.walled, cityTheme.value.extras, cityTheme.value.helicopters, cityTheme.value.broom); // 巨人城（S233）只有馬
   return slots.map((s, i) => ({ ...s, style: { left: `${50 + 36 * Math.sin(summonAngle(i, slots.length))}%`, top: `${50 - 36 * Math.cos(summonAngle(i, slots.length))}%` } }));
 });
 const scoped = ref(false);
@@ -803,7 +805,7 @@ onMounted(async () => {
     gossip: () => { gossipOpen.value = true; },
     civic: () => { civicOpen.value = true; },
     lab: () => { labOpen.value = true; },
-    flight: (coach) => { flightCoach.value = coach; flightOpen.value = true; },
+    flight: (departure) => { flightDeparture.value = departure; flightOpen.value = true; },
     ps6: () => { ps6Open.value = true; },
     work: () => { workOpen.value = true; },
     arcade: session => { arcadeSession.value = session; },
@@ -973,6 +975,11 @@ onMounted(async () => {
     garageLift: (dir) => (garageLift.value = dir),
     carMod: (vehicle, mods) => (carModOpen.value = { vehicle, mods }),
     summon: (r, left) => {
+      if (cityTheme.value.broom) {
+        if (r === 'ride') message.success('已騎上飛天掃把');
+        else message.warning(r === 'full' ? '旁邊沒有空位，換個地方再召喚掃把' : '請站在空曠地面再召喚掃把');
+        return;
+      }
       if (r === 'ok') message.success('你的車停在旁邊了');
       else if (r === 'ride') message.success('叫來了，已經坐上去');
       else if (r === 'busy') message.warning('這台有人在用（別人在開、坐，或基地停的都被開走了），等一下再叫');
@@ -1135,7 +1142,7 @@ const civicOpen = ref(false);
 // 市郊實驗室的課程（S193）：門口按 E 打開，看到哪一課哪一步記著，下次打開接著看
 const labOpen = ref(false);
 const flightOpen = ref(false); // 機場景點航線（S205）
-const flightCoach = ref(false); // 巨人城驛馬車站（S231）：只列其他團隊的城市
+const flightDeparture = ref<CityDeparture>('airport');
 watch(flightOpen, (on) => scene.value?.setSuspended(on)); // 搭機時城市整個停掉，下飛機接著跑、人還在航廈入口
 const labAt = ref({ lesson: 'http', step: 0 });
 const guildOpen = ref(false);
@@ -2196,9 +2203,9 @@ onBeforeUnmount(offChange);
           </template>
           <template v-else>
             <template v-if="cookView" /><!-- 料理中按鍵說明在料理 HUD 右側，頂端這條會被訂單票蓋住 -->
-            <span v-else-if="view2d || viewRetro || retroLabOn" class="walk-hint">WASD／方向鍵移動 · Shift 跑步 · 滾輪 縮放 · F 上下車 · 按住 C 叫車輪盤 · R 電梯／換彈 · T 手機 · M 地圖 · 左鍵 朝滑鼠攻擊 · 按住 Tab 換武器 · E 開滑鼠指的工單 · Enter 聊天 · 按住 Alt 標記（G 問號 · B 前往這裡）</span>
+            <span v-else-if="!cityTheme.broom && (view2d || viewRetro || retroLabOn)" class="walk-hint">WASD／方向鍵移動 · Shift 跑步 · 滾輪 縮放 · F 上下車 · 按住 C 叫車輪盤 · R 電梯／換彈 · T 手機 · M 地圖 · 左鍵 朝滑鼠攻擊 · 按住 Tab 換武器 · E 開滑鼠指的工單 · Enter 聊天 · 按住 Alt 標記（G 問號 · B 前往這裡）</span>
             <!-- S229 魔法城：只有魔杖，右鍵是畫符 -->
-            <span v-else-if="cityTheme.wand" class="walk-hint">WASD／方向鍵移動 · Shift 跑步 · 空白鍵 跳 · V 切換視角 · 左鍵 光彈 · 按住右鍵畫符、放開施法（直線推飛 · 菱形冰凍 · 閃電落雷 · 三角爆炸 · 愛心治癒 · 盾牌絕對防禦） · T 手機 · M 地圖 · E 開對到的工單 · Enter 聊天 · Esc 放開滑鼠</span>
+            <span v-else-if="cityTheme.wand" class="walk-hint">WASD／方向鍵移動 · Shift 跑步 · 空白鍵 跳 · 按住 C 召喚掃把 · V 切換視角 · 左鍵 光彈 · 按住右鍵畫符、放開施法（直線推飛 · 菱形冰凍 · 閃電落雷 · 三角爆炸 · 愛心治癒 · 盾牌絕對防禦） · T 手機 · M 地圖 · E 開對到的工單 · Enter 聊天 · Esc 放開滑鼠</span>
             <span v-else class="walk-hint">WASD／方向鍵移動 · Shift 跑步 · 空白鍵 跳 · V 切換視角 · F 上下車 · 按住 C 叫車輪盤 · R 電梯／換彈 · T 手機 · M 地圖 · 左鍵 攻擊 · 按住 Tab 換武器 · 右鍵 狙擊鏡 · E 開對到的工單 · Enter 聊天 · 按住 Alt 標記（G 問號 · B 前往這裡） · Esc 放開滑鼠</span>
             <n-button v-if="!cookView" :theme-overrides="cityButtonTheme" size="small" data-testid="walk-exit" @click="exitWalk">回到俯瞰（Q）</n-button>
           </template>
@@ -2373,7 +2380,7 @@ onBeforeUnmount(offChange);
           <span>{{ !cleaning.tool ? '先找 NPC 領打掃用具' : cleaning.sweeping ? '打掃中…' : `${cleaning.wanted ? '打掃消通緝' : '幫忙打掃'}：還剩 ${cleaning.left} 堆` }}</span>
           <span class="clean-bar"><span :style="{ width: `${cleaning.progress * 100}%` }" /></span>
         </div>
-        <div v-if="cityMode === 'walk' && !dead && !piloting && !rebuildHud" class="hp" role="meter" aria-label="血量" :aria-valuenow="Math.round(hp)" aria-valuemin="0" :aria-valuemax="MAX_HP" data-testid="city-hp">
+        <div v-if="cityMode === 'walk' && !dead && (!piloting || broomActive) && !rebuildHud" class="hp" role="meter" aria-label="血量" :aria-valuenow="Math.round(hp)" aria-valuemin="0" :aria-valuemax="MAX_HP" data-testid="city-hp">
           <div class="hp-bar" :class="{ 'hp-bar--low': hp <= 40 }" :style="{ width: `${(hp / MAX_HP) * 100}%` }" />
         </div>
         <div v-if="hurtFlash" :key="hurtFlash" class="hurt-flash" :class="{ 'hurt-flash--crash': hurtByCrash }" aria-hidden="true" data-testid="city-hurt" />
@@ -2398,12 +2405,12 @@ onBeforeUnmount(offChange);
         </div>
         <!-- 叫車輪盤（S144）：按住 C，滑鼠往哪格就叫哪台，放開才叫；在中間放開叫手機選的「我的車」 -->
         <div v-if="summonWheel !== undefined" class="wheel" data-testid="city-summon-wheel">
-          <div v-for="it in SUMMON_ITEMS" :key="it.kind" class="wheel-slot" :style="it.style" :class="{ 'wheel-slot--on': summonWheel === it.kind }">
+          <div v-for="it in SUMMON_ITEMS" :key="it.kind" class="wheel-slot" :style="it.style" :class="{ 'wheel-slot--on': summonWheel === it.kind || cityTheme.broom }">
             <div class="wheel-name">{{ it.label }}</div>
             <div v-if="'note' in it" class="wheel-ammo">{{ it.note }}</div>
           </div>
           <div class="wheel-slot" style="left: 50%; top: 50%" :class="{ 'wheel-slot--on': summonWheel === null }">
-            <div class="wheel-ammo">{{ cityTheme.walled ? '放開：叫馬' : '放開：叫我的車' }}</div>
+            <div class="wheel-ammo">{{ cityTheme.broom ? '放開：騎上掃把' : cityTheme.walled ? '放開：叫馬' : '放開：叫我的車' }}</div>
           </div>
         </div>
         <!-- 標記輪盤：按住 Alt，滑鼠往左問號、往右前往這裡，放開才標 -->
@@ -2415,7 +2422,7 @@ onBeforeUnmount(offChange);
             <div class="wheel-name">📍 前往這裡</div>
           </div>
         </div>
-        <div v-if="cityMode === 'walk' && !rebuildHud && !kaiju?.mine && !dead && !cookView && (!piloting || inCar) && weapon !== 'punch'" class="weapon-label" data-testid="city-weapon">
+        <div v-if="cityMode === 'walk' && !rebuildHud && !kaiju?.mine && !dead && !cookView && (!piloting || inCar || broomActive) && weapon !== 'punch'" class="weapon-label" data-testid="city-weapon">
           <template v-if="sanctuary">聖地裡武器收起來了</template>
           <template v-else-if="inOffice">OFFICE 裡武器收起來了</template>
           <template v-else>{{ weaponLabels[weapon] }}<template v-if="cityTheme.wand"> · {{ healLeft ? `治療 ${healLeft} 秒` : '治療可用' }}</template><template v-if="isGun(weapon) && !cityTheme.wand"> · {{ reloading ? (cityTheme.neon ? '散熱中…' : '換彈匣中…') : ammoText(weapon) }}</template></template>
@@ -2451,7 +2458,7 @@ onBeforeUnmount(offChange);
         <CitySpringScan v-if="springScanning" :pixel="view2d" @arrive="springScanArrive" @done="springScanning = false" />
         <CityCivic v-if="civicOpen" @close="civicOpen = false" @open="openCivicFeature" />
         <CityAgeGate v-if="ageGateOpen" @answer="answerAgeGate" />
-        <CityFlight v-if="flightOpen" :team="cityTeam" :coach="flightCoach" :backdrop="(r, q, f) => scene?.flightBackdrop(r, q, f) ?? false" @close="flightOpen = false" />
+        <CityFlight v-if="flightOpen" :team="cityTeam" :departure="flightDeparture" :backdrop="(r, q, f) => scene?.flightBackdrop(r, q, f) ?? false" @close="flightOpen = false" />
         <div v-if="labOpen" class="city-lab" role="dialog" aria-label="實驗室課程" data-testid="city-lab">
           <button type="button" class="city-lab-close" aria-label="離開實驗室" @click="labOpen = false">✕ 離開實驗室（Esc）</button>
           <LabCourse :lesson-id="labAt.lesson" :step="labAt.step" @go="(lesson, step) => (labAt = { lesson, step })" />
@@ -2577,7 +2584,7 @@ onBeforeUnmount(offChange);
           </div>
           <transition name="fade">
             <div v-if="(carHint || (promptAlone && promptLabel)) && !dead && !templeOpen && (!piloting || driveHintShown)" class="car-hint" data-testid="car-hint">
-              {{ promptLabel ?? (carHint === 'pilot' && cityTheme.neon ? 'W／S 前後 · A／D 轉向 · 空白鍵 上升 · Shift 下降 · 著陸後按 F 下車' : carHint ? CAR_HINT_TEXT[carHint] : '') }}
+              {{ promptLabel ?? (carHint === 'heli' && cityTheme.broom ? '按 F 騎上掃把' : carHint === 'pilot' && cityTheme.broom ? 'W／S 前後 · A／D 轉向 · 空白鍵 上升 · Shift 下降 · 左鍵 光彈 · 右鍵 畫符 · 著地後按 F 下掃把' : carHint === 'pilot' && cityTheme.neon ? 'W／S 前後 · A／D 轉向 · 空白鍵 上升 · Shift 下降 · 著陸後按 F 下車' : carHint ? CAR_HINT_TEXT[carHint] : '') }}
             </div>
           </transition>
           <div v-if="cityMode === 'walk' && !rebuildHud && carHint !== 'gunnery' && !locked && !cookView && !view2d && !viewRetro && !retroLabOn && !phoneOpen && !mapOpen && !templeOpen && !gossipOpen && !ps6Open && !workOpen && !arcadeSession && !studyDockOpen && !carModOpen && !quitCalcOpen && !springBoardOpen && !springScanning && !dead" class="walk-resume" data-testid="walk-resume">點一下繼續走 · Q 回到俯瞰</div>
@@ -2640,9 +2647,9 @@ onBeforeUnmount(offChange);
           @select="selectTask"
           @close="setPhone(false)"
         >
-          <template v-if="PLAY" #hop><HopApp :scene="scene" /></template>
+          <template v-if="PLAY && !cityTheme.broom" #hop><HopApp :scene="scene" /></template>
           <template #gossip><CityGossipReader @count="scene?.setGossipCount($event)" @read="markGossipRead" /></template>
-          <template v-if="PLAY" #garage><city-garage-app :selected="myVehicle" :moto="myMoto" @pick="pickVehicle" @pick-moto="pickMoto" /></template>
+          <template v-if="PLAY && !cityTheme.broom" #garage><city-garage-app :selected="myVehicle" :moto="myMoto" @pick="pickVehicle" @pick-moto="pickMoto" /></template>
           <template v-if="PLAY && inOffice" #club><city-tv-app club :in-home="inOffice" :state="clubTv" :screen-on="clubScreenOn" @screen="toggleClubScreen" @play="clubPlaySrc" @pause="clubPauseNow" @resume="clubResumeNow" @seek="clubSeekNow" @stop="clubStopNow" /></template>
           <template v-if="PLAY" #tv><city-tv-app :in-home="tvInHome" :state="homeTv" :beat-on="beatOn" @beat="toggleBeat" @play="tvPlaySrc" @pause="tvPauseNow" @resume="tvResumeNow" @seek="tvSeekNow" @stop="tvStopNow" /></template>
           <template v-if="PLAY && auth.canEdit" #messages>

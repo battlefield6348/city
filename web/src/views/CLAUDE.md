@@ -246,3 +246,5 @@ CityView 載入時 `loadRebuilds`（`GET /api/city/rebuilds`，`parseRebuilds`�
 - S239：`LabRecordsView.vue`（`/lab/records`）學習紀錄：管理員看全員總表（`lab-records-overview`，點名字或下拉 `lab-records-member` 換明細的人）、其他人只看自己；明細每課看到第幾步、看完日期、練習答對（`lab-records-detail`、總計 `lab-records-total`），進度條用 `NProgress`＋`stats/memberStats` 的 `percent`（同統計頁），管理員的明細直接用總表算好的那份；資料算法在 `lab/progress.ts` 的 `summarize`（只算有內容的課）。`LabView` 把「📊 學習紀錄」（`lab-records-link`）放進 `LabCourse` 的 `tree-head` slot。
 
 - S229 盾牌絕對防禦：`CityView` 收到別人的 `sp` 時 `ghostSpell(s, e.from)` 多帶送的人（護盾泡泡跟著他）；魔法城的操作提示列改成目前真的有效果的招式。
+
+- S244 魔法學院城的 C 輪盤只留掃把，手機不顯示叫車與車庫入口。進入傳送門選單仍沿用其他城市的換城網址。
