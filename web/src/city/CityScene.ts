@@ -1263,6 +1263,7 @@ interface Decor {
 const COOKING_ARM_AXIS = new THREE.Vector3(1, 0, 0);
 
 interface Peer {
+  who?: string; // 名牌上顯示的名字（變身的照他冒用的；S229 C）
   state: PeerState;
   shown: { x: number; z: number; heading: number };
   motion: Motion; // 兩則之間量的速度，畫的時候往前推（每秒只收十則，不推的話載具走走停停）
@@ -2925,6 +2926,38 @@ export class CityScene {
    * 角色不在 city 群組裡（重建不動它），只在第三人稱行走時顯示；動畫用 glb 內建的 idle／walk／sprint。
    */
   setAvatar(name: Avatar) {
+    if (this.disguise) return void (this.realAvatar = name); // 變身中：記著，變回來再換
+    this.loadAvatarRig(name);
+  }
+
+  // 變身（S229，2026-12-09 使用者：畫 C 打到誰就變成誰，角色、名字、別人看到的樣子都抄；反向 C 變回來）
+  private disguise: { avatar: Avatar; name: string; scout: boolean } | null = null;
+  private realAvatar: Avatar | null = null;
+  private disguiseAt(at: THREE.Vector3) {
+    let best: { avatar: Avatar; name: string; scout: boolean } | null = null;
+    let bestD = 1.2;
+    for (const [, p] of this.fighters()) {
+      const d = Math.hypot(p.shown.x - at.x, p.shown.z - at.z);
+      if (d < bestD) (bestD = d, best = { avatar: p.rigName ?? AVATARS[0]!, name: p.who ?? '', scout: !!p.state.scout });
+    }
+    for (const r of this.residents?.list ?? []) {
+      const d = Math.hypot(r.x - at.x, r.z - at.z);
+      if (r.state !== 'down' && d < bestD) (bestD = d, best = { avatar: AVATARS[r.model % AVATARS.length]!, name: '', scout: false });
+    }
+    if (!best) return;
+    if (!this.disguise) this.realAvatar = this.avatarName;
+    this.disguise = best;
+    this.loadAvatarRig(best.avatar);
+    this.spellFx?.spark(new THREE.Vector3(this.eye.x, this.feet() + 0.3, this.eye.z), SPELLS.cee.color, 30, 1.5);
+    this.say(null, best.name ? `（變成 ${best.name}）` : '（變成居民）');
+  }
+  private undisguise() {
+    if (!this.disguise) return;
+    this.disguise = null;
+    if (this.realAvatar) this.loadAvatarRig(this.realAvatar);
+  }
+
+  private loadAvatarRig(name: Avatar) {
     if (name === this.avatarName) return;
     this.avatarName = name;
     loadRig(name)
@@ -2969,7 +3002,8 @@ export class CityScene {
     if (w.m === 'walk' && this.cbRole) w.cb = packCombiner(this.cbRole, this.cbGo); // 合體出擊報到（S207）
     if (this.barrageSent && this.barrage) w.bt = [this.barrageSent.n, ...this.barrageSent.pts.flat().map((v) => Math.round(v * 100) / 100)]; // 這輪真的射向哪：別人照它畫（2026-12-09 使用者：別人看到在打他、其實在打魔法兵）
     if ((w.m === 'walk' || this.onBroom) && this.magicBits()) w.mg = this.magicBits(); // 騎掃帚也送（2026-12-09 使用者：騎上掃帚別人就看不到轟炸） // 魔法城：護盾、轟炸開著（S229）
-    if (this.scoutUniform) w.sc = 1; // 選了調查兵團角色：別人也畫成一直穿制服（S197）
+    if (this.disguise) w.dg = this.disguise.name; // 變身（S229 C）：別人照這個名字畫，'' 是居民（不畫名牌）
+    if (this.disguise ? this.disguise.scout : this.scoutUniform) w.sc = 1; // 選了調查兵團角色：別人也畫成一直穿制服（S197）
     if (w.m === 'walk' && this.pigForm) {
       w.pg = packPigKind(this.pigFormKind);
       const ih = this.pigHorde.map((f) => f.id).filter((id) => id >= 0);
@@ -3085,7 +3119,10 @@ export class CityScene {
       this.peers.set(id, p);
     }
     // 名字來自伺服器補的帳號 id，不是對方送的；用 textContent 不當 HTML
-    p.name.textContent = state.ufo ? `🛸 ${name}` : name;
+    // 變身（S229 C）：照他送的冒用名字畫，變成居民（空字串）就不顯示名牌；p.who 留真名給別人變身成他時抄（抄的是看得到的那個）
+    p.who = state.disguise ?? name;
+    p.name.style.display = state.disguise === '' ? 'none' : '';
+    p.name.textContent = state.ufo ? `🛸 ${p.who}` : p.who;
     // 自己剛打中的人倒地了：命中標記換成大的
     const at = this.recentHits.get(id);
     if (state.pose === 'die' || !((state.magic ?? 0) & 1)) this.dropPeerShield(id); // 死了、魔力用完關掉護盾 // 開著絕對防禦死了（溺水、火車）：復活後不能還被舊泡泡護著
@@ -11870,7 +11907,10 @@ export class CityScene {
     const cool = COOLDOWN[kind];
     if (cool) this.spellReadyAt[kind] = now + cool;
     this.mySpells.push(packSpell(kind, at, at, [], power));
-    if (kind === 'heart') {
+    if (kind === 'uncee') {
+      this.selfFx(kind, at);
+      this.undisguise();
+    } else if (kind === 'heart') {
       const r = spellRadius('heart', power);
       this.healFx(at, r);
       this.healMe();
@@ -12161,6 +12201,7 @@ export class CityScene {
 
   // 自己的魔法打中：照形狀做效果，範圍照畫的大小（spellRadius）。NPC（居民、警察）在本機推、定身；別人（玩家）由他自己收到 sp 時判定（ghostSpell）
   private spellEffect(kind: SpellKind, at: THREE.Vector3, dir: THREE.Vector3, power: number, damage = WEAPONS.grenade.damage) {
+    if (kind === 'cee') return this.disguiseAt(at);
     this.spellVisual(kind, at, power);
     const r = spellRadius(kind, power);
     const now = performance.now() / 1000;

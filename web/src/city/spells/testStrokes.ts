@@ -1,5 +1,6 @@
 // 測試用：程式產生加雜訊、旋轉、縮放的手畫軌跡（只給 *.test.ts 用）。
 import {
+  arcStroke,
   boltStroke, circleStroke, diamondStroke, heartStroke, infinityStroke, shieldStroke, spiralStroke, starStroke,
   triangleStroke, zigzagStroke, type Point, type SpellShape,
 } from './recognizer';
@@ -88,5 +89,7 @@ export const shapeMakers: Record<SpellShape, (r: () => number) => Point[]> = {
   infinity: (r) => infinityStroke(pick(r, ['center', 'right', 'left'] as const), sign(r), r() < 0.5, 32),
   zigzag: (r) => (r() < 0.5 ? zigzagStroke : boltStroke)(r() < 0.5, r() < 0.5),
   // 螺旋（S229 回血）：1.6～3 圈、順逆時針、由內往外或由外往內
+  cee: (r) => arcStroke('right', r() < 0.5 ? 'top' : 'bottom', 230 + r() * 70, 24),
+  uncee: (r) => arcStroke('left', r() < 0.5 ? 'top' : 'bottom', 230 + r() * 70, 24),
   spiral: (r) => spiralStroke(1.6 + r() * 1.4, sign(r), r() < 0.5, 48),
 };

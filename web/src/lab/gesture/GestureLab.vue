@@ -14,7 +14,7 @@ const RECOGNIZE_SCALE = 600;
 const HISTORY_MAX = 30;
 const BASE = import.meta.env.BASE_URL;
 
-const SHAPE_LABEL: Record<SpellShape, string> = { line: '直線', circle: '圓圈', zigzag: '閃電（Z 字）', triangle: '三角形', star: '星星', spiral: '螺旋', diamond: '菱形', infinity: '∞', shield: '盾牌', heart: '愛心' };
+const SHAPE_LABEL: Record<SpellShape, string> = { line: '直線', circle: '圓圈', zigzag: '閃電（Z 字）', triangle: '三角形', star: '星星', spiral: '螺旋', diamond: '菱形', infinity: '∞', shield: '盾牌', heart: '愛心', cee: 'C', uncee: '反向 C' };
 const POSE_LABEL: Record<HandPose, string> = { point: '伸食指（畫筆落下）', fist: '握拳', other: '其他手勢（畫筆抬起）', none: '沒看到手' };
 
 type Phase = 'idle' | 'loading' | 'running' | 'error';

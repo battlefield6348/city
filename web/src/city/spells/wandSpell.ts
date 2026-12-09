@@ -6,7 +6,7 @@ import { decodeStroke, encodeStroke, normalizeStroke } from './strokeShape';
 /** 放出去的種類：點一下的光彈、認得的圖形、認不出來的（照原形狀飛、只有基本傷害）。 */
 export type SpellKind = 'tap' | SpellShape | 'none';
 // 同步封包用索引：新的只往後加（舊索引不換意思）
-export const SPELL_KINDS: SpellKind[] = ['tap', 'line', 'circle', 'zigzag', 'triangle', 'star', 'none', 'spiral', 'diamond', 'infinity', 'shield', 'heart'];
+export const SPELL_KINDS: SpellKind[] = ['tap', 'line', 'circle', 'zigzag', 'triangle', 'star', 'none', 'spiral', 'diamond', 'infinity', 'shield', 'heart', 'cee', 'uncee'];
 
 /**
  * 招式表（2026-12-08 使用者九格圖，取代之前的定義；顏色照圖）：顏色、飛多快（單位／秒，0 是不飛）、形狀預設大小、每秒轉幾圈（弧度）、名稱。
@@ -25,11 +25,13 @@ export const SPELLS: Record<SpellKind, { color: string; speed: number; size: num
   shield: { color: '#60a5fa', speed: 0, size: 0.45, spin: 0, label: '護盾' },
   heart: { color: '#f472b6', speed: 0, size: 0.45, spin: 0, label: '治癒' },
   star: { color: '#c084fc', speed: 0, size: 0.45, spin: 0, label: '轟炸' },
+  cee: { color: '#a3e635', speed: 50, size: 0.45, spin: 3, label: '變身' },
+  uncee: { color: '#a3e635', speed: 0, size: 0.45, spin: 0, label: '變回' },
   none: { color: '#e8e2ff', speed: 45, size: 0.4, spin: 2, label: '光痕' }
 };
 
 /** 不發射飛行物、放開就在施法者身上生效的：傳送、護盾、治癒、召喚。 */
-export const isSelfSpell = (kind: SpellKind) => kind === 'infinity' || kind === 'shield' || kind === 'heart' || kind === 'star';
+export const isSelfSpell = (kind: SpellKind) => kind === 'infinity' || kind === 'shield' || kind === 'heart' || kind === 'star' || kind === 'uncee';
 /** 不帶形狀的（光彈、自己身上生效的、旋風）。 */
 const noStroke = (kind: SpellKind) => kind === 'tap' || kind === 'spiral' || isSelfSpell(kind);
 

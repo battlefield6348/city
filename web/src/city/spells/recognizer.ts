@@ -6,7 +6,7 @@
 
 export interface Point { x: number; y: number }
 export type SpellShape =
-  | 'line' | 'circle' | 'zigzag' | 'triangle' | 'diamond' | 'infinity' | 'spiral' | 'shield' | 'heart' | 'star';
+  | 'line' | 'circle' | 'zigzag' | 'triangle' | 'diamond' | 'infinity' | 'spiral' | 'shield' | 'heart' | 'star' | 'cee' | 'uncee';
 /** score 0～1；低於門檻 shape=null（認不出來，照樣會飛但沒特效）。 */
 export interface Recognition { shape: SpellShape | null; score: number }
 
@@ -255,6 +255,25 @@ export function circleStroke(startDeg: number, dir: 1 | -1, steps = 48): Point[]
   return out;
 }
 
+/**
+ * C（開口朝右）與反向 C（開口朝左）：圓弧 span 度、開口置中。from 是起點那一端（'top' 從上端畫下來、'bottom' 從下端畫上去）。
+ * S229 變身（2026-12-09 使用者）。
+ */
+export function arcStroke(open: 'right' | 'left', from: 'top' | 'bottom', span = 270, steps = 36): Point[] {
+  const mid = open === 'right' ? 180 : 0; // 弧的中間在開口對面
+  const half = span / 2;
+  // 螢幕 y 往下：角度 −90 是上方。C 從上端（mid + half 那側往上）經過 mid 到下端
+  const topEnd = open === 'right' ? mid + half : mid - half;
+  const botEnd = open === 'right' ? mid - half : mid + half;
+  const [a0, a1] = from === 'top' ? [topEnd, botEnd] : [botEnd, topEnd];
+  const out: Point[] = [];
+  for (let i = 0; i <= steps; i++) {
+    const a = ((a0 + ((a1 - a0) * i) / steps) * Math.PI) / 180;
+    out.push({ x: 100 + 100 * Math.cos(a), y: 100 + 100 * Math.sin(a) });
+  }
+  return out;
+}
+
 /** 三角形：尖端朝上，從第 start 個頂點開始，dir 決定方向，回到起點。 */
 export function triangleStroke(start: number, dir: 1 | -1): Point[] {
   const v: Point[] = [{ x: 100, y: 0 }, { x: 200, y: 173 }, { x: 0, y: 173 }];
@@ -373,6 +392,12 @@ function buildTemplates(): Template[] {
     for (const fromTip of [false, true]) raw.push({ shape: 'heart', points: heartStroke(fromTip, dir) });
     for (const start of ['center', 'right', 'left'] as const) {
       for (const flipY of [false, true]) raw.push({ shape: 'infinity', points: infinityStroke(start, dir, flipY) });
+    }
+  }
+  for (const from of ['top', 'bottom'] as const) {
+    for (const span of [240, 290]) {
+      raw.push({ shape: 'cee', points: arcStroke('right', from, span) });
+      raw.push({ shape: 'uncee', points: arcStroke('left', from, span) });
     }
   }
   for (const mirror of [false, true]) {

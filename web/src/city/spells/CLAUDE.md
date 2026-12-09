@@ -31,3 +31,5 @@ S229 畫符施法的純函式核心（不碰 Three.js 物件、不碰 DOM），�
 - 魔法傷害（2026-12-09 使用者：畫越大越久傷害越高）：`spellDamage(power, seconds)` 大小與畫的秒數各佔一半，`SPELL_DMG_MIN` 20～`SPELL_DMG_MAX` 100，畫到 `DRAW_FULL_SECONDS` 3 秒算滿。只用在閃電、三角爆炸：場景 `endInk` 記按下到放開的秒數，`explode(…, how, damage)` 打給別人的 `Hit` 多帶 `d`（`combat.ts` 的 `parseHits` 只收 `spell-*` 爆炸的、夾在 1～武器傷害），自己炸到自己也照它扣。推飛、冰凍、光彈照舊。
 
 - 魔力與星光轟炸（2026-12-09 使用者）：`MANA_MAX` 1000 格（一格 0.1%）；護盾擋下一下扣 `shieldCost(傷害)`（傷害 1 點 1 格）、轟炸每道光束扣 1 格，歸零兩個都關；沒在轟炸、`MANA_IDLE` 秒沒用就回，`MANA_REFILL` 秒回滿。星星改成轟炸（`SPELLS.star.label`，沒有冷卻；護盾也拿掉冷卻）：每 `BARRAGE_TICK` 對 `BARRAGE_RANGE` 內每個目標射 `barrageBeams` 道（1～`BARRAGE_MAX_BEAMS`）、每道 `BARRAGE_DAMAGE`；打給別人的傷害每 `BARRAGE_FLUSH` 合成一下送（`k: 'spell-barrage'`、`d`，不然被收的人照手榴彈冷卻擋掉）。
+
+- 變身（2026-12-09 使用者）：`recognizer.ts` 多 `cee`（C，開口朝右）、`uncee`（反向 C），範本 `arcStroke(開口, 起筆端, 弧度)`，上下兩端起筆 × 240／290 度；`uncee` 是 `isSelfSpell`。
