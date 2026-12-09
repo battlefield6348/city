@@ -2,9 +2,9 @@
 // 規則與參數在 spells/wandSpell.ts（純函式）；這裡只畫，打中誰由 CityScene 在發射當下判定好、飛到才跑 onLand。
 import * as THREE from 'three';
 import type { Point } from './spells/recognizer';
-import { circleStroke, starStroke } from './spells/recognizer';
+import { circleStroke, shieldStroke, starStroke } from './spells/recognizer';
 import { normalizeStroke, toLinePositions } from './spells/strokeShape';
-import { SPELLS, STAR_LIFE, starStep, type SpellKind } from './spells/wandSpell';
+import { SHIELD_CENTER_Y, SPELLS, STAR_LIFE, starStep, type SpellKind } from './spells/wandSpell';
 
 type V3 = { x: number; y: number; z: number };
 
@@ -83,6 +83,9 @@ function dotted(line: Float32Array, step: number, closed = false): Float32Array 
 
 const STAR_SHAPE = normalizeStroke(starStroke(0, 1));
 const RING_SHAPE = normalizeStroke(circleStroke(0, 1, 32));
+const SHIELD_SHAPE = normalizeStroke(shieldStroke(0, 1));
+const WARD_SECONDS = 0.5; // 擋下一發的小盾：彈出、停一下、縮掉
+const AURA_FADE = 0.3; // 護盾泡泡淡入淡出幾秒
 const TRAIL = 90; // 光尾留幾個點（每 TRAIL_STEP 一點，2026-12-08 使用者：光尾拉長、更亮）
 const TRAIL_STEP = 0.08;
 const SHOCK_SECONDS = 0.55; // 地上的擴散衝擊環
@@ -109,6 +112,8 @@ interface Flash { obj: THREE.Sprite; age: number; scale: number }
 interface Shock { obj: THREE.Mesh; age: number; r: number }
 interface Sparks { obj: THREE.Points; vel: Float32Array; age: number; life: number; gravity: number }
 interface Pillar { obj: THREE.Mesh; age: number }
+interface Ward { obj: THREE.Group; age: number; size: number }
+interface Aura { obj: THREE.Group; bubble: THREE.Mesh; glyphs: THREE.Group; start: number; age: number; life: number; follow: () => V3 | null }
 const PILLAR_SECONDS = 1.6; // 治療光柱
 
 /** 飛出去的魔法：發光形狀、光尾、星星分裂、定身光環、命中閃光。只有畫面。 */
@@ -120,6 +125,9 @@ export class SpellFx {
   private shocks: Shock[] = [];
   private sparks: Sparks[] = [];
   private pillars: Pillar[] = [];
+  private wards: Ward[] = [];
+  private auras: Aura[] = [];
+  private bubbleGeo = new THREE.SphereGeometry(1, 32, 20);
   private pillarGeo = new THREE.CylinderGeometry(1, 1, 1, 32, 1, true).translate(0, 0.5, 0);
   private mats = new Map<string, THREE.PointsMaterial>();
   private trailMat: THREE.PointsMaterial;
@@ -143,16 +151,18 @@ export class SpellFx {
   }
 
   /** 一個發光形狀（中心在原點、xy 平面）：形狀點陣＋中間一顆光點；光彈只有光點。 */
-  private shape(kind: SpellKind, stroke: Point[], size: number, closed = false, color = SPELLS[kind].color) {
+  // fine：小盾這種小形狀的光點跟著縮（飛行中的招式光點最小照 0.45 那麼大，縮下去會變暗）
+  private shape(kind: SpellKind, stroke: Point[], size: number, closed = false, color = SPELLS[kind].color, fine = false) {
     const g = new THREE.Group();
     if (kind === 'tap' || stroke.length < 2) {
       g.add(this.orb(color, size * 1.6), this.orb('#ffffff', size * 0.6));
       return g;
     }
     // 點距、點大小跟著形狀大小（畫大的不會變成稀疏的點）；外圈一層大光暈讓飛行中的形狀更亮
-    const k = Math.max(1, size / 0.45);
+    const k = fine ? size / 0.45 : Math.max(1, size / 0.45);
     const geo = new THREE.BufferGeometry().setAttribute('position', new THREE.BufferAttribute(dotted(toLinePositions(stroke, size * 2), 0.018 * k, closed), 3));
-    g.add(new THREE.Points(geo, this.dots(color, 0.24 * k)), new THREE.Points(geo, this.dots(color, 0.1 * k)), new THREE.Points(geo, this.dots('#ffffff', 0.045 * k)), this.orb(color, size * 0.7));
+    if (fine) g.add(new THREE.Points(geo, this.dots(color, 0.12 * k)), new THREE.Points(geo, this.dots('#ffffff', 0.04 * k))); // 小盾不加外圈大光暈：一排子彈疊在同一點會整片發白
+    else g.add(new THREE.Points(geo, this.dots(color, 0.24 * k)), new THREE.Points(geo, this.dots(color, 0.1 * k)), new THREE.Points(geo, this.dots('#ffffff', 0.045 * k)), this.orb(color, size * 0.7));
     return g;
   }
 
@@ -249,6 +259,44 @@ export class SpellFx {
     }
   }
 
+  /** 絕對防禦的護盾泡泡（S229）：半透明藍球加三面繞著轉的小盾，跟著 follow（腳的位置）life 秒。 */
+  aura(follow: () => V3 | null, life: number, r: number) {
+    const color = SPELLS.shield.color;
+    const bubble = new THREE.Mesh(this.bubbleGeo, new THREE.MeshBasicMaterial({ color, transparent: true, opacity: 0, depthWrite: false, blending: THREE.AdditiveBlending }));
+    bubble.scale.setScalar(r);
+    bubble.renderOrder = 2;
+    const glyphs = new THREE.Group();
+    for (let i = 0; i < 3; i++) {
+      const g = this.shape('shield', SHIELD_SHAPE, r * 0.12, true, undefined, true);
+      const a = (i / 3) * Math.PI * 2;
+      g.position.set(Math.sin(a) * r, 0, Math.cos(a) * r);
+      g.rotation.y = a; // 盾面朝外
+      glyphs.add(g);
+    }
+    const obj = new THREE.Group();
+    obj.add(bubble, glyphs);
+    this.scene.add(obj);
+    this.auras.push({ obj, bubble, glyphs, start: performance.now() / 1000, age: 0, life, follow });
+    const at = follow();
+    if (at) obj.position.set(at.x, at.y + SHIELD_CENTER_Y, at.z);
+  }
+
+  /** 收掉跟著某人的護盾（死掉、離開）：follow 是 aura 給的同一個函式。 */
+  endAura(follow: () => V3 | null) {
+    for (const a of this.auras) if (a.follow === follow) a.life = Math.min(a.life, a.age + AURA_FADE);
+  }
+
+  /** 擋下一發：在 at 彈出一面小盾、盾面朝攻擊來的方向（dir 是子彈飛的方向），噴一點火花。 */
+  ward(at: V3, dir: V3, size = 0.09) {
+    const obj = this.shape('shield', SHIELD_SHAPE, size, true, undefined, true);
+    obj.position.set(at.x, at.y, at.z);
+    obj.lookAt(at.x - dir.x, at.y - dir.y, at.z - dir.z);
+    obj.scale.setScalar(0.01);
+    this.scene.add(obj);
+    this.wards.push({ obj, age: 0, size });
+    this.spark(at, SPELLS.shield.color, 8, 1.2, { life: 0.35, gravity: 2, size: 0.07 });
+  }
+
   /** 命中閃一下。 */
   flash(at: V3, kind: SpellKind, color = SPELLS[kind].color, scale = 0.5) {
     const obj = this.orb(color, scale);
@@ -312,6 +360,26 @@ export class SpellFx {
       this.drop(r.obj);
       return false;
     });
+    this.wards = this.wards.filter((w) => {
+      w.age += dt;
+      const t = w.age / WARD_SECONDS;
+      w.obj.scale.setScalar(Math.max(0.01, t < 0.15 ? t / 0.15 * 1.3 : t < 0.6 ? 1 : (1 - t) / 0.4));
+      if (t < 1) return true;
+      this.drop(w.obj);
+      return false;
+    });
+    this.auras = this.auras.filter((a) => {
+      a.age = performance.now() / 1000 - a.start; // 照真實時間：畫面慢時泡泡也跟護盾真的結束同時消失
+      const at = a.follow();
+      if (at) a.obj.position.set(at.x, at.y + SHIELD_CENTER_Y, at.z);
+      a.glyphs.rotation.y += 2.5 * dt;
+      const fade = Math.min(1, a.age / AURA_FADE, Math.max(0, (a.life - a.age) / AURA_FADE));
+      (a.bubble.material as THREE.MeshBasicMaterial).opacity = 0.16 * fade + 0.05 * Math.sin(a.age * 6) * fade;
+      a.glyphs.scale.setScalar(Math.max(0.01, fade));
+      if (a.age < a.life) return true;
+      this.dropAura(a);
+      return false;
+    });
     this.flashes = this.flashes.filter((f) => {
       f.age += dt;
       f.obj.scale.setScalar(f.scale * (1 + f.age * 8));
@@ -369,7 +437,17 @@ export class SpellFx {
     });
   }
 
+  private dropAura(a: Aura) {
+    (a.bubble.material as THREE.Material).dispose();
+    this.drop(a.obj);
+  }
+
   dispose() {
+    for (const w of this.wards) this.drop(w.obj);
+    for (const a of this.auras) this.dropAura(a);
+    this.wards = [];
+    this.auras = [];
+    this.bubbleGeo.dispose();
     for (const f of this.flights) {
       this.drop(f.root);
       f.trail.removeFromParent();

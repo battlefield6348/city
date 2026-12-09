@@ -1,7 +1,7 @@
 import { onHome } from './costco';
 import { HEAT_COOL, OVERHEAT_SECONDS, PLASMA_BLAST, heatUp, seekStep, smartAim } from './cyberArms';
 import { SpellFx, SpellInk } from './spellView'; // S229 魔杖
-import { castOf, COOLDOWN, HEAL_AMOUNT, inkStep, inReach, isSelfSpell, MAX_SPELLS, packSpell, PUSH_SECONDS as SPELL_PUSH, pushDist, pushVector, spellRadius, SPELLS, spellSize, STUN_SECONDS as SPELL_STUN, type SpellKind, type SpellShot } from './spells/wandSpell';
+import { castOf, COOLDOWN, HEAL_AMOUNT, SHIELD_CENTER_Y, shieldEntry, shieldSeconds, inkStep, inReach, isSelfSpell, MAX_SPELLS, packSpell, PUSH_SECONDS as SPELL_PUSH, pushDist, pushVector, spellRadius, SPELLS, spellSize, STUN_SECONDS as SPELL_STUN, type SpellKind, type SpellShot } from './spells/wandSpell';
 import { GUARD_BOLT, GUARD_PORTAL_SECONDS, GUARD_SPAWN_EVERY, guardsFor, guardSpawnSpot } from './magicGuards'; // S229 魔法衛兵
 import type { Point as InkPoint } from './spells/recognizer';
 import {IncidentOcclusion} from './hop/incidentOcclusion';
@@ -2257,6 +2257,8 @@ export class CityScene {
   // S229 魔杖：畫符中（按住右鍵，累加滑鼠位移當畫筆）、2D 光痕、飛出去的魔法、自己剛放的（送給別人）、被定身／推飛的 NPC、自己被定身到幾點（performance 秒）
   private ink: { pts: InkPoint[]; pen: InkPoint; quat: THREE.Quaternion } | null = null;
   private spellReadyAt: Partial<Record<SpellKind, number>> = {}; // 有冷卻的招式（COOLDOWN）可以再放的時間（performance 秒）
+  private shield: { until: number; r: number; follow: () => THREE.Vector3 } | null = null; // 自己的絕對防禦（盾牌，S229）
+  private peerShields = new Map<number, { until: number; r: number; follow: () => THREE.Vector3 | null }>(); // 別人開著的絕對防禦（照他的 sp）
   private healTags: { tag: CSS2DObject; at: THREE.Vector3; age: number }[] = []; // 回血數字（往上飄）
   private spellInk: SpellInk | null = null;
   private spellFx: SpellFx | null = null;
@@ -3533,7 +3535,7 @@ export class CityScene {
           } else if (p.state.pigAct.kind === 'fairy') {
             this.pigSkillFx.spawnFairyWave(orig, heading);
             // 妖精豬感染波：若自己目前是其他豬（非無敵、非妖精豬）且在前方 3.6 範圍內，強制被變成妖精豬！
-            if (this.mode === 'walk' && this.dead === null && this.pigForm && this.pigFormKind !== 'fairy' && !this.isPigInvincible() && !this.kaiju && !this.driving && !this.inVehicle && !this.flight) {
+            if (this.mode === 'walk' && this.dead === null && this.pigForm && this.pigFormKind !== 'fairy' && !this.isPigInvincible() && !this.shielded() && !this.kaiju && !this.driving && !this.inVehicle && !this.flight) {
               const dx = this.eye.x - orig.x;
               const dz = this.eye.z - orig.z;
               const dist = Math.hypot(dx, dz);
@@ -3546,7 +3548,7 @@ export class CityScene {
           } else if (p.state.pigAct.kind === 'haunt') {
             this.pigSkillFx.spawnGhostCurse(orig, heading);
             // 幽靈豬索命：若自己在前方 3.2 範圍內且不是幽靈豬／黃金豬，強制被變成幽靈豬！
-            if (this.mode === 'walk' && this.dead === null && !this.isPigInvincible() && !this.kaiju && !this.driving && !this.inVehicle && !this.flight) {
+            if (this.mode === 'walk' && this.dead === null && !this.isPigInvincible() && !this.shielded() && !this.kaiju && !this.driving && !this.inVehicle && !this.flight) {
               const dx = this.eye.x - orig.x;
               const dz = this.eye.z - orig.z;
               const dist = Math.hypot(dx, dz);
@@ -7423,7 +7425,7 @@ export class CityScene {
   }
 
   private checkRunOver() {
-    if (this.isPigInvincible() || this.mode !== 'walk' || this.kaiju || this.driving || this.aboard || this.flight || this.tower || this.paused || this.dead !== null || !this.world.walkArea || this.inSanctuary()) return;
+    if (this.isPigInvincible() || this.shielded() || this.mode !== 'walk' || this.kaiju || this.driving || this.aboard || this.flight || this.tower || this.paused || this.dead !== null || !this.world.walkArea || this.inSanctuary()) return;
     const tr = this.traffic?.state;
     // 每台在動的車的實際速度：車流照車頭方向、滑行的照滑的方向、別人開的照車頭方向（shortcut: 別人倒車撞人會被當成往前，要準再讓他送有正負的車速）
     const forward = (pose: { heading: number }, v: number) => ({ x: Math.sin(pose.heading) * v, z: Math.cos(pose.heading) * v });
@@ -7478,6 +7480,8 @@ export class CityScene {
     this.showroom = null;
     if (this.kaiju || this.cbRun) return; // 變身怪獸無敵（S126）
     this.shove = null; // 被保鏢推到一半死掉（S195）：照死掉那套
+    if (this.shield) this.spellFx?.endAura(this.shield.follow); // 絕對防禦開著還是死了（溺水、摔死）：泡泡收掉
+    this.shield = null;
     this.endRebuild(true);
     if (this.avatar) { clearSwimPose(this.avatar.root); setSwimRing(this.avatar.root, false); }
     this.aaGun = false;
@@ -7898,7 +7902,7 @@ export class CityScene {
 
   // 自己被倒下來的樓砸到：在那棟的頂樓、電梯裡一定死；走路時照離牆多遠（開車、載具上、聖地裡不算）
   private crushSelf(b: Building, by: number | null) {
-    if (this.mode !== 'walk' || this.dead !== null || this.kaiju) return; // 變身中不算：巨人爆炸、怪獸踩倒身邊的樓會把人形的血扣光，變回人就死（S188 使用者回報）
+    if (this.mode !== 'walk' || this.dead !== null || this.kaiju || this.shielded()) return; // 變身中、絕對防禦不算：巨人爆炸、怪獸踩倒身邊的樓會把人形的血扣光，變回人就死（S188 使用者回報）
     const kill: Kill = { by, how: 'collapse' };
     const t = this.tower;
     if (t && t.phase !== 'air' && t.b.key === b.key) {
@@ -11767,8 +11771,50 @@ export class CityScene {
         const q = new THREE.Vector3(p.shown.x, this.world.groundAt(p.shown, p.state.level ?? undefined), p.shown.z);
         if (inReach(at, q, r)) this.healNumber(q, HEAL_AMOUNT);
       }
+    } else if (kind === 'shield') {
+      this.selfFx(kind, at);
+      const follow = () => new THREE.Vector3(this.eye.x, this.feet(), this.eye.z);
+      if (this.shield) fx.endAura(this.shield.follow);
+      this.shield = { until: now + shieldSeconds(power), r: spellRadius('shield', power), follow };
+      fx.aura(follow, shieldSeconds(power), this.shield.r);
     } else this.selfFx(kind, at);
     this.events.spell?.(kind, 0);
+  }
+
+  /** 自己的絕對防禦開著（S229 盾牌）：任何攻擊都擋下。 */
+  private shielded() {
+    if (this.shield && performance.now() / 1000 >= this.shield.until) this.shield = null;
+    return !!this.shield && this.dead === null;
+  }
+
+  // 一發攻擊（from 飛到 to）會不會先撞上誰的護盾（自己或別人的）：回攔截點與子彈方向，沒有回 null
+  private shieldHit(from: THREE.Vector3, to: THREE.Vector3): { at: THREE.Vector3; dir: THREE.Vector3 } | null {
+    const now = performance.now() / 1000;
+    const bubbles: { c: THREE.Vector3; r: number }[] = [];
+    if (this.shielded() && this.mode === 'walk') bubbles.push({ c: this.shield!.follow(), r: this.shield!.r });
+    for (const [id, s] of this.peerShields) {
+      if (now >= s.until) { this.peerShields.delete(id); continue; }
+      const c = s.follow();
+      if (c) bubbles.push({ c, r: s.r });
+    }
+    let best: { at: THREE.Vector3; d: number } | null = null;
+    for (const b of bubbles) {
+      const e = shieldEntry(from, to, { x: b.c.x, y: b.c.y + SHIELD_CENTER_Y, z: b.c.z }, b.r);
+      if (!e) continue;
+      const d = from.distanceTo(e as THREE.Vector3);
+      if (!best || d < best.d) best = { at: new THREE.Vector3(e.x, e.y, e.z), d };
+    }
+    return best && { at: best.at, dir: to.clone().sub(from).normalize() };
+  }
+
+  // 被擋下的攻擊沒有飛行路線（近戰、爆炸）：在護盾上朝攻擊者那一側彈一面小盾
+  private wardToward(from: { x: number; z: number } | null) {
+    if (!this.shield) return;
+    const c = this.shield.follow().setY(this.feet() + SHIELD_CENTER_Y);
+    const dir = from ? new THREE.Vector3(c.x - from.x, 0, c.z - from.z) : new THREE.Vector3(Math.random() - 0.5, 0, Math.random() - 0.5);
+    if (dir.lengthSq() < 1e-6) dir.set(0, 0, 1);
+    dir.normalize();
+    this.spellFx?.ward(c.clone().addScaledVector(dir, -this.shield.r), dir, 0.16);
   }
 
   // 傳送、護盾、召喚還沒做效果時的光效（自己與別人的）：腳下一圈擴散環加粒子
@@ -11819,6 +11865,8 @@ export class CityScene {
     this.mySpells.push(packSpell(spell.kind, from, end, spell.stroke, spell.power));
     const d = end.clone().sub(from).normalize();
     playSpellSound(spell.kind === 'tap' ? 'zap' : 'cast', 0.8);
+    const block = this.shieldHit(from, end); // 打向開著絕對防禦的人：停在他的護盾上，沒有效果
+    if (block) return fx.cast(spell.kind, spell.stroke, from, block.at, () => fx.ward(block.at, block.dir, 0.16), SPELLS[spell.kind].color, spell.kind === 'tap' ? SPELLS.tap.size : spellSize(spell.kind, spell.power) / 2);
     fx.cast(spell.kind, spell.stroke, from, end, () => {
       land();
       this.spellEffect(spell.kind, end, d.lengthSq() ? d : dir, spell.power);
@@ -11892,21 +11940,30 @@ export class CityScene {
   }
 
   /** 別人放的魔法（S229，CityView 收到 sp）：照他的形狀、大小飛一份；打中後的畫面照畫，自己在範圍內就被推飛、定身、回血（傷害照他送的 hit）。 */
-  ghostSpell(s: SpellShot) {
+  ghostSpell(s: SpellShot, from = -1) {
     const fx = (this.spellFx ??= new SpellFx(this.scene, this.glowMap));
     const at = new THREE.Vector3(s.to.x, s.to.y, s.to.z);
     const r = spellRadius(s.kind, s.power);
     const me = () => ({ x: this.eye.x, y: this.feet(), z: this.eye.z });
     if (isSelfSpell(s.kind)) { // 愛心治癒：在他腳下展開，我在範圍內就補（只補玩家，自己補自己）；其他自身招式只有光效
+      if (s.kind === 'shield' && from >= 0) { // 他開了絕對防禦：泡泡跟著他、打向他的子彈在這邊也畫成被擋下
+        const follow = () => { const p = this.peers.get(from); return p ? new THREE.Vector3(p.shown.x, this.world.groundAt(p.shown, p.state.level ?? undefined) + p.lift, p.shown.z) : null; };
+        const old = this.peerShields.get(from);
+        if (old) fx.endAura(old.follow);
+        this.peerShields.set(from, { until: performance.now() / 1000 + shieldSeconds(s.power), r: spellRadius('shield', s.power), follow });
+        fx.aura(follow, shieldSeconds(s.power), spellRadius('shield', s.power));
+      }
       if (s.kind !== 'heart') return this.selfFx(s.kind, at);
       this.healFx(at, r);
       if (this.mode === 'walk' && inReach(at, me(), r)) this.healMe();
       return;
     }
     const dir = at.clone().sub(new THREE.Vector3(s.from.x, s.from.y, s.from.z)).normalize();
+    const block = this.shieldHit(new THREE.Vector3(s.from.x, s.from.y, s.from.z), at);
+    if (block) return fx.cast(s.kind, s.stroke, s.from, block.at, () => fx.ward(block.at, block.dir, 0.16), SPELLS[s.kind].color, s.kind === 'tap' ? SPELLS.tap.size : spellSize(s.kind, s.power) / 2);
     fx.cast(s.kind, s.stroke, s.from, s.to, () => {
       this.spellVisual(s.kind, at, s.power);
-      if (!this.canFight() || this.tower || !this.worldGeometry.walkArea) return;
+      if (!this.canFight() || this.shielded() || this.tower || !this.worldGeometry.walkArea) return;
       if (s.kind === 'line' && inReach(at, me(), r)) {
         const dist = pushDist(s.power);
         const v = pushVector(dir, at, me(), dist);
@@ -12260,7 +12317,7 @@ export class CityScene {
     if (police) return this.policeHitMe(at, how);
     // 在車上開火箭、丟手榴彈炸到自己的車：跟別人炸的一樣，人陣亡（車上能開槍後才有，2026-11-05）
     if (this.inCar && near(this.eye)) return this.driving ? this.dieInCar({ by: null, how: how ?? w }) : this.dieRiding({ by: null, how: how ?? w });
-    if (this.canFight() && Math.hypot(this.eye.x - at.x, this.eye.z - at.z) < r) {
+    if (this.canFight() && !this.shielded() && Math.hypot(this.eye.x - at.x, this.eye.z - at.z) < r) {
       this.hp = 0;
       this.events.hp(0, true);
       this.die('hit', { by: null, how: how ?? w }); // 自己的火箭、手榴彈炸到自己
@@ -12334,6 +12391,11 @@ export class CityScene {
 
   /** 射出一發曳光彈（S206）：從 from 飛到 to，飛到時跑 land（開槍當下已經判定好打中什麼，只是效果等子彈飛到才出現）。 */
   private addTracer(from: THREE.Vector3, to: THREE.Vector3, land: (() => void) | null = null, beam = false) {
+    const block = this.shieldHit(from, to); // 絕對防禦（S229）：每一發都在護盾上被一面小盾擋下，原本的命中效果不做
+    if (block) {
+      to = block.at;
+      land = () => this.spellFx?.ward(block.at, block.dir);
+    }
     const len = from.distanceTo(to);
     if (len < 0.05) return void land?.();
     let obj = this.tracerPool.pop();
@@ -12466,7 +12528,17 @@ export class CityScene {
       // 沿路留煙：每 PUFF_GAP 一團（照距離，不照幀數，慢的機器煙一樣密）
       if (!r.homing) for (; r.puffAt + PUFF_GAP <= Math.min(r.t, r.len); r.puffAt += PUFF_GAP) this.addPuff(new THREE.Vector3().lerpVectors(r.from, r.to, r.puffAt / r.len));
       if (r.t < r.len) {
+        const prev = r.obj.position.clone();
         if (!r.homing) r.obj.position.lerpVectors(r.from, r.to, r.t / r.len);
+        const block = this.shieldHit(prev, r.obj.position); // 飛進絕對防禦（S229）：在護盾上炸掉（炸不到開護盾的人）
+        if (block) {
+          this.spellFx?.ward(block.at, block.dir, 0.2);
+          r.homing = false;
+          r.to.copy(block.at);
+          r.t = r.len;
+        }
+      }
+      if (r.t < r.len) {
         // 飛行途中碰到警用直升機就在那裡爆炸：終點是開火時照準心算的、射線不算直升機，只看終點的話火箭從旁邊飛過去、在遠處落地才炸
         // 飛進軍艦、船的船身（2026-11-17）：在那裡炸（終點是照準心射線算的、不一定含船）；剛出手的不算（甲板上開火）
         if ((nearest && r.obj.position.distanceTo(nearest) < HELI_HIT + BLAST_RADIUS / 2) || (!r.police && !r.ghost && r.t > 1.5 && (this.inWarship(r.obj.position) || this.inBoat(r.obj.position) || !!this.seaLife?.inBody(r.obj.position)))) {
@@ -13447,7 +13519,7 @@ export class CityScene {
       stepHomePig(this.homePig, dt, { tvWatching, doorOpen: this.homePoolDoorOpen, playerLocal, matOccupied });
       if (this.homePig.chargeHit) {
         this.homePig.chargeHit = false;
-        if (this.mode === 'walk' && this.dead === null && !this.kaiju && !this.isPigInvincible()) {
+        if (this.mode === 'walk' && this.dead === null && !this.kaiju && !this.isPigInvincible() && !this.shielded()) {
           const dmg = Math.ceil(MAX_HP / 2);
           this.hp = Math.max(0, this.hp - dmg);
           this.hurtAt = performance.now() / 1000;
@@ -15384,6 +15456,10 @@ export class CityScene {
       this.pigAct = { kind: 'cash', seq: ++this.pigActSeq, until: performance.now() + 450 };
       return;
     }
+    if (this.shielded()) { // 絕對防禦（S229）：什麼都打不到；子彈的小盾由曳光彈畫，近戰、爆炸在護盾上朝打的人彈一面
+      if (!isGun(weapon) || isExplosive(weapon)) this.wardToward(cop ? null : this.peers.get(from)?.shown ?? null);
+      return;
+    }
     if (!cop && this.rushGunHit(from, weapon)) return; // PS5 搶購賽（S180）：拿著 PS5 的人打中你就傳回起點
     if (!cop && this.rushAlly(from)) return; // 第二階段：除了持有者以外都是盟友，盟友打不到你
     // 變身怪獸（S126）：只有玩家打得痛（NPC、警察的火箭不算），照 kaijuDamage 扣怪獸的血，打光就倒
@@ -16400,6 +16476,7 @@ export class CityScene {
 
   // 被攻城巨人打到（S235）：騎馬時蒸氣、拍打直接陣亡（同開車被炸），踩踏不算；聖地、住家、看面板、死掉不算
   private raidHurt(damage: number, how: KillHow, stomp = false) {
+    if (this.shielded() && this.mode === 'walk' && !this.driving) return this.wardToward(null);
     if (this.dead !== null || this.mode !== 'walk' || this.paused || this.inHome() || this.inSanctuary()) return;
     const kill: Kill = { by: null, how };
     if (this.driving) {
@@ -18020,7 +18097,7 @@ export class CityScene {
     const fx = Math.sin(heading);
     const fz = Math.cos(heading);
     // 烤到自己（無論目前是人還是豬，只要非無敵）
-    if (shooterPeerId !== null && this.mode === 'walk' && this.dead === null && !this.isPigInvincible() && !this.kaiju) {
+    if (shooterPeerId !== null && this.mode === 'walk' && this.dead === null && !this.isPigInvincible() && !this.shielded() && !this.kaiju) {
       const dx = this.eye.x - origin.x;
       const dz = this.eye.z - origin.z;
       const dist = Math.hypot(dx, dz);
@@ -18214,7 +18291,7 @@ export class CityScene {
         if (this.pigSkillFx.inOwnMist(pc.x, pc.z)) this.hitPeerPolice(pc.owner, 'cop', pc.cop, 'punch');
       }
     }
-    if (this.mode !== 'walk' || this.dead !== null || this.isPigInvincible() || this.kaiju || this.driving || this.inVehicle || this.flight) {
+    if (this.mode !== 'walk' || this.dead !== null || this.isPigInvincible() || this.shielded() || this.kaiju || this.driving || this.inVehicle || this.flight) {
       this.sutraHeard = 0;
       this.sutraWarnSec = 0;
       this.fairyPoisonLeft = 0;
@@ -21613,7 +21690,7 @@ export class CityScene {
   // 被警察（S56）、基地衛兵（S128）打中：扣到 0 就死
   private copHurt(damage = COP_DAMAGE, how: 'pistol' | 'rifle' = 'pistol') {
     // 開車、騎車、開直升機、飛機、當乘客時手槍打不到（同 takeHit；死在載具上不會復活，審查抓到）；看面板、手機時也不算（同 canFight）
-    if (this.isPigInvincible() || this.kaiju || this.dead !== null || this.tower || this.inSanctuary() || this.flight || this.aboard || this.driving || this.paused || this.inHome()) return; // 幽靈豬／黃金豬／住家裡打不到
+    if (this.isPigInvincible() || this.shielded() || this.kaiju || this.dead !== null || this.tower || this.inSanctuary() || this.flight || this.aboard || this.driving || this.paused || this.inHome()) return; // 幽靈豬／黃金豬／絕對防禦／住家裡打不到
     this.hp = Math.max(0, this.hp - damage);
     this.hurtAt = performance.now() / 1000;
     this.events.hp(this.hp, true);
@@ -22126,6 +22203,7 @@ export class CityScene {
 
   // 警察的火箭炸到自己：開車連車一起、走路照高度（在屋頂、高架上時炸在底下的打不到）；載具上、頂樓不算
   private policeHitMe(at: THREE.Vector3, how: BlastCause = 'missile') {
+    if (this.shielded()) return this.wardToward(at);
     if (this.dead !== null || this.mode !== 'walk' || this.inSanctuary() || this.paused || this.inHome()) return;
     // 開戰鬥機（S179）：炸在機身附近就墜毀陣亡
     const jet = this.myJetAt();

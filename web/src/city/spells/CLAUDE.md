@@ -14,7 +14,7 @@ S229 畫符施法的純函式核心（不碰 Three.js 物件、不碰 DOM），�
   - `toLinePositions(points, size)` 給 `THREE.Line`（連續折線）；`toSegmentPositions` 給 `THREE.LineSegments`。都是 z=0、y 翻成往上，呼叫端再把這個平面轉到朝準心。
   - 同步：`encodeStroke` 把**正規化後**的點 ×1000 取整數攤平成 `[x0, y0, x1, y1, …]`（誤差 ≤ 0.0005）；`decodeStroke` 丟掉非數字、奇數尾巴，最多收 256 點（別人的封包不可信）。
 - `testStrokes.ts`：只給測試用的假軌跡產生器（頂點抖動、逐點雜訊、旋轉、0.5～2 倍縮放、平移、亂畫）；`shapeMakers` 每種圖形一個產生器，`recognizer.test.ts` 直接用它。
-- `wandSpell.ts`：九格招式表 `SPELLS`（2026-12-08 使用者圖）、`isSelfSpell`（傳送、護盾、治癒、召喚：不發射、在自己身上生效）、冷卻 `COOLDOWN`、範圍 `RADIUS`、同步 `packSpell`／`parseSpells`（`SPELL_KINDS` 是線上索引，只往後加）。場景目前只接了推飛、冰霜、雷電、火焰爆炸、治癒，其他先只有光效（見主設計文件 S229 第 4 項收尾）。
+- `wandSpell.ts`：九格招式表 `SPELLS`（2026-12-08 使用者圖）、`isSelfSpell`（傳送、護盾、治癒、召喚：不發射、在自己身上生效）、冷卻 `COOLDOWN`、範圍 `RADIUS`、同步 `packSpell`／`parseSpells`（`SPELL_KINDS` 是線上索引，只往後加）。場景目前只接了推飛、冰霜、雷電、火焰爆炸、治癒、護盾，其他先只有光效（見主設計文件 S229 第 4 項收尾）。護盾（絕對防禦）：`shieldSeconds(power)` 維持幾秒、`SHIELD_CENTER_Y` 泡泡中心離腳多高、`shieldEntry(from, to, center, r)` 一發攻擊第一次碰到泡泡的點（起點已在泡泡裡回 null），場景照它把每一發截在泡泡上。
 
 ## 門檻怎麼調（都在 `recognizer.ts` 開頭）
 

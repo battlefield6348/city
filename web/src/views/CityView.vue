@@ -1935,7 +1935,7 @@ function receiveCityEvent(e: CityEvent) {
   // 別人開飛機撞倒的樓（S63）：照樣倒，砸到自己算他的
   for (const k of parseCollapses(e.data, (key) => layout.value.buildings.some((b) => b.key === key) || !!scene.value?.hasLandmark(key))) scene.value?.collapse(k, e.from); // 城外地標（聖地、基地，S128）也收
   for (const s of parseShots(e.data)) scene.value?.ghostShot(s);
-  for (const s of parseSpells(e.data)) scene.value?.ghostSpell(s); // S229 別人的魔法：照他畫的形狀飛
+  for (const s of parseSpells(e.data)) scene.value?.ghostSpell(s, e.from); // S229 別人的魔法：照他畫的形狀飛（盾牌記在他身上）
   const tires = parseTires(e.data, connectionId() ?? -1);
   if (tires) scene.value?.flatTires(tires);
   // 別人點的光明燈（S38-2）：主機收下，帳號用連線上的、不信內容
@@ -2198,7 +2198,7 @@ onBeforeUnmount(offChange);
             <template v-if="cookView" /><!-- 料理中按鍵說明在料理 HUD 右側，頂端這條會被訂單票蓋住 -->
             <span v-else-if="view2d || viewRetro || retroLabOn" class="walk-hint">WASD／方向鍵移動 · Shift 跑步 · 滾輪 縮放 · F 上下車 · 按住 C 叫車輪盤 · R 電梯／換彈 · T 手機 · M 地圖 · 左鍵 朝滑鼠攻擊 · 按住 Tab 換武器 · E 開滑鼠指的工單 · Enter 聊天 · 按住 Alt 標記（G 問號 · B 前往這裡）</span>
             <!-- S229 魔法城：只有魔杖，右鍵是畫符 -->
-            <span v-else-if="cityTheme.wand" class="walk-hint">WASD／方向鍵移動 · Shift 跑步 · 空白鍵 跳 · V 切換視角 · 左鍵 光彈 · 按住右鍵畫符、放開施法（直線推飛 · 圓圈定身 · 閃電落雷 · 三角爆炸 · 星星追蹤） · T 手機 · M 地圖 · E 開對到的工單 · Enter 聊天 · Esc 放開滑鼠</span>
+            <span v-else-if="cityTheme.wand" class="walk-hint">WASD／方向鍵移動 · Shift 跑步 · 空白鍵 跳 · V 切換視角 · 左鍵 光彈 · 按住右鍵畫符、放開施法（直線推飛 · 菱形冰凍 · 閃電落雷 · 三角爆炸 · 愛心治癒 · 盾牌絕對防禦） · T 手機 · M 地圖 · E 開對到的工單 · Enter 聊天 · Esc 放開滑鼠</span>
             <span v-else class="walk-hint">WASD／方向鍵移動 · Shift 跑步 · 空白鍵 跳 · V 切換視角 · F 上下車 · 按住 C 叫車輪盤 · R 電梯／換彈 · T 手機 · M 地圖 · 左鍵 攻擊 · 按住 Tab 換武器 · 右鍵 狙擊鏡 · E 開對到的工單 · Enter 聊天 · 按住 Alt 標記（G 問號 · B 前往這裡） · Esc 放開滑鼠</span>
             <n-button v-if="!cookView" :theme-overrides="cityButtonTheme" size="small" data-testid="walk-exit" @click="exitWalk">回到俯瞰（Q）</n-button>
           </template>

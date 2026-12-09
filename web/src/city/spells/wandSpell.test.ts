@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { circleStroke, spiralStroke, starStroke, triangleStroke } from './recognizer';
 import { densify } from './testStrokes';
-import { castOf, inkStep, INK_MAX_POINTS, MAX_SPELLS, packSpell, parseSpells, pickStarTargets, powerOf, pushVector, spellRadius, spellSize, starStep } from './wandSpell';
+import { castOf, inkStep, INK_MAX_POINTS, MAX_SPELLS, packSpell, parseSpells, pickStarTargets, powerOf, pushVector, shieldEntry, spellRadius, spellSize, starStep } from './wandSpell';
 
 const scaled = (pts: { x: number; y: number }[]) => densify(pts.map((p) => ({ x: 300 + p.x * 150, y: 300 + p.y * 150 })), 4);
 
@@ -112,5 +112,24 @@ describe('同步封包', () => {
     expect(parseSpells({ sp: [[99, 0, 0, 0, 0, 0, 0, 0], [1.5, 0, 0, 0, 0, 0, 0, 0], [0, NaN, 0, 0, 0, 0, 0, 0], [2, 0, 0, 0, 0, 0, 0, 0, 5], [0, 0, 0, 0, 0, 0, 0]] })).toEqual([]);
     expect(parseSpells({ sp: [ok, ok, ok, ok] })).toHaveLength(MAX_SPELLS);
     expect(parseSpells(null)).toEqual([]);
+  });
+});
+
+describe('護盾攔截點', () => {
+  const c = { x: 0, y: 0, z: 0 };
+  it('正面射過來停在泡泡表面', () => {
+    const p = shieldEntry({ x: -5, y: 0, z: 0 }, { x: 0, y: 0, z: 0 }, c, 1)!;
+    expect(p.x).toBeCloseTo(-1);
+    expect(p.y).toBeCloseTo(0);
+  });
+  it('從旁邊飛過、還沒飛到、從裡面出發都不算', () => {
+    expect(shieldEntry({ x: -5, y: 2, z: 0 }, { x: 5, y: 2, z: 0 }, c, 1)).toBeNull();
+    expect(shieldEntry({ x: -5, y: 0, z: 0 }, { x: -3, y: 0, z: 0 }, c, 1)).toBeNull();
+    expect(shieldEntry({ x: 0.2, y: 0, z: 0 }, { x: 5, y: 0, z: 0 }, c, 1)).toBeNull();
+  });
+  it('擦過邊緣也攔', () => {
+    const p = shieldEntry({ x: -5, y: 0.9, z: 0 }, { x: 5, y: 0.9, z: 0 }, c, 1)!;
+    expect(Math.hypot(p.x, p.y, p.z)).toBeCloseTo(1);
+    expect(p.x).toBeLessThan(0);
   });
 });

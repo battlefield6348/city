@@ -98,6 +98,8 @@ export function spellRadius(kind: SpellKind, power: number): number {
   const r = RADIUS[kind];
   return r ? lerp(r[0], r[1], Math.min(1, Math.max(0, power))) : 0;
 }
+/** 絕對防禦維持幾秒：照威力在 SHIELD_SECONDS 兩端之間。 */
+export const shieldSeconds = (power: number) => lerp(SHIELD_SECONDS[0], SHIELD_SECONDS[1], Math.min(1, Math.max(0, power)));
 /** 直線推多遠：威力 0～1 對應 1.4～3。 */
 export const pushDist = (power: number) => lerp(1.4, 3, Math.min(1, Math.max(0, power)));
 
@@ -142,6 +144,27 @@ export function pushVector(dir: V3, at: V3, who: { x: number; z: number }, dist:
 
 /** 水平距離在 r 內（招式範圍用；高度差太大不算，例如在橋上）。 */
 export const inReach = (at: V3, p: V3, r: number) => Math.hypot(p.x - at.x, p.z - at.z) < r && Math.abs(p.y - at.y) < 1.2;
+
+/** 護盾泡泡的中心離腳多高（人約 0.47 高，中心放在腰）。 */
+export const SHIELD_CENTER_Y = 0.25;
+
+/**
+ * 絕對防禦（盾牌）：一發攻擊從 from 飛到 to，第一次碰到以 center 為中心、半徑 r 的護盾泡泡的那一點（沒碰到回 null）。
+ * from 已經在泡泡裡（貼身開槍、自己放的）也回 null——這種的傷害由各自的扣血處擋掉，只是沒有攔截的畫面。
+ */
+export function shieldEntry(from: V3, to: V3, center: V3, r: number): V3 | null {
+  const dx = to.x - from.x, dy = to.y - from.y, dz = to.z - from.z;
+  const fx = from.x - center.x, fy = from.y - center.y, fz = from.z - center.z;
+  const c = fx * fx + fy * fy + fz * fz - r * r;
+  if (c <= 0) return null;
+  const a = dx * dx + dy * dy + dz * dz;
+  const b = fx * dx + fy * dy + fz * dz;
+  const disc = b * b - a * c;
+  if (a < 1e-12 || disc < 0) return null;
+  const t = (-b - Math.sqrt(disc)) / a;
+  if (t < 0 || t > 1) return null;
+  return { x: from.x + dx * t, y: from.y + dy * t, z: from.z + dz * t };
+}
 
 // ---- 同步（狀態的 sp）----
 
