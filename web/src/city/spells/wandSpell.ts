@@ -46,9 +46,10 @@ export const HEAL_AMOUNT = 35; // 治癒：範圍內每個玩家回多少血（M
 export const MANA_MAX = 1000;
 export const MANA_IDLE = 2;
 export const MANA_REFILL = 60;
-export const BARRAGE_TICK = 0.15; // 轟炸：幾秒射一輪
+export const BARRAGE_PER_TICK = 4; // 轟炸：一輪全部目標加起來最多幾發
+export const BARRAGE_TICK = 0.3; // 轟炸：幾秒射一輪
 export const BARRAGE_RANGE = 12; // 轟炸：打多遠內的目標
-export const BARRAGE_DAMAGE = 3; // 轟炸：一道光束的傷害（低）
+export const BARRAGE_DAMAGE = 4; // 轟炸：一道光束的傷害（低）
 export const BARRAGE_MAX_BEAMS = 3; // 轟炸：每一輪一個目標最多被幾道同時打
 export const BARRAGE_FLUSH = 0.7; // 打給別人的傷害幾秒合成一下送（不然收的人照武器冷卻擋掉）
 /** 這一輪打 to 這個目標幾道光束（1～BARRAGE_MAX_BEAMS），rand 是 0～1。 */

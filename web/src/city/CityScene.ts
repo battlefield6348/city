@@ -1,7 +1,7 @@
 import { onHome } from './costco';
 import { HEAT_COOL, OVERHEAT_SECONDS, PLASMA_BLAST, heatUp, seekStep, smartAim } from './cyberArms';
 import { SpellFx, SpellInk } from './spellView'; // S229 魔杖
-import { castOf, COOLDOWN, HEAL_AMOUNT, SHIELD_CENTER_Y, shieldEntry, spellDamage, MANA_MAX, MANA_IDLE, MANA_REFILL, BARRAGE_TICK, BARRAGE_RANGE, BARRAGE_DAMAGE, BARRAGE_FLUSH, barrageBeams, shieldCost, inkStep, inReach, isSelfSpell, MAX_SPELLS, packSpell, PUSH_SECONDS as SPELL_PUSH, pushDist, pushVector, spellRadius, SPELLS, spellSize, STUN_SECONDS as SPELL_STUN, type SpellKind, type SpellShot } from './spells/wandSpell';
+import { castOf, COOLDOWN, HEAL_AMOUNT, SHIELD_CENTER_Y, shieldEntry, spellDamage, MANA_MAX, MANA_IDLE, MANA_REFILL, BARRAGE_TICK, BARRAGE_RANGE, BARRAGE_DAMAGE, BARRAGE_FLUSH, BARRAGE_PER_TICK, barrageBeams, shieldCost, inkStep, inReach, isSelfSpell, MAX_SPELLS, packSpell, PUSH_SECONDS as SPELL_PUSH, pushDist, pushVector, spellRadius, SPELLS, spellSize, STUN_SECONDS as SPELL_STUN, type SpellKind, type SpellShot } from './spells/wandSpell';
 import { GUARD_BOLT, GUARD_CAST_INTERVAL, GUARD_HIT_RADIUS, GUARD_PORTAL_SECONDS, GUARD_SPAWN_EVERY, guardHitChance, guardsFor, guardSpawnSpot } from './magicGuards'; // S229 魔法衛兵
 import type { Point as InkPoint } from './spells/recognizer';
 import {IncidentOcclusion} from './hop/incidentOcclusion';
@@ -370,6 +370,7 @@ const PARKED_HALF: Record<UnitKind, readonly [number, number]> = { tank: [1.3, 0
 const TANK_TURRET = new Set(['Box010', 'Box011', 'Box012', 'Cylinder040', 'Cylinder058', 'Cylinder059']);
 const TURRET_RATE = 2.5; // 坦克砲塔每秒最多轉幾弧度
 const GUARD_ID = -1000; // 衛兵在 copTargets 裡的編號：GUARD_ID − 第幾個（警察的編號都是正的）
+const GUARD_SQUAD_RESPAWN = 25; // 魔法城魔法兵被打光後多久補一隊
 const GUARD_RESPAWN = 60; // 衛兵倒了多久換一個新的
 const GUARD_ALERT = 30; // 打了衛兵之後，人在圍牆外多久內也會被開槍
 const BASE_RIDE = 1000;
@@ -11907,6 +11908,7 @@ export class CityScene {
   private barrageDue = new Map<number, number>(); // 別人：累積還沒送的傷害（每 BARRAGE_FLUSH 合成一下）
   private barrageRes = new Map<number, number>(); // 居民：累積到 BARRAGE_DOWN 倒地
   private barrageFlushAt = 0;
+  private barragePeerCop = new Map<string, number>(); // 別人的魔法兵：累積還沒送的傷害
   private peerBarrageAt = new Map<number, number>();
   private absorb(damage: number) {
     if (!this.shielded()) return false;
@@ -11944,21 +11946,31 @@ export class CityScene {
     if (this.barrage && fx && now >= this.barrage.next) {
       this.barrage.next = now + BARRAGE_TICK;
       const me = new THREE.Vector3(this.eye.x, this.feet(), this.eye.z);
-      const targets: { x: number; y: number; z: number; hit: () => void }[] = [];
+      // pos 每格重問（飛彈追著跑），人倒了、不見了回 null 飛彈就散掉
+      const targets: { x: number; y: number; z: number; pos: () => { x: number; y: number; z: number } | null; hit: () => void }[] = [];
       for (const [id, p] of this.fighters()) {
-        const y = this.world.groundAt(p.shown, p.state.level ?? undefined) + p.lift;
-        targets.push({ x: p.shown.x, y, z: p.shown.z, hit: () => (this.barrageDue.set(id, (this.barrageDue.get(id) ?? 0) + BARRAGE_DAMAGE), this.markHit(id)) });
+        const pos = () => { const q = this.peers.get(id); return q && q.state.pose !== 'die' ? { x: q.shown.x, y: this.world.groundAt(q.shown, q.state.level ?? undefined) + q.lift, z: q.shown.z } : null; };
+        targets.push({ ...pos()!, pos, hit: () => (this.barrageDue.set(id, (this.barrageDue.get(id) ?? 0) + BARRAGE_DAMAGE), this.markHit(id)) });
       }
-      for (const r of this.residentTargets()) targets.push({ ...r, hit: () => {
+      for (const r of this.residentTargets()) targets.push({ ...r, pos: () => this.residentTargets().find((q) => q.id === r.id) ?? null, hit: () => {
         const d = (this.barrageRes.get(r.id) ?? 0) + BARRAGE_DAMAGE;
         if (d >= BARRAGE_DOWN) (this.barrageRes.delete(r.id), this.hitResident(r.id)); else this.barrageRes.set(r.id, d);
       } });
-      for (const c of this.copTargets()) targets.push({ ...c, hit: () => this.hitCop(c.id, BARRAGE_DAMAGE) });
+      for (const c of this.copTargets()) targets.push({ ...c, pos: () => this.copTargets().find((q) => q.id === c.id) ?? null, hit: () => this.hitCop(c.id, BARRAGE_DAMAGE) });
+      // 別人的魔法兵（追別人的警察，2026-12-09 使用者）：攢到一發手槍的傷害才送一下給他的主人（逐發送會被打擊頻率擋掉）
+      for (const c of this.peerCopTargets()) {
+        const key = `${c.owner}:${c.cop}`;
+        targets.push({ ...c, pos: () => this.peerCopTargets().find((q) => q.owner === c.owner && q.cop === c.cop) ?? null, hit: () => {
+          const d = (this.barragePeerCop.get(key) ?? 0) + BARRAGE_DAMAGE;
+          if (d >= WEAPONS.pistol.damage) (this.barragePeerCop.delete(key), this.hitPeerPolice(c.owner, 'cop', c.cop, 'pistol')); else this.barragePeerCop.set(key, d);
+        } });
+      }
+      let left = BARRAGE_PER_TICK; // 一輪最多幾發：目標多時不會一下就把魔力射光（2026-12-09 使用者）
       for (const t of targets) {
         if (Math.hypot(t.x - me.x, t.z - me.z) > BARRAGE_RANGE) continue;
-        for (let i = barrageBeams(Math.random()); i > 0 && this.mana >= 1; i--) {
+        for (let i = barrageBeams(Math.random()); i > 0 && left > 0 && this.mana >= 1; i--, left--) {
           this.spendMana(1);
-          this.barrageBeam(me, t, t.hit);
+          this.barrageBeam(me, t.pos, t.hit);
         }
         if (this.mana < 1) break;
       }
@@ -11973,31 +11985,30 @@ export class CityScene {
       if ((this.peerBarrageAt.get(id) ?? 0) > now) continue;
       this.peerBarrageAt.set(id, now + BARRAGE_TICK);
       const from = new THREE.Vector3(p.shown.x, this.world.groundAt(p.shown, p.state.level ?? undefined) + p.lift, p.shown.z);
-      const near: { x: number; y: number; z: number }[] = [...this.residentTargets()];
-      if (this.mode === 'walk' && this.dead === null) near.push({ x: this.eye.x, y: this.feet(), z: this.eye.z });
-      for (const [oid, o] of this.fighters()) if (oid !== id) near.push({ x: o.shown.x, y: this.world.groundAt(o.shown, o.state.level ?? undefined) + o.lift, z: o.shown.z });
-      for (const t of near) if (Math.hypot(t.x - from.x, t.z - from.z) <= BARRAGE_RANGE) for (let i = barrageBeams(Math.random()); i > 0; i--) this.barrageBeam(from, t, null);
+      type P = { x: number; y: number; z: number };
+      const near: (() => P | null)[] = this.residentTargets().map((r) => () => this.residentTargets().find((q) => q.id === r.id) ?? null);
+      if (this.mode === 'walk' && this.dead === null) near.push(() => (this.dead === null ? { x: this.eye.x, y: this.feet(), z: this.eye.z } : null));
+      for (const [oid] of this.fighters()) if (oid !== id) near.push(() => { const o = this.peers.get(oid); return o ? { x: o.shown.x, y: this.world.groundAt(o.shown, o.state.level ?? undefined) + o.lift, z: o.shown.z } : null; });
+      for (const pos of near) { const t = pos(); if (t && Math.hypot(t.x - from.x, t.z - from.z) <= BARRAGE_RANGE) for (let i = barrageBeams(Math.random()); i > 0; i--) this.barrageBeam(from, pos, null); }
     }
     for (const id of this.peerBarrageAt.keys()) if (!peerBarrage.some(([pid]) => pid === id)) this.peerBarrageAt.delete(id);
     this.emitMana();
   }
 
-  // 一道轟炸光束：從身上隨機一點射到目標身上隨機一點（看得出同時好幾道打同一個人），碰到誰的護盾就停在那、彈小盾、不算打中
-  private barrageBeam(from: THREE.Vector3, t: { x: number; y: number; z: number }, hit: (() => void) | null) {
-    const b = new THREE.Vector3(t.x + (Math.random() - 0.5) * 0.15, t.y + 0.1 + Math.random() * 0.35, t.z + (Math.random() - 0.5) * 0.15);
-    // 起點在身前往目標 0.6：第一人稱鏡頭在身上，從身上射出的光束會貼著鏡頭糊成一大片
-    const a = from.clone().add(new THREE.Vector3((Math.random() - 0.5) * 0.3, 0.25 + Math.random() * 0.35, (Math.random() - 0.5) * 0.3));
-    a.addScaledVector(b.clone().sub(a).setY(0).normalize(), 0.6);
-    const block = this.shieldHit(a, b);
-    if (block) {
-      this.spellFx?.beam(a, block.at);
+  // 一發轟炸飛彈：從身上甩出去、轉彎追著目標身上隨機一點，飛到才算打中；途中撞上誰的護盾就停在那彈小盾
+  private barrageBeam(from: THREE.Vector3, pos: () => { x: number; y: number; z: number } | null, hit: (() => void) | null) {
+    const ox = (Math.random() - 0.5) * 0.15, oy = 0.1 + Math.random() * 0.35, oz = (Math.random() - 0.5) * 0.15;
+    const target = () => { const t = pos(); return t && { x: t.x + ox, y: t.y + oy, z: t.z + oz }; };
+    const a = from.clone().add(new THREE.Vector3((Math.random() - 0.5) * 0.3, 0.45 + Math.random() * 0.3, (Math.random() - 0.5) * 0.3));
+    const step = (p: { x: number; y: number; z: number }, q: { x: number; y: number; z: number }) => {
+      const block = this.shieldHit(new THREE.Vector3(p.x, p.y, p.z), new THREE.Vector3(q.x, q.y, q.z));
+      if (!block) return null;
       this.spellFx?.ward(block.at, block.dir);
       // 擋在別人的護盾上：照樣算打他（他那邊照傷害扣魔力）
       if (hit && block.owner >= 0) this.barrageDue.set(block.owner, (this.barrageDue.get(block.owner) ?? 0) + BARRAGE_DAMAGE);
-      return;
-    }
-    this.spellFx?.beam(a, b);
-    hit?.();
+      return block.at;
+    };
+    this.spellFx?.missile(a, target, () => hit?.(), step);
   }
 
   // 一發攻擊（from 飛到 to）會不會先撞上誰的護盾（自己或別人的）：回攔截點與子彈方向，沒有回 null
@@ -21777,9 +21788,9 @@ export class CityScene {
       P.respawn -= dt;
       if (P.respawn <= 0) {
         this.spawnCruiser(target);
-        P.respawn = POLICE_RESPAWN;
+        P.respawn = cityRuntime.theme.guards ? GUARD_SQUAD_RESPAWN : POLICE_RESPAWN;
       }
-    } else P.respawn = Math.min(P.respawn, 1);
+    } else if (!cityRuntime.theme.guards) P.respawn = Math.min(P.respawn, 1); // 魔法兵不提早補（2026-12-09 使用者：重生太快）
     // 倒地的警察、沒人的爛車過一陣子收掉
     for (const c of P.cops) if (c.state === 'down') c.t += dt;
     P.cops = P.cops.filter((c) => {

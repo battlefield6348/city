@@ -115,6 +115,11 @@ interface Pillar { obj: THREE.Mesh; age: number }
 interface Ward { obj: THREE.Group; age: number; size: number }
 interface Beam { obj: THREE.Mesh; age: number }
 const BEAM_SECONDS = 0.22; // 轟炸光束留多久
+// 轟炸飛彈（2026-12-09 使用者：像飛彈會轉彎、有飛行時間、打中有反饋）：先往旁邊甩出去再追，越飛轉得越急
+interface Missile { pos: V3; vel: V3; age: number; target: () => V3 | null; step: (a: V3, b: V3) => V3 | null; hit: (at: V3) => void }
+const MISSILE_SPEED = 9;
+const MISSILE_TURN = 4; // 一開始每秒轉向的力道，之後越來越大
+const MISSILE_LIFE = 2.5;
 interface Aura { obj: THREE.Group; bubble: THREE.Mesh; glyphs: THREE.Group; start: number; age: number; life: number; follow: () => V3 | null }
 const PILLAR_SECONDS = 1.6; // 治療光柱
 
@@ -130,6 +135,7 @@ export class SpellFx {
   private wards: Ward[] = [];
   private auras: Aura[] = [];
   private beams: Beam[] = [];
+  private missiles: Missile[] = [];
   private beamGeo = new THREE.BoxGeometry(1, 1, 1).translate(0, 0, 0.5);
   private beamMat = new THREE.MeshBasicMaterial({ color: '#e9b8ff', transparent: true, opacity: 0.9, depthWrite: false, blending: THREE.AdditiveBlending });
   private bubbleGeo = new THREE.SphereGeometry(1, 32, 20);
@@ -292,6 +298,12 @@ export class SpellFx {
   }
 
   /** 轟炸的一道光束（S229 星星）：從 from 直直連到 to，閃一下變細消失；共用幾何材質（每秒幾十道）。 */
+  /** 轟炸飛彈：從 from 甩出去再追 target；step(上一點, 這一點) 回攔截點就停在那（護盾），到了呼叫 hit 並噴火花。 */
+  missile(from: V3, target: () => V3 | null, hit: (at: V3) => void, step: (a: V3, b: V3) => V3 | null) {
+    const a = Math.random() * Math.PI * 2;
+    this.missiles.push({ pos: { ...from }, vel: { x: Math.cos(a) * 5, y: 2 + Math.random() * 3, z: Math.sin(a) * 5 }, age: 0, target, step, hit });
+  }
+
   beam(from: V3, to: V3) {
     const len = Math.hypot(to.x - from.x, to.y - from.y, to.z - from.z);
     if (len < 0.05) return;
@@ -375,6 +387,26 @@ export class SpellFx {
       if (at) r.obj.position.set(at.x, at.y + 0.04, at.z);
       if (r.age < r.life) return true;
       this.drop(r.obj);
+      return false;
+    });
+    this.missiles = this.missiles.filter((m) => {
+      m.age += dt;
+      const t = m.target();
+      if (!t || m.age > MISSILE_LIFE) return this.spark(m.pos, '#e9b8ff', 6, 1), false;
+      const dx = t.x - m.pos.x, dy = t.y - m.pos.y, dz = t.z - m.pos.z;
+      const d = Math.hypot(dx, dy, dz);
+      const k = Math.min(1, (MISSILE_TURN + m.age * 14) * dt);
+      m.vel = { x: m.vel.x + (dx / d * MISSILE_SPEED - m.vel.x) * k, y: m.vel.y + (dy / d * MISSILE_SPEED - m.vel.y) * k, z: m.vel.z + (dz / d * MISSILE_SPEED - m.vel.z) * k };
+      const prev = m.pos;
+      const move = Math.hypot(m.vel.x, m.vel.y, m.vel.z) * dt;
+      m.pos = d <= move ? { ...t } : { x: prev.x + m.vel.x * dt, y: prev.y + m.vel.y * dt, z: prev.z + m.vel.z * dt };
+      const block = m.step(prev, m.pos);
+      this.beam(prev, block ?? m.pos); // 光尾：每格一段，BEAM_SECONDS 淡掉
+      if (block) return false;
+      if (d > move && d > 0.12) return true;
+      m.hit(m.pos);
+      this.spark(m.pos, '#f3d2ff', 14, 2.2, { life: 0.35, size: 0.05 }); // 打中：一小團火花加閃光
+      this.flash(m.pos, 'star', undefined, 0.5);
       return false;
     });
     this.beams = this.beams.filter((b) => {
@@ -471,6 +503,7 @@ export class SpellFx {
     for (const w of this.wards) this.drop(w.obj);
     for (const b of this.beams) b.obj.removeFromParent();
     this.beams = [];
+    this.missiles = [];
     this.beamGeo.dispose();
     this.beamMat.dispose();
     for (const a of this.auras) this.dropAura(a);
