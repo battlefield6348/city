@@ -79,8 +79,9 @@ export class InstanceCuller {
   /**
    * 畫這格之前：roots 底下看得到、開著視錐剔除的 InstancedMesh，挑出 frustum 附近（包圍球放大 margin）的實例搬進代理畫，原本的藏起來。
    * 一定要配 restore()（畫完放回）。
+   * reach（3D 走路用，2026-12-04）：離 from 超過 far 的也不畫（霧外）；頂端高過 tall 的照 tallFar（遠方高樓不能突然消失）
    */
-  apply(roots: readonly (THREE.Object3D | null)[], frustum: THREE.Frustum, margin: number) {
+  apply(roots: readonly (THREE.Object3D | null)[], frustum: THREE.Frustum, margin: number, reach?: { from: THREE.Vector3; far: number; tallFar: number; tall: number }) {
     const seen = new Set<THREE.InstancedMesh>();
     const grown = new THREE.Sphere();
     this.stats = { meshes: 0, kept: 0, culled: 0 };
@@ -100,7 +101,13 @@ export class InstanceCuller {
         for (let i = 0; i < spheres.length; i++) {
           grown.copy(spheres[i]!);
           grown.radius += margin;
-          if (frustum.intersectsSphere(grown)) keep.push(i);
+          if (!frustum.intersectsSphere(grown)) continue;
+          if (reach) {
+            const s = spheres[i]!;
+            const far = s.center.y + s.radius > reach.tall ? reach.tallFar : reach.far;
+            if (s.center.distanceTo(reach.from) - s.radius > far) continue;
+          }
+          keep.push(i);
         }
         if (keep.length >= spheres.length * KEEP_RATIO) {
           p.mesh.visible = false;

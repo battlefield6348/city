@@ -1,6 +1,10 @@
 # web/src/views/
 
+- 城市頁建立場景前透過 `cityRuntime.ts` 設定團隊主題。HUD 型別從 `cityEvents.ts` 匯入。
+- Backlog 勾選工單後在視窗底部顯示懸浮批次操作列，清空選取後收起。
+
 - S225 團隊城市：`CityView` 照網址 `?team=`（沒帶就自己的 `team_id`，`0`／空是預設城市）定 `cityTeam`，`setCityRoom` 讓城市即時訊息只轉同城的人；`?team=` 不是正整數當預設城市；開單、關單（`open`／`close`／場景的 `pick`）帶著 `route.query`，網址的 `team` 變了（導覽列「城市」、上一頁）就整頁重新載入；`load()` 用 `teamIssues` 只留這座城的單（手機任務、地圖標記也只有這座城的，使用者決定）；`onMounted` 先抓 `/teams` 取主題、`setCityTheme` 後才建場景（主題是編譯期常數）；主題 `night` 時 `setTheme` 一律深色。`MembersView` 多團隊欄、編輯表單的團隊下拉（新增成員時先建帳號再 PATCH `team_id`），「團隊」按鈕開管理視窗（改名、主題、刪除、新增）。
+- S225 團隊城市：`CityView` 照網址 `?team=`（沒帶就自己的 `team_id`，`0`／空是預設城市）定 `cityTeam`，`setCityRoom` 讓城市即時訊息只轉同城的人；`?team=` 不是正整數當預設城市；開單、關單（`open`／`close`／場景的 `pick`）帶著 `route.query`，網址的 `team` 變了（導覽列「城市」、上一頁）就整頁重新載入；`load()` 用 `teamIssues` 只留這座城的單（手機任務、地圖標記也只有這座城的，使用者決定）；`onMounted` 先抓 `/teams` 取主題、`setCityTheme` 後才建場景（主題是編譯期常數）；主題 `night` 時 `setTheme` 一律深色。`MembersView` 多團隊欄、編輯表單的團隊下拉（新增成員時先建帳號再 PATCH `team_id`），「團隊」按鈕開管理視窗（改名、主題、刪除、新增；主題名稱查 `THEME_LABELS`，S231 多「巨人」）。S231：場景 `flight(coach)` 事件帶是不是巨人城驛馬車站，`flightCoach` 傳給 `CityFlight` 的 `coach`（只列其他團隊城市）；`CAR_HINT_TEXT` 多 `coach`。S233：`WHEEL_ITEMS`／`SUMMON_ITEMS` 帶 `cityTheme.walled`（巨人城武器盤只有立體機動裝置、叫車輪盤只有馬，中間寫「放開：叫馬」）。S234：主機廣播多帶 `rd`（`scene.raidSnapshot()`，跟車流同一段）；收到的打擊另外照 `scene.raidPeerIds()`（只有主機有，不是主機這段迴圈不跑）每隻 `parseHits` → `allowHit`（`連線編號:rd編號:武器`）→ `scene.hitRaidTitan`；場景 `raidAlarm` 跳「城牆上敲鐘了」警告。S236：`CAR_HINT_TEXT` 多 `city-gate`（城門口按 E 開門）。S237：`setScoutUniform` 照「角色是調查兵團，或 `auth.user.scout_uniform`」給場景、`setScoutKit` 只照角色是調查兵團（跟 `WHEEL_ITEMS`／`SUMMON_ITEMS` 同條件），都 watch 帶 `immediate`。
 
 - S226：`CityCarMod` 多 `light`（`carModLight` 用 `setClockOverride` 暫時固定時間，`restoreCarModClock` 在關掉、儲存時放回 `clockFixed` 記下的）與 `focus`（`scene.setShowroomFocus`）事件；我的機車 `myMoto`／`pickMoto`（`saveMyMoto` + `scene.setMyMoto`），改裝存檔回傳兩輪的車款走 `pickMoto`
 - S224：`CityView` 的 `carModOpen` 改成 `{ vehicle, mods }`（每款車一份），`CityCarMod` 的 `preview`／`save` 帶車款名稱；面板開著時藏準心
@@ -238,3 +242,9 @@ CityView 載入時 `loadRebuilds`（`GET /api/city/rebuilds`，`parseRebuilds`�
 - Backlog 勾選批次修改（2026-12-04 使用者要求）：勾選後標題列多「改狀態／改優先度／改負責人／移到 Sprint」四個下拉（`batch-status`／`batch-priority`／`batch-assignee`／`batch-sprint`，值永遠是 null，選了就動作），`batchPatch` 對看得到的勾選（`visibleSelected`，同拖曳）逐張 PATCH、值已一樣的跳過（移回 Backlog 照 `inBacklog` 判斷），改 Done 逐張走 `confirmCompletion`；結果只跳一則成功／失敗提示，勾選保留。**說明（description）刻意不能批次改**（使用者決定），只放簡單欄位；沒有新增後端端點。
 
 - 城市畫質（2026-12-04）：`CityView` 右上「畫質：低／標準／高」下拉（`NDropdown`，`city-quality`），選了 `saveQuality(q, true)` 後整頁重新載入；場景 `qualityDrop` 事件（走路太慢自動降一級）更新按鈕並跳提示。細節見 `city/CLAUDE.md`。
+
+- S239：`LabRecordsView.vue`（`/lab/records`）學習紀錄：管理員看全員總表（`lab-records-overview`，點名字或下拉 `lab-records-member` 換明細的人）、其他人只看自己；明細每課看到第幾步、看完日期、練習答對（`lab-records-detail`、總計 `lab-records-total`），進度條用 `NProgress`＋`stats/memberStats` 的 `percent`（同統計頁），管理員的明細直接用總表算好的那份；資料算法在 `lab/progress.ts` 的 `summarize`（只算有內容的課）。`LabView` 把「📊 學習紀錄」（`lab-records-link`）放進 `LabCourse` 的 `tree-head` slot。
+
+- S229 盾牌絕對防禦：`CityView` 收到別人的 `sp` 時 `ghostSpell(s, e.from)` 多帶送的人（護盾泡泡跟著他）；魔法城的操作提示列改成目前真的有效果的招式。
+
+- S244 魔法學院城的 C 輪盤只留掃把，手機不顯示叫車與車庫入口。進入傳送門選單仍沿用其他城市的換城網址。

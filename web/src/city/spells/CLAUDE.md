@@ -1,0 +1,35 @@
+# web/src/city/spells/
+
+S229 畫符施法的純函式核心（不碰 Three.js 物件、不碰 DOM），需求見主設計文件 `### S229`。滑鼠（按住右鍵畫）與鏡頭手勢（食指軌跡）都先變成一串螢幕座標點（y 往下），再進同一套辨識與形狀處理。
+
+## 檔案
+
+- `recognizer.ts`：$1 單筆畫辨識（重取樣 64 點、旋轉到指示角、縮放到 250 正方形、平移到原點、±45° 黃金分割搜尋）。**對外合約，其他模組照這個寫，簽名不要改**：
+  - `recognize(points): { shape, score }`，`shape` 是 `SpellShape`（直線、圓、閃電、三角、菱形、∞、螺旋、盾牌、愛心、星）或 `null`，`score` 0～1；低於門檻回 `null`（甲案：照樣飛、只有基本傷害）。
+  - `isTap(points)`：點一下（放基本光彈，不進辨識）。`recognize` 碰到點一下也回 `null`、分數 0。
+  - 直線不走 $1（被拉成正方形會變形）：先重取樣 16 點，頭尾連線夠直、最遠偏移夠小就是 `line`，方向不拘。
+  - 範本：圓（順／逆時針 × 4 個起點）、三角形（3 頂點 × 2 方向）、五角星一筆畫（5 起點 × 2 方向）、閃電（橫 Z 與直立 ⚡ 各 × 左右翻 × 反著畫）。盾牌是五邊形但多列一個「上緣中間」當起點（6 起點 × 2 方向）：從上緣中間起筆的五邊形原本 95% 被認成圓（2026-12-09 使用者畫不出來）。新圖形若常有人從邊的中間起筆，範本也要列那一點。範本產生器（`circleStroke` 等）有 export，測試也拿來產生假軌跡。
+- `strokeShape.ts`：「畫什麼飛什麼」，照原樣保留歪的形狀。
+  - `normalizeStroke`：以重心為中心、外框最大邊長 1，Douglas-Peucker 減到 ≤ 64 點（保留頭尾與轉角），座標仍是螢幕方向。
+  - `toLinePositions(points, size)` 給 `THREE.Line`（連續折線）；`toSegmentPositions` 給 `THREE.LineSegments`。都是 z=0、y 翻成往上，呼叫端再把這個平面轉到朝準心。
+  - 同步：`encodeStroke` 把**正規化後**的點 ×1000 取整數攤平成 `[x0, y0, x1, y1, …]`（誤差 ≤ 0.0005）；`decodeStroke` 丟掉非數字、奇數尾巴，最多收 256 點（別人的封包不可信）。
+- `testStrokes.ts`：只給測試用的假軌跡產生器（頂點抖動、逐點雜訊、旋轉、0.5～2 倍縮放、平移、亂畫）；`shapeMakers` 每種圖形一個產生器，`recognizer.test.ts` 直接用它。
+- `wandSpell.ts`：九格招式表 `SPELLS`（2026-12-08 使用者圖）、`isSelfSpell`（傳送、護盾、治癒、召喚：不發射、在自己身上生效）、冷卻 `COOLDOWN`、範圍 `RADIUS`、同步 `packSpell`／`parseSpells`（`SPELL_KINDS` 是線上索引，只往後加）。場景目前只接了推飛、冰霜、雷電、火焰爆炸、治癒、護盾，其他先只有光效（見主設計文件 S229 第 4 項收尾）。護盾（絕對防禦）：一直開著到魔力歸零（見下面魔力）、`SHIELD_CENTER_Y` 泡泡中心離腳多高、`shieldEntry(from, to, center, r)` 一發攻擊第一次碰到泡泡的點（起點已在泡泡裡回 null），場景照它把每一發截在泡泡上。
+
+## 門檻怎麼調（都在 `recognizer.ts` 開頭）
+
+- `SCORE_THRESHOLD = 0.8`：$1 分數 = 1 − 平均點距 ÷ 半對角線。調高 → 亂畫更少被誤認、但手抖的圖形更常變 `null`；調低反之。手勢（鏡頭）雜訊比滑鼠大，若實測太常 `null` 先降到 0.75。
+- `LINE_MAX_DEVIATION = 0.12`：直線最遠偏移 ÷ 頭尾距離。弧線被當直線就調低。
+- `LINE_MIN_STRAIGHTNESS = 0.8`（未 export）：排除來回畫同一條線。
+- `TAP_MAX_LENGTH = 24`（像素）、`TAP_MIN_POINTS = 3`：點一下的判定，跟螢幕像素有關；手勢軌跡若是 0～1 正規化座標，呼叫端要先乘上畫面尺寸再進來。
+- 調完跑 `npx vitest run src/city/spells`：每種圖形 60 筆加雜訊辨識率要 ≥ 90%、亂畫 200 筆回 `null` 要 ≥ 80%。新增圖形就加範本產生器、`TEMPLATES` 與 `testStrokes.ts` 的 `shapeMakers`。
+
+## 目前實測（2026-12-08，每種 1000 筆）
+
+一般雜訊：直線、圓、三角 100%，星 99.7%，閃電 99.5%（失敗都是 `null`、沒有互相認錯）。重雜訊（頂點抖 10%、旋轉 ±45°）：星 95.2%、閃電 96.1%，其他 100%。亂畫 96.4% 回 `null`（誤認多是閃電 2.1%）。
+
+- 魔法傷害（2026-12-09 使用者：畫越大越久傷害越高）：`spellDamage(power, seconds)` 大小與畫的秒數各佔一半，`SPELL_DMG_MIN` 20～`SPELL_DMG_MAX` 100，畫到 `DRAW_FULL_SECONDS` 3 秒算滿。只用在閃電、三角爆炸：場景 `endInk` 記按下到放開的秒數，`explode(…, how, damage)` 打給別人的 `Hit` 多帶 `d`（`combat.ts` 的 `parseHits` 只收 `spell-*` 爆炸的、夾在 1～武器傷害），自己炸到自己也照它扣。推飛、冰凍、光彈照舊。
+
+- 魔力與星光轟炸（2026-12-09 使用者）：`MANA_MAX` 1000 格（一格 0.1%）；護盾擋下一下扣 `shieldCost(傷害)`（傷害 1 點 1 格）、轟炸每道光束扣 1 格，歸零兩個都關；沒在轟炸、`MANA_IDLE` 秒沒用就回，`MANA_REFILL` 秒回滿。星星改成轟炸（`SPELLS.star.label`，沒有冷卻；護盾也拿掉冷卻）：每 `BARRAGE_TICK` 對 `BARRAGE_RANGE` 內每個目標射 `barrageBeams` 道（1～`BARRAGE_MAX_BEAMS`）、每道 `BARRAGE_DAMAGE`；打給別人的傷害每 `BARRAGE_FLUSH` 合成一下送（`k: 'spell-barrage'`、`d`，不然被收的人照手榴彈冷卻擋掉）。
+
+- 變身（2026-12-09 使用者）：`recognizer.ts` 多 `cee`（C，開口朝右）、`uncee`（反向 C），範本 `arcStroke(開口, 起筆端, 弧度)`，上下兩端起筆 × 240／290 度；`uncee` 是 `isSelfSpell`。

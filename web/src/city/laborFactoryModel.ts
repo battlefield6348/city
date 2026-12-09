@@ -10,12 +10,15 @@ import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
 import { clone as cloneSkeleton } from 'three/examples/jsm/utils/SkeletonUtils.js';
 import { avatarModelUrl } from './avatars';
 import {
+  activeToolboxLocal,
   BELT_LOCAL,
   FACTORY_DOOR_HALF_W,
   FACTORY_H,
   FACTORY_HALF,
   LABOR_QUOTA,
   ORE_NODES,
+  SPOTLIGHT_RADIUS,
+  TOOLBOX_LOCAL,
   type LaborFactoryState,
 } from './laborFactory';
 
@@ -220,7 +223,7 @@ export function makeLaborFactoryView(state: LaborFactoryState): LaborFactoryView
   }
 
   // 外牆霓虹招牌＋室內監工 KPI 看板
-  const signTex = makeCanvasSign('⚡ AI 算力勞改集中營', '金庫多鎖封鎖 · 交出 6 顆礦石才准開門', '#0f172a', '#facc15');
+  const signTex = makeCanvasSign('⚡ AI 算力勞改集中營', `金庫多鎖封鎖 · 交出 ${LABOR_QUOTA} 顆礦石才准開門`, '#0f172a', '#facc15');
   const sign = new THREE.Mesh(
     new THREE.PlaneGeometry(4.1, 0.96),
     new THREE.MeshBasicMaterial({ map: signTex, toneMapped: false })
@@ -264,6 +267,8 @@ export function makeLaborFactoryView(state: LaborFactoryState): LaborFactoryView
   }
 
   const oreGroups: THREE.Group[] = [];
+  const oreCrystalMats: THREE.MeshStandardMaterial[] = [];
+  const oreCrystalWraps: THREE.Group[] = [];
   for (const n of ORE_NODES) {
     const og = new THREE.Group();
     og.position.set(n.x, 0.08, n.z);
@@ -277,15 +282,75 @@ export function makeLaborFactoryView(state: LaborFactoryState): LaborFactoryView
       emissiveIntensity: 0.9,
       roughness: 0.25,
     });
+    const cryWrap = new THREE.Group();
     for (let k = 0; k < 3; k++) {
       const cry = new THREE.Mesh(new THREE.ConeGeometry(0.11, 0.42 + k * 0.06, 5), crystalMat);
       cry.position.set((k - 1) * 0.18, 0.42, k % 2 ? 0.1 : -0.1);
       cry.rotation.z = (k - 1) * 0.28;
-      og.add(cry);
+      cryWrap.add(cry);
     }
+    og.add(cryWrap);
     root.add(og);
     oreGroups.push(og);
+    oreCrystalMats.push(crystalMat);
+    oreCrystalWraps.push(cryWrap);
   }
+
+  // 4.5) 遠端換十字鎬補給站（黃黑工具箱＋直衝屋頂的光柱標記，每次換完鎬切到對面角落累死玩家！）
+  const toolboxGroup = new THREE.Group();
+  toolboxGroup.position.set(TOOLBOX_LOCAL.x, 0.08, TOOLBOX_LOCAL.z);
+  const tbBody = new THREE.Mesh(new THREE.BoxGeometry(0.72, 0.48, 0.48), hazardMat);
+  tbBody.position.y = 0.24;
+  const tbLid = new THREE.Mesh(new THREE.BoxGeometry(0.76, 0.09, 0.52), vaultFrameMat);
+  tbLid.position.y = 0.51;
+  const tbBeaconMat = new THREE.MeshBasicMaterial({ color: 0xfacc15, toneMapped: false });
+  const tbBeacon = new THREE.Mesh(new THREE.BoxGeometry(0.42, 0.1, 0.1), tbBeaconMat);
+  tbBeacon.position.set(0, 0.62, 0);
+  const tbPillarMat = new THREE.MeshBasicMaterial({ color: 0xfef08a, transparent: true, opacity: 0.22, depthWrite: false, toneMapped: false });
+  const tbPillar = new THREE.Mesh(new THREE.CylinderGeometry(0.18, 0.26, 2.8, 12, 1, true), tbPillarMat);
+  tbPillar.position.y = 1.45;
+  toolboxGroup.add(tbBody, tbLid, tbBeacon, tbPillar);
+  root.add(toolboxGroup);
+
+  // 4.6) 二樓掃描探照燈（地面警示光圈＋從二樓貓道打下來的光束）
+  const spotDiscMat = new THREE.MeshBasicMaterial({
+    color: 0xf59e0b,
+    transparent: true,
+    opacity: 0.26,
+    depthWrite: false,
+    toneMapped: false,
+  });
+  const spotDisc = new THREE.Mesh(new THREE.CircleGeometry(SPOTLIGHT_RADIUS, 28), spotDiscMat);
+  spotDisc.rotation.x = -Math.PI / 2;
+  spotDisc.position.set(0, 0.095, 1.2);
+  root.add(spotDisc);
+
+  const spotRingMat = new THREE.MeshBasicMaterial({
+    color: 0xfef08a,
+    transparent: true,
+    opacity: 0.65,
+    depthWrite: false,
+    toneMapped: false,
+  });
+  const spotRing = new THREE.Mesh(new THREE.RingGeometry(SPOTLIGHT_RADIUS - 0.06, SPOTLIGHT_RADIUS, 28), spotRingMat);
+  spotRing.rotation.x = -Math.PI / 2;
+  spotRing.position.set(0, 0.1, 1.2);
+  root.add(spotRing);
+
+  const spotBeamMat = new THREE.MeshBasicMaterial({
+    color: 0xf59e0b,
+    transparent: true,
+    opacity: 0.09,
+    depthWrite: false,
+    side: THREE.DoubleSide,
+    toneMapped: false,
+  });
+  const spotBeam = new THREE.Mesh(new THREE.ConeGeometry(SPOTLIGHT_RADIUS, 1, 20, 1, true), spotBeamMat);
+  root.add(spotBeam);
+  const spotOrigin = new THREE.Vector3(0, deckY + 0.55, deckZ - 0.55);
+  const spotTarget = new THREE.Vector3();
+  const spotUp = new THREE.Vector3(0, 1, 0);
+  const spotDir = new THREE.Vector3();
 
   // 5) 5 名內建苦工 NPC（真實 GLB male-a，持十字鎬挖礦）
   const handleMat = new THREE.MeshStandardMaterial({ color: 0x78350f, roughness: 0.85 });
@@ -615,15 +680,57 @@ export function makeLaborFactoryView(state: LaborFactoryState): LaborFactoryView
         }
       }
 
-      // 玩家敲礦受擊震動與火花特效
+      // 玩家敲礦受擊震動＋礦脈枯竭熄燈縮矮
       for (let i = 0; i < oreGroups.length; i++) {
         const og = oreGroups[i]!;
+        const cMat = oreCrystalMats[i]!;
+        const cWrap = oreCrystalWraps[i]!;
+        const depleted = (cur.oreCooldowns[i] ?? 0) > 0;
+        cMat.emissiveIntensity = depleted ? 0.06 : 0.95;
+        cWrap.scale.set(depleted ? 0.65 : 1, depleted ? 0.28 : 1, depleted ? 0.65 : 1);
         if (cur.mineFxTimer > 0 && ORE_NODES[i]?.id === cur.lastMineNode) {
           const punch = Math.sin((cur.mineFxTimer / 0.55) * Math.PI) * 0.13;
           og.scale.set(1 + punch, 1 - punch * 0.6, 1 + punch);
         } else {
           og.scale.set(1, 1, 1);
         }
+      }
+
+      // 換十字鎬補給站位置同步＋斷柄時閃紅黃光柱提醒跑去對角換鎬
+      const tbPos = activeToolboxLocal(cur);
+      toolboxGroup.position.set(tbPos.x, 0.08, tbPos.z);
+      if (cur.pickaxeDurability <= 0 && cur.inmateMode) {
+        const flash = Math.sin(clock * 12) > 0;
+        tbBeaconMat.color.setHex(flash ? 0xef4444 : 0xfef08a);
+        tbBeacon.scale.setScalar(1.3);
+        tbPillarMat.color.setHex(flash ? 0xef4444 : 0xfacc15);
+        tbPillarMat.opacity = 0.42;
+      } else {
+        tbBeaconMat.color.setHex(0xfacc15);
+        tbBeacon.scale.setScalar(1);
+        tbPillarMat.color.setHex(0xfef08a);
+        tbPillarMat.opacity = 0.16;
+      }
+
+      // 二樓掃描探照燈光圈＋光束同步
+      spotDisc.position.set(cur.spotlightX, 0.095, cur.spotlightZ);
+      spotRing.position.set(cur.spotlightX, 0.1, cur.spotlightZ);
+      spotTarget.set(cur.spotlightX, 0.095, cur.spotlightZ);
+      spotDir.subVectors(spotOrigin, spotTarget);
+      const beamLen = spotDir.length();
+      spotBeam.position.copy(spotTarget).addScaledVector(spotDir, 0.5);
+      spotBeam.scale.set(1, beamLen, 1);
+      spotBeam.quaternion.setFromUnitVectors(spotUp, spotDir.normalize());
+      if (cur.underSpotlight) {
+        spotDiscMat.color.setHex(0xef4444);
+        spotRingMat.color.setHex(0xf87171);
+        spotBeamMat.color.setHex(0xef4444);
+        spotDiscMat.opacity = 0.36;
+      } else {
+        spotDiscMat.color.setHex(0xf59e0b);
+        spotRingMat.color.setHex(0xfef08a);
+        spotBeamMat.color.setHex(0xf59e0b);
+        spotDiscMat.opacity = 0.22;
       }
       if (cur.mineFxTimer > 0) {
         cur.mineFxTimer = Math.max(0, cur.mineFxTimer - dt);

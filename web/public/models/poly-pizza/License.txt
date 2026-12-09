@@ -64,3 +64,5 @@
   - bike-topbox.glb：「Cooler Box」by MilkAndBanana — https://poly.pizza/m/63CkYTkeQP（後箱、外送箱）
   - bike-sidecase.glb：「Suit Case」by smallbigsquare — https://poly.pizza/m/7DsKpns9FM（側箱）
   - bike-crate.glb：「Crate」by Kay Lousberg — https://poly.pizza/m/yCBoU0iyOk（菜籃）
+- S229 魔法學院城的魔杖（CC0，不須標示，照樣記來源；原始檔未修改，載入時轉成杖頭朝前、縮成單手魔杖長度）：
+  - wand-staff.glb：「Staff」by Quaternius — https://poly.pizza/m/PnGRvO4Lwd

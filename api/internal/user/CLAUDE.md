@@ -28,4 +28,5 @@
 
 - S195：`User.AgeGate`（`age_gate,omitempty`，`AgeAdult`／`AgeMinor`，nil＝尚未確認），夜店年齡確認彩蛋；`GET ""` 成員清單清掉這欄。
 - S197：`User.TitanSlayer`（`titan_slayer`，砍倒過巨人）、`ScoutAvatar` 常數（調查兵團角色，不在 `Avatars` 裡、`ValidAvatar` 不認，由 `changeAvatar` 另外照 `TitanSlayer` 放行）。
-- S225 團隊城市：`team.go` 的 `Team`（`teams` 表：名稱唯一、`theme` 照 `Themes`〔`default`／`cyberpunk`，跟前端 `web/src/city/cityThemes.ts` 同一批，改一邊要改另一邊〕）、`RegisterTeams`（`GET /teams`，所有登入者）、`RegisterTeamAdmin`（`POST ""`、`PATCH /:id`、`DELETE /:id`，admin 限定；名稱重複 409、主題不認得 400）；`User.TeamID`（一人一隊，nil＝沒有團隊），`PATCH /users/:id` 收 `team_id`（0＝清掉，找不到團隊 400〔外鍵 23503，`isForeignKeyViolation`〕），`/people` 多帶 `team_id`；刪團隊時成員的 `team_id` 由外鍵 `ON DELETE SET NULL` 清掉。
+- S237：`User.ScoutUniform`（`scout_uniform`，調查兵團制服開關，`TitanSlayer` 才能打開；選任何角色都套上制服，`ScoutAvatar` 本來就穿），由 `auth` 的 `PUT /me/scout-uniform` 改。
+- S225 團隊城市：`team.go` 的 `Team`（`teams` 表：名稱唯一、`theme` 照 `Themes`〔`default`／`cyberpunk`／`magic`（S229 魔法學院城）／`titan`（S231 巨人城），跟前端 `web/src/city/cityThemes.ts` 同一批，改一邊要改另一邊〕）、`RegisterTeams`（`GET /teams`，所有登入者）、`RegisterTeamAdmin`（`POST ""`、`PATCH /:id`、`DELETE /:id`，admin 限定；名稱重複 409、主題不認得 400）；`User.TeamID`（一人一隊，nil＝沒有團隊），`PATCH /users/:id` 收 `team_id`（0＝清掉，找不到團隊 400〔外鍵 23503，`isForeignKeyViolation`〕），`/people` 多帶 `team_id`；刪團隊時成員的 `team_id` 由外鍵 `ON DELETE SET NULL` 清掉。

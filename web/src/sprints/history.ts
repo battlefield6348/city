@@ -2,6 +2,7 @@
 import type { IssueSummary } from '@/api/issues';
 import type { Sprint } from '@/api/sprints';
 import { ymd } from './dates';
+import { assigneeWork } from './assigneeWork';
 
 // Sprint 的區間：結束照計畫結束日（使用者 2026-12-01 決定：晚按結束不該把整批工單拉進下個月）；
 // 沒有計畫結束日才用實際結束那天，進行中的算到今天；沒開始過的回 null
@@ -30,6 +31,16 @@ export function crossesMonth(s: Sprint, month: string, today = new Date()): bool
 
 export interface HistoryRow extends IssueSummary { sprintName: string }
 export interface ProjectGroup { key: string; summary: string; rows: HistoryRow[]; points: number }
+
+/** Sub-task 延用父單的 Sprint 名稱，點數人員規則和 Backlog 一致。 */
+export function historyRows(sprints: Sprint[], parents: IssueSummary[], children: IssueSummary[]): HistoryRow[] {
+  const names = new Map(sprints.map(s => [s.id, s.name]));
+  const sprintOf = new Map(parents.map(p => [p.key, p.sprint_id]));
+  return assigneeWork(parents, children).items.map(i => {
+    const sprintId = i.sprint_id ?? (i.parent_key ? sprintOf.get(i.parent_key) : null);
+    return { ...i, sprintName: names.get(sprintId ?? 0) ?? '' };
+  });
+}
 
 export const NO_PROJECT = 'none';
 

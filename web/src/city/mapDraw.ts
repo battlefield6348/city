@@ -1,5 +1,5 @@
 // 小地圖與全螢幕地圖（S34）共用的 canvas 畫法：街區、建築畫成一張底圖（重建、篩選變了才重畫），每格依 MapView 貼上再疊標記
-import { CRANE, FLAG, LOT_COLOR, SCAFFOLD, TYPE_COLORS } from './CityScene';
+import { CRANE, FLAG, LOT_COLOR, SCAFFOLD, TYPE_COLORS } from './cityMapPalette';
 import { homeAt } from './costco';
 import type { Building, CityLayout, Stage } from './layout';
 import { mapMatrix, type MapView } from './minimap';

@@ -29,7 +29,7 @@ describe('mazu 可步入正殿', () => {
     const all = suburbsFor(layout, highwayFor(layout));
     const plaza = all.plazas.find((p) => p.kind === 'mazu')!;
     // 只驗建築的碰撞：進園道路的牌樓柱、水池邊（S50-4，props）另由 roadMazu.test.ts 驗
-    const s = { ...all, plazas: [{ ...plaza, props: [] }], tracks: [] };
+    const s = { ...all, plazas: [{ ...plaza, props: [] }], tracks: [], base: null, costco: null, lab: null, beach: null };
     expect(siteBoxes(s, 0, 'walk')).toHaveLength(interior.walls.length + interior.props.length);
     expect(siteBoxes(s, 0, 'camera')).toHaveLength(interior.walls.length);
     expect(siteBoxes(s, 0, 'drive')).toHaveLength(1);

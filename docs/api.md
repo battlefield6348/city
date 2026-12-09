@@ -41,12 +41,13 @@ curl -s "$IINI_URL/api/issues?type=story&status=todo,in_progress" -H "Authorizat
 | `GET /api/issues` | 單的清單（不含描述）。篩選：`status`、`type`（逗號分隔）、`assignee`（帳號 id 或 `none`；逗號分隔多個是「其中任一」，例如 `assignee=12,34,none` 是 12 或 34 或未指派，跟其他條件是「而且」；非法值回 400）、`label`（可以給多次，多個是「其中任一」，例如 `label=前端&label=後端`；不用逗號分隔，標籤名稱本身可以有逗號；空值忽略）、`parent`（單號；逗號分隔多個是「其中任一」，最多 300 個，例如 `parent=IINI-12,IINI-30` 一次取兩張 Story 底下的子項目）、`q`（標題或單號關鍵字）、`sprint`（id、`none`＝Backlog、`active`＝進行中的 Sprint）。清單的每筆另外帶（詳細資料不帶）：`children_total`、`children_done`（未刪除的子項目數與 Done 數）、`epic_key`（所屬的 Epic：Story 層級是父層、Sub-task 是祖父層，Epic 與沒有父層的不帶）、`child_assignee_ids`（未刪除的子項目有指派的負責人 id，去重、由小到大，沒有就不帶；網站的負責人篩選用它，Story 底下有我的 Sub-task 時這張 Story 也會出現） |
 | `GET /api/issues/IINI-12` | 單的詳細資料，含描述（Markdown）、子項目、關聯、父層標題 `parent_summary`（沒有父層時不帶） |
 | `GET /api/issues/IINI-12/comments` | 留言 |
+| `GET /api/me/mentions` | 自己被標記的紀錄（S240）：`{"unread": 未讀數, "items": [...]}`，最新 30 則，每筆 `id`、`issue_key`、`issue_summary`、`comment_id`（`null`＝在描述標記）、`author_id`、`created_at`、`read_at`（`null`＝未讀）；已刪除的單不列 |
 | `GET /api/issues/IINI-12/attachments` | 附件清單；`GET /api/attachments/<id>` 下載 |
 | `GET /api/sprints` | Sprint 清單（`state`：`future` 未開始、`active` 進行中、`closed` 已結束） |
 | `GET /api/people` | 成員清單（`id`、顯示名稱）；`assignable: true` 的人才能當負責人；`removed: true` 是已移除的成員，只用來顯示舊單上的名字；每筆另帶 `avatar`（城市角色 `male-a`～`f`、`female-a`～`f`，`null`＝沒選過）、`team_id`（所屬團隊，S225，`null`＝沒有團隊） |
-| `GET /api/teams` | 團隊清單（S225）：`id`、`name`、`theme`（城市主題 `default` 一般、`cyberpunk` 賽博龐克），照名稱排；新增、改名、刪除與指派成員只能管理員在網頁「成員管理」做，token 不能改 |
+| `GET /api/teams` | 團隊清單（S225）：`id`、`name`、`theme`（城市主題 `default` 一般、`cyberpunk` 賽博龐克、`magic` 魔法學院城〔S229〕、`titan` 巨人〔S231〕），照名稱排；新增、改名、刪除與指派成員只能管理員在網頁「成員管理」做，token 不能改 |
 | `GET /api/labels/colors` | 標籤顏色：`{"標籤名稱": "色票 id"}`，只列有人設過顏色的標籤（沒列的網站顯示預設灰色）；色票 id 是 `blue`、`sky`、`teal`、`green`、`lime`、`purple`、`indigo`、`pink`、`brown`、`gray` |
-| `GET /api/me` | token 的主人（管理員的 token 在這裡顯示成 `member`，因為 token 不能做管理動作）；`avatar` 是城市裡的角色（`male-a`～`f`、`female-a`～`f`，`null`＝沒選過），只能在網頁右上角選單「選擇角色」改，token 改不了；`color` 是自己的顏色（`#rrggbb`，城市裡指派給他的單屋頂用這個顏色，`null`＝沒選過、依帳號自動分配），在選單「選擇顏色」改，token 也改不了 |
+| `GET /api/me` | token 的主人（管理員的 token 在這裡顯示成 `member`，因為 token 不能做管理動作）；`avatar` 是城市裡的角色（`male-a`～`f`、`female-a`～`f`，`null`＝沒選過），只能在網頁右上角選單「選擇角色」改，token 改不了；`color` 是自己的顏色（`#rrggbb`，城市裡指派給他的單屋頂用這個顏色，`null`＝沒選過、依帳號自動分配），在選單「選擇顏色」改，token 也改不了；`titan_slayer` 是城市裡砍倒過巨人（解鎖調查兵團）、`scout_uniform` 是有沒有打開調查兵團制服（在「選擇角色」裡切，token 改不了） |
 
 ## 修改（要可讀寫的 token）
 
@@ -62,7 +63,8 @@ curl -s -X POST "$IINI_URL/api/issues" -H "Authorization: Bearer $IINI_TOKEN" -H
 | `PATCH /api/issues/IINI-12` | 改單，只送要改的欄位（欄位同上，另有 `type`）。`parent_key`、`assignee_id`、`due_date`、`story_points`、`sprint_id` 送 `null` 是清空；`type` 改成 `epic` 時點數自動清空 |
 | `PUT /api/labels/colors` | 設定標籤顏色（同名標籤全站同色），`{"name": "前端", "color": "teal"}`；`color` 送 `null` 回到預設灰色。顏色不在上面的色票裡、名稱空白或超過 50 個字回 400；唯讀 token 與檢視者回 403 |
 | `POST /api/labels/rename` | 標籤改名，`{"from": "前端", "to": "網頁"}`：一次改掉**所有**工單（含已刪除的）上的同名標籤，順序不變，顏色跟著走，回 `{"from","to","updated"}`（`updated` 是改到的單數）。新名稱已經有人用回 409（不自動合併）；「待確認」不能改名、也不能改成「待確認」、新舊名稱相同、名稱空白或超過 50 個字回 400；沒有單在用 `from` 回 404；唯讀 token 與檢視者回 403。注意：Jira 重新匯入時，匯入進來的單的標籤會被 Jira 的值覆蓋，改過的名稱會被還原 |
-| `POST /api/issues/IINI-12/comments` | 留言，`{"body": "Markdown 內容"}` |
+| `POST /api/issues/IINI-12/comments` | 留言，`{"body": "Markdown 內容"}`。描述或留言裡寫 `@帳號`（例如 `@ryan`）會標記那個人（S240）：對方網站右上角鈴鐺收到通知；只認啟用中的帳號，不通知自己，改內容時只通知新加的人；`a@b.com` 這種 email 不算 |
+| `POST /api/me/mentions/read` | 把自己的標記標成已讀（S240）：`{"ids": [1, 2]}` 只標那幾則，`{}` 全部；唯讀 token 回 403，檢視者可以 |
 | `POST /api/issues/IINI-12/links` | 加關聯，`{"type": "blocks", "target_key": "IINI-30"}`（IINI-12 blocks IINI-30） |
 
 常見操作：

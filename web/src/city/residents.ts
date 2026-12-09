@@ -180,7 +180,7 @@ export function knockDown(r: Residents, id: number): Threat | null {
  * 每格：走路沿圈走（轉角有時停、有時回頭）、逃跑往 (fx, fz) 跑（建築擋住沿牆滑）、跑完走回最近的人行道、倒地倒數。
  * host 才會移除倒完的與補人（不是主機等主機的那包）。boxes 是擋人的方框（已加半徑），bounds 是能走的範圍。
  */
-export function stepResidents(r: Residents, dt: number, boxes: Box[], bounds: Box, host: boolean, players: Point[] = []) {
+export function stepResidents(r: Residents, dt: number, boxes: readonly Box[], bounds: Box, host: boolean, players: Point[] = []) {
   for (const p of r.list) {
     const loop = r.loops[p.loop];
     if (p.state === 'down') {

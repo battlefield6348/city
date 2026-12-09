@@ -44,3 +44,5 @@ Retro 2.5D 畫面（S210 起；主規格與美術規範 `docs/designs/2026-11-30
 ## 與上層的關係
 
 `CityScene` 照常模擬，這裡只提供鏡頭與畫面處理；`../bench.ts` 量 `retro` 情境。
+
+- `instanceCull.ts` 的 `InstanceCuller` 2026-12-04 起 3D 走路也用（`CityScene.cullWalk`）：`apply` 多一個選填的 `reach`（離鏡頭超過 `far` 的不畫，頂端高過 `tall` 的照 `tallFar`），Retro 不傳、行為不變。

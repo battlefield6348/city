@@ -1,0 +1,158 @@
+import { describe, expect, it } from 'vitest';
+import { circleStroke, spiralStroke, starStroke, triangleStroke } from './recognizer';
+import { densify } from './testStrokes';
+import { castOf, inkStep, INK_MAX_POINTS, MAX_SPELLS, packSpell, parseSpells, pickStarTargets, powerOf, pushVector, shieldEntry, spellRadius, spellSize, starStep } from './wandSpell';
+
+const scaled = (pts: { x: number; y: number }[]) => densify(pts.map((p) => ({ x: 300 + p.x * 150, y: 300 + p.y * 150 })), 4);
+
+describe('畫筆', () => {
+  it('從畫面中央累加位移、夾在畫面內、太近不記', () => {
+    const pen = { x: 50, y: 50 };
+    const pts = [{ ...pen }];
+    inkStep(pts, 1, 0, 100, 100, pen);
+    expect(pts).toHaveLength(1); // 1 像素太近
+    inkStep(pts, 1, 0, 100, 100, pen);
+    expect(pts).toHaveLength(2);
+    inkStep(pts, 500, -500, 100, 100, pen);
+    expect(pts[pts.length - 1]).toEqual({ x: 100, y: 0 });
+  });
+  it('最多 INK_MAX_POINTS 點', () => {
+    const pen = { x: 0, y: 0 };
+    const pts: { x: number; y: number }[] = [];
+    for (let i = 0; i < INK_MAX_POINTS + 50; i++) inkStep(pts, i % 2 ? 5 : -5, 0, 1000, 1000, pen);
+    expect(pts.length).toBe(INK_MAX_POINTS);
+  });
+});
+
+describe('放開右鍵放什麼', () => {
+  it('幾乎沒動是光彈', () => {
+    expect(castOf([{ x: 10, y: 10 }, { x: 12, y: 11 }])).toEqual({ kind: 'tap', stroke: [], power: 0 });
+  });
+  it('圓、三角照辨識並帶正規化的形狀；星是召喚、不帶形狀', () => {
+    expect(castOf(scaled(circleStroke(0, 1, 24))).kind).toBe('circle');
+    const tri = castOf(scaled(triangleStroke(0, 1)));
+    expect(tri.kind).toBe('triangle');
+    expect(tri.stroke.length).toBeGreaterThan(2);
+    expect(Math.max(...tri.stroke.map((p) => Math.abs(p.x)))).toBeLessThanOrEqual(1);
+    const star = castOf(scaled(starStroke(0, 1)));
+    expect(star.kind).toBe('star');
+    expect(star.stroke).toEqual([]);
+  });
+  it('螺旋是旋風，不帶形狀', () => {
+    const c = castOf(scaled(spiralStroke(2.5, 1, true)), 800);
+    expect(c).toMatchObject({ kind: 'spiral', stroke: [] });
+    expect(c.power).toBeGreaterThan(0);
+  });
+  it('亂畫認不出來是 none，照樣有形狀', () => {
+    const pts = densify([{ x: 0, y: 0 }, { x: 80, y: 10 }, { x: 10, y: 60 }, { x: 90, y: 90 }, { x: 0, y: 95 }, { x: 60, y: 20 }], 3);
+    const c = castOf(pts);
+    if (c.kind === 'none') expect(c.stroke.length).toBeGreaterThan(2);
+  });
+});
+
+describe('畫越大範圍越大', () => {
+  const box = (n: number) => [{ x: 0, y: 0 }, { x: n, y: 0 }, { x: n, y: n }];
+  it('威力照外框較長邊佔畫面高的比例，夾在 0～1', () => {
+    expect(powerOf(box(20), 800)).toBe(0); // 2.5% < 8%
+    expect(powerOf(box(800), 800)).toBe(1);
+    expect(powerOf(box(0.34 * 800), 800)).toBeCloseTo(0.5);
+  });
+  it('飛出去的大小與範圍跟著威力變大，光彈不變', () => {
+    expect(spellSize('triangle', 1)).toBeGreaterThan(spellSize('triangle', 0) * 3);
+    expect(spellSize('tap', 1)).toBe(spellSize('tap', 0));
+    expect(spellRadius('triangle', 0)).toBeCloseTo(0.7);
+    expect(spellRadius('triangle', 1)).toBeCloseTo(2.6);
+    expect(spellRadius('circle', 2)).toBeCloseTo(4); // 超過 1 夾回 1
+    expect(spellRadius('tap', 1)).toBe(0);
+  });
+});
+
+describe('招式', () => {
+  it('小星由近到遠各追一人、射程外不追', () => {
+    const at = { x: 0, y: 0, z: 0 };
+    const t = [{ x: 5, y: 0, z: 0 }, { x: 1, y: 0, z: 0 }, { x: 100, y: 0, z: 0 }, { x: 2, y: 0, z: 0 }];
+    expect(pickStarTargets(at, t, 5, 6)).toEqual([1, 3, 0]);
+    expect(pickStarTargets(at, t, 2, 6)).toEqual([1, 3]);
+  });
+  it('小星往目標飛、夠近算到了', () => {
+    const r = starStep({ x: 0, y: 0, z: 0 }, { x: 10, y: 0, z: 0 }, 0.1, 9);
+    expect(r.arrived).toBe(false);
+    expect(r.pos.x).toBeCloseTo(0.9);
+    expect(starStep(r.pos, { x: 1, y: 0, z: 0 }, 0.1, 9).arrived).toBe(true);
+  });
+  it('推飛沿光束水平方向；垂直打下來改從打中點往外', () => {
+    expect(pushVector({ x: 0, y: -0.2, z: 1 }, { x: 0, y: 0, z: 0 }, { x: 0, z: 0 }, 2)).toEqual({ x: 0, z: 2 });
+    const v = pushVector({ x: 0, y: -1, z: 0 }, { x: 0, y: 0, z: 0 }, { x: -1, z: 0 }, 2);
+    expect(v.x).toBeCloseTo(-2);
+  });
+});
+
+describe('同步封包', () => {
+  it('打包解開後形狀一樣、座標取兩位小數', () => {
+    const { kind, stroke } = castOf(scaled(starStroke(1, -1)));
+    const wire = packSpell(kind, { x: 1.234, y: 2, z: 3 }, { x: 4, y: 5, z: 6.789 }, stroke, 0.456);
+    const [s] = parseSpells({ sp: [wire] });
+    expect(s!.kind).toBe('star');
+    expect(s!.power).toBe(0.46);
+    expect(s!.from.x).toBe(1.23);
+    expect(s!.to.z).toBe(6.79);
+    expect(s!.stroke).toHaveLength(stroke.length);
+    s!.stroke.forEach((p, i) => expect(Math.abs(p.x - stroke[i]!.x)).toBeLessThan(0.001));
+  });
+  it('螺旋（回血）不帶形狀、帶威力', () => {
+    const [s] = parseSpells({ sp: [packSpell('spiral', { x: 1, y: 0, z: 2 }, { x: 1, y: 0, z: 2 }, [{ x: 0, y: 0 }, { x: 1, y: 1 }], 1)] });
+    expect(s).toMatchObject({ kind: 'spiral', stroke: [], power: 1 });
+  });
+  it('光彈不帶形狀', () => {
+    const [s] = parseSpells({ sp: [packSpell('tap', { x: 0, y: 0, z: 0 }, { x: 1, y: 1, z: 1 }, [])] });
+    expect(s).toMatchObject({ kind: 'tap', stroke: [] });
+  });
+  it('壞資料不收、最多 MAX_SPELLS 發', () => {
+    const ok = packSpell('tap', { x: 0, y: 0, z: 0 }, { x: 1, y: 1, z: 1 }, []);
+    expect(parseSpells({ sp: [[99, 0, 0, 0, 0, 0, 0, 0], [1.5, 0, 0, 0, 0, 0, 0, 0], [0, NaN, 0, 0, 0, 0, 0, 0], [2, 0, 0, 0, 0, 0, 0, 0, 5], [0, 0, 0, 0, 0, 0, 0]] })).toEqual([]);
+    expect(parseSpells({ sp: [ok, ok, ok, ok] })).toHaveLength(MAX_SPELLS);
+    expect(parseSpells(null)).toEqual([]);
+  });
+});
+
+describe('護盾攔截點', () => {
+  const c = { x: 0, y: 0, z: 0 };
+  it('正面射過來停在泡泡表面', () => {
+    const p = shieldEntry({ x: -5, y: 0, z: 0 }, { x: 0, y: 0, z: 0 }, c, 1)!;
+    expect(p.x).toBeCloseTo(-1);
+    expect(p.y).toBeCloseTo(0);
+  });
+  it('從旁邊飛過、還沒飛到、從裡面出發都不算', () => {
+    expect(shieldEntry({ x: -5, y: 2, z: 0 }, { x: 5, y: 2, z: 0 }, c, 1)).toBeNull();
+    expect(shieldEntry({ x: -5, y: 0, z: 0 }, { x: -3, y: 0, z: 0 }, c, 1)).toBeNull();
+    expect(shieldEntry({ x: 0.2, y: 0, z: 0 }, { x: 5, y: 0, z: 0 }, c, 1)).toBeNull();
+  });
+  it('擦過邊緣也攔', () => {
+    const p = shieldEntry({ x: -5, y: 0.9, z: 0 }, { x: 5, y: 0.9, z: 0 }, c, 1)!;
+    expect(Math.hypot(p.x, p.y, p.z)).toBeCloseTo(1);
+    expect(p.x).toBeLessThan(0);
+  });
+});
+
+describe('魔法傷害（畫越大越久越痛）', () => {
+  it('大小與時間各佔一半，兩端夾住', async () => {
+    const { spellDamage, SPELL_DMG_MIN, SPELL_DMG_MAX, DRAW_FULL_SECONDS } = await import('./wandSpell');
+    expect(spellDamage(0, 0)).toBe(SPELL_DMG_MIN);
+    expect(spellDamage(1, DRAW_FULL_SECONDS)).toBe(SPELL_DMG_MAX);
+    expect(spellDamage(5, 99)).toBe(SPELL_DMG_MAX);
+    expect(spellDamage(1, 0)).toBe(spellDamage(0, DRAW_FULL_SECONDS));
+    expect(spellDamage(0.5, 1)).toBeGreaterThan(spellDamage(0.5, 0.5));
+    expect(spellDamage(0.8, 1)).toBeGreaterThan(spellDamage(0.4, 1));
+  });
+});
+
+describe('魔力與星光轟炸', () => {
+  it('每輪一個目標 1～3 道、擋下照傷害扣', async () => {
+    const { barrageBeams, BARRAGE_MAX_BEAMS, shieldCost } = await import('./wandSpell');
+    expect(barrageBeams(0)).toBe(1);
+    expect(barrageBeams(0.999)).toBe(BARRAGE_MAX_BEAMS);
+    expect(barrageBeams(5)).toBe(BARRAGE_MAX_BEAMS);
+    expect(shieldCost(25)).toBe(25);
+    expect(shieldCost(0)).toBe(1);
+  });
+});

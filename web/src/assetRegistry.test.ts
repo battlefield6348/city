@@ -17,7 +17,7 @@ const list = (dir: string) => readdirSync(dir).filter((n) => !n.startsWith('.'))
 
 /** web/public 頂層：這幾個底下每一項各自登記（授權說明檔本身不算），WHOLE 是整包登記 */
 const GROUPED = ['models', 'sprites', 'textures', 'sounds', 'flight', 'guild'];
-const WHOLE = ['peach', 'arcade', 'home-cooking'];
+const WHOLE = ['peach', 'arcade', 'home-cooking', 'mediapipe'];
 const assetDirs = [...GROUPED.flatMap((g) => list(`${PUBLIC}${g}`).filter((n) => !/^licen[cs]e/i.test(n)).map((n) => `${g}/${n}`)), ...WHOLE];
 
 /** 授權檔逐檔寫作者的目錄（CC-BY 要標示作者）：每個模型、圖檔名都要出現在同層 License.txt */

@@ -605,11 +605,33 @@ export function makeCyberCity(layout: CityLayout, kit: CyberKit | null, plate: n
     const mat = towerMaterial();
     const beaconMat = new THREE.MeshBasicMaterial({ color: '#ff003c', toneMapped: false });
     owned.push(box, mat, beaconMat);
-    const im = add(new THREE.InstancedMesh(box, mat, towers.length));
+    // 先在北側一小段測試三種塔冠。保留其餘霧中巨塔及既有廣告的立面位置。
+    const north = Math.min(...towers.map((tower) => tower.z));
+    const samples = towers
+      .filter((tower) => tower.z < north + 4)
+      .sort((a, b) => Math.abs(a.x) - Math.abs(b.x))
+      .slice(0, 3);
+    const crowns = [
+      { width: 0.57, depth: 0.68, height: 4.8, offset: -0.12 },
+      { width: 0.30, depth: 0.48, height: 7.0, offset: 0.18 },
+      { width: 0.72, depth: 0.32, height: 3.4, offset: 0.07 },
+    ];
+    const beaconOrigins = new Map<Tower, { x: number; y: number }>();
+    const im = add(new THREE.InstancedMesh(box, mat, towers.length + samples.length));
     const beacons = add(new THREE.InstancedMesh(box, beaconMat, towers.length));
+    samples.forEach((tower, index) => {
+      const crown = crowns[index]!;
+      const x = tower.x + tower.w * crown.offset;
+      im.setMatrixAt(towers.length + index, m4.compose(
+        pos.set(x, tower.h - 0.15, tower.z), q.identity(),
+        scl.set(tower.w * crown.width, crown.height, tower.d * crown.depth),
+      ));
+      beaconOrigins.set(tower, { x, y: tower.h + crown.height - 0.15 });
+    });
     towers.forEach((t, i) => {
       im.setMatrixAt(i, m4.compose(pos.set(t.x, -1, t.z), q.identity(), scl.set(t.w, t.h + 1, t.d)));
-      beacons.setMatrixAt(i, m4.compose(pos.set(t.x, t.h - 1, t.z), q.identity(), scl.set(0.6, 3, 0.6)));
+      const beacon = beaconOrigins.get(t);
+      beacons.setMatrixAt(i, m4.compose(pos.set(beacon?.x ?? t.x, (beacon?.y ?? t.h) - 1, t.z), q.identity(), scl.set(0.6, 3, 0.6)));
     });
     // 廣告用 S227 的呈現：只有高塔、每三棟一塊（使用者 2026-12-03 偏好），其餘巨塔靠窗光與霓虹帶
     const ads = towers.filter((t) => t.h >= 46).filter((_, i) => i % 3 === 0).map((t, i) => {

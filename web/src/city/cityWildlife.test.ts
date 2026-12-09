@@ -3,6 +3,9 @@ import {
   ANIMAL_SPECIES,
   createWildlifeWorld,
   feedAnimal,
+  findBirdHit,
+  removeBird,
+  type CityAnimal,
   FOLLOW_SECONDS,
   isBirdSpecies,
   packWildlife,
@@ -11,6 +14,24 @@ import {
 } from './cityWildlife';
 
 describe('cityWildlife（街頭貓狗、小巷老鼠、屋頂／空地／高空鳥類與住家稀有串門子）', () => {
+  it('依地面高度找遮擋前最近的鳥，移除命中者並保留其他動物', () => {
+    const world = createWildlifeWorld();
+    const bird: CityAnimal = {
+      id: 1, species: 'bird_crow', x: 4, y: 1, z: 0, state: 'sit', heading: 0,
+      target: { x: 4, z: 0 }, targetY: 1, perchOrigin: null,
+      age: 0, life: 30, stateTimer: 0, followConn: null, followLeft: 0,
+    };
+    world.animals.push({ ...bird, id: 2, x: 8 }, { ...bird, id: 3, species: 'mouse', x: 2 }, bird);
+    const hit = (limit: number) => findBirdHit(world.animals, { x: 0, y: 4.1, z: 0 }, { x: 1, y: 0, z: 0 }, limit, () => 3);
+    expect(hit(4)).toBeNull();
+    expect(hit(10)).toEqual({ id: 1, dist: 4 });
+    expect(removeBird(world, 3)).toBe(false);
+    expect(removeBird(world, 1)).toBe(true);
+    expect(removeBird(world, 1)).toBe(false);
+    expect(hit(10)).toEqual({ id: 2, dist: 8 });
+    expect(world.animals.map((animal) => animal.id)).toEqual([2, 3]);
+  });
+
   it('不含兔子，鳥類只生成在屋頂／空地／高空、老鼠可生成在小巷子，且餵食後會跟隨並完整打包同步', () => {
     expect((ANIMAL_SPECIES as readonly string[]).includes('rabbit')).toBe(false);
     expect(ANIMAL_SPECIES).toContain('bird_crow');

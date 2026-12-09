@@ -19,6 +19,8 @@ import (
 	"iini-city/api/internal/issue"
 	"iini-city/api/internal/kitchen"
 	"iini-city/api/internal/label"
+	"iini-city/api/internal/labprogress"
+	"iini-city/api/internal/mention"
 	"iini-city/api/internal/notebook"
 	"iini-city/api/internal/realtime"
 	"iini-city/api/internal/rebuild"
@@ -65,11 +67,15 @@ func NewRouter(db *gorm.DB, cfg Config) *gin.Engine {
 	// 統計頁（S120）只給管理員：成員之間的數字不公開
 	user.RegisterTeamAdmin(api.Group("/teams", auth.Middleware(db), auth.RequireAdmin), db)
 	stats.Register(api.Group("/stats", auth.Middleware(db), auth.RequireAdmin), db)
+	// 實驗室學習紀錄（S239）：所有登入的人（含檢視者）記自己的、看自己的；/all 只給管理員；API token 不能用
+	labprogress.Register(api.Group("", auth.Middleware(db), auth.SessionOnly), db, auth.RequireAdmin)
 	// 績效（S148）：只限網頁登入的成員與管理員，檢視者、API token 一律擋
 	review.Register(api.Group("/reviews", auth.Middleware(db), auth.RequireMemberSession), db, cfg.AttachmentsDir)
 	// 績效評核（S149）給網頁登入的管理員；S152 起管理員建的績效評核 token 也能讀與填文字欄位（不能評自己由 review 自己擋）
 	review.RegisterAdmin(api.Group("/reviews/admin", auth.Middleware(db), auth.RequireReviewAdmin), db, cfg.AttachmentsDir)
 
+	// 工單標記（S240）：檢視者也會被標記，要能標成已讀，所以不掛 RequireWriter（唯讀 token 照樣只能讀）
+	mention.Register(api.Group("", auth.Middleware(db), auth.RequireWritableToken), db)
 	authed := api.Group("", auth.Middleware(db), auth.RequireWriter)
 	user.RegisterDirectory(authed, db)
 	user.RegisterTeams(authed, db)

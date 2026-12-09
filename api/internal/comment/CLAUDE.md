@@ -18,3 +18,5 @@
 ## 與上層的關係
 
 由 `internal/server` 掛在 `/api` 的 `authed` 群組；依賴 `internal/issue`、`internal/user`。
+
+- S240：新增、修改留言時在同一個交易呼叫 `mention.Record` 記 `@帳號` 標記（修改只記新加的人）；刪留言時 `mentions` 用 ON DELETE CASCADE 跟著刪。

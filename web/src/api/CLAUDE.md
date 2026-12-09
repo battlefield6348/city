@@ -20,5 +20,8 @@
 `client.ts` 依賴 `stores/auth` 取 token；401 清掉登入狀態後，由 `App.vue` 的 watch 導回登入頁。
 
 - S195：`User.age_gate?`（adult／minor，沒帶＝尚未確認，只有 /me 會帶）。
-- S225：`User.team_id`、`TeamTheme`（`default`／`cyberpunk`）、`Team`（`GET /teams`）。
+- S225：`User.team_id`、`TeamTheme`（`default`／`cyberpunk`／`magic`（S229 魔法學院城）／`titan`〔S231 巨人城〕，跟後端 `user.Themes` 同一批）、`Team`（`GET /teams`）。
+- S237：`User.scout_uniform`（選了要穿調查兵團制服；只有 `titan_slayer` 的人能開）。
+
+- S239：`lab.ts` 實驗室學習紀錄（`LabLessonRecord`、`LabMemberRecord`、`getMyLabProgress`、`getAllLabProgress`〔管理員〕、`putLabProgress`）。
 - GitHub Pages 展示版：`demo.ts`（`STATIC`＝`VITE_STATIC=on`）時 `client.ts` 的 `api()` 不打後端，改由 `demoApi()` 回隨機工單／成員／Sprint，不支援的端點丟 `ApiError(501)`；`request()`（上傳、下載）直接丟 501。`stores/auth` 預設 token、`realtime.start` 不連線。部署見 `docs/deploy.md`。

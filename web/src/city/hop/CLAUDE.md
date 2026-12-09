@@ -6,7 +6,7 @@
 
 城市叫車服務；實際責任、運行限制與測試方式見同目錄 `README.md`。
 
-- 導航必須來自 `world.ts` 的現有鋪面，不連橋下異層、不跨草地補線。唯一例外是阿伯（`uncle`）：A* 只看距離（`route(…, shortest)`），**只在郊區**由 `shortcut.ts` 沿原路線拉直抄捷徑（切彎、橫越草地）；城市範圍（外加 1）與海邊自行車道一律不抄（使用者決定：城裡要算路人行走、不上人行道），能不能直開由 `HopWorld.offroad`（CityScene `hopOffroad`／`hopInCity`：`driveBoxes` 外加 `HOP_CUT_PAD`、不上高架、不進溫泉、`keep` 不推、坡度）決定，只看靜態東西，換主機重算一致。事故車離場不抄捷徑。阿伯不可穿過其他車（使用者決定）：被擋超過 1 秒（或已經在借道）時 `passingSide` 的 `eager` 不限直路車速、在鋪面內偏移越繞越寬（最多 ±1.5），整段避開其他車才繞，否則閃燈等。
+- 導航必須來自 `world.ts` 的現有鋪面，不連橋下異層、不跨草地補線。唯一例外是阿伯（`uncle`）：A* 只看距離（`route(…, shortest)`），**只在郊區**由 `shortcut.ts` 沿原路線拉直抄捷徑（切彎、橫越草地）；城市範圍（外加 1）與海邊自行車道一律不抄（使用者決定：城裡要算路人行走、不上人行道），能不能直開由 `HopWorld.offroad`（CityScene `hopOffroad`／`CityWorld.inCityMargin`：`driveBoxes` 外加 `HOP_CUT_PAD`、不上高架、不進溫泉、`keep` 不推、坡度）決定，只看靜態東西，換主機重算一致。事故車離場不抄捷徑。阿伯不可穿過其他車（使用者決定）：被擋超過 1 秒（或已經在借道）時 `passingSide` 的 `eager` 不限直路車速、在鋪面內偏移越繞越寬（最多 ±1.5），整段避開其他車才繞，否則閃燈等。
 - 阿伯的配角（`CityScene.chaseUncles`）只是畫面、不擋人車、不同步：載客跑過 15% 起警車沿同路線跟在後面閃燈；出事後停 `HOP_CRASH_WAIT` 8 秒，救護車（`ambulance.glb`，jeremy CC-BY）從後面開來停旁邊、拖吊車（`emergencyVehicles.ts` 的 `towTruck`：皮卡加使用者指定的方塊拖架）倒車到車頭前，出事當下事故車翻一圈半四輪朝天（`hopFlip`，繞車身中心轉、彈起，司機與車頂牌藏起），拖吊車到位前 0.9 秒翻半圈扶正，接著車頭吊起，離場時拖吊車在前、救護車與警車在後；時間與距離在 `HOP_CREW`。事故車後方擺 `HOP_CONES` 一排管制三角錐（道路零件 `construction-cone`，全部事故共用一組 InstancedMesh，最多 `HOP_CONE_MAX`）。效能：拖過 `HOP_TOW_DISTANCE` 25 就整組收掉（service），拖吊車拖架照顏色合成 3 塊。路口 A* 狀態必須含進入方向，不能退回只存節點而失去轉向限制。
 - nonce 使用 `protocol.commandNonce`，內網 HTTP 不保證有 crypto.randomUUID，不可直接呼叫。
 - `service.ts` 是純模擬／權威狀態；Vue 不驅動車、不用假進度。手機關閉、切 App 都不清行程。

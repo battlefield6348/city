@@ -1,0 +1,5 @@
+這個資料夾是 S229 魔法學院城外觀第二輪（2026-12-08）用的模型，皆從 Poly Pizza（https://poly.pizza）下載，原始 GLB 未修改（載入後才縮放、轉向、加發光）。
+
+- tree-light-double.glb：「Tree Light」by Quaternius — https://poly.pizza/m/om4BJAL82T（CC0 1.0，不用標示作者；雙光球的魔法樹，行道大樹）
+- tree-light.glb：「Tree Light」by Quaternius — https://poly.pizza/m/0bVHWZZnNg（CC0 1.0，不用標示作者；單光球的魔法樹，行道小樹）
+- owl-flying.glb：「Flying Owl」by Google Data Arts Team — https://poly.pizza/m/LxDvGVarJ2（CC-BY 3.0，https://creativecommons.org/licenses/by/3.0/，須標示作者；內建 owl_flyA 拍翅動畫，原出自 https://github.com/dataarts/3-dreams-of-black）

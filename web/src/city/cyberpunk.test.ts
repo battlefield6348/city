@@ -1,10 +1,16 @@
-import { describe, expect, it } from 'vitest';
+import * as THREE from 'three';
+import { describe, expect, it, vi } from 'vitest';
 
 import type { IssueSummary } from '@/api/issues';
 import { cyberDecor, cyberWires, flyerFall, flyerPose, footprint, pickSwarm, swarmSlot, SWARM_MAX, SWARM_RADIUS, skyLanes, skylineTowers, SKY_MARGIN, SKYLINE_GAP, spanBoxes, spanHit, wallPipeBoxes } from './cyberpunk';
 import { walkBounds } from './walk';
-import { layoutCity } from './layout';
-import { doorSide, setUrbanOnly } from './model';
+import { CELL, layoutCity, type CityLayout } from './layout';
+import { doorSide, FLOOR_HEIGHT, setUrbanOnly } from './model';
+import { CityScene } from './CityScene';
+import { WorldGeometry } from './world/cityWorld';
+import { setCityTheme } from './cityRuntime';
+import { CITY_THEMES } from './cityThemes';
+import type { CyberCity } from './cyberpunkModel';
 
 // 賽博龐克城市只蓋大樓（主題 neon），照實際跑的選模型方式測；describe 收集時就算佈局，所以在最外層設（vitest 每個檔各自隔離）
 setUrbanOnly(true);
@@ -138,6 +144,63 @@ describe('cyberWires 大樓之間的纜線管線', () => {
     const o = cyberWires(layout, plate, (b) => ({ hx: b.size * 0.45, hz: b.size * 0.45, roof: 9 }));
     expect(o.spans.length).toBeGreaterThan(3);
     expect(o.pipes.every((p) => p.top >= plate + 4.5 && p.top <= plate + 9)).toBe(true);
+  });
+
+  it('AI 城重建街廓時，纜線兩端貼齊相鄰完工系列大樓的外框', () => {
+    const scene = new THREE.Scene();
+    const cityScene = Object.assign(Object.create(CityScene.prototype) as {
+      buildCityBuildings(layout: CityLayout): void;
+      cyber: CyberCity | null;
+    }, {
+      scene, worldGeometry: new WorldGeometry(layout), rebuildHide: new Set<string>(), rebuilds: new Map(), cyberKit: null, cyber: null as CyberCity | null,
+      // 略過工單模型及選取上色，纜線與管線仍走實際的 Three.js 幾何生成。
+      addBuildings: vi.fn(), paint: vi.fn()
+    });
+    const plot = () => {};
+    vi.stubGlobal('document', {
+      createElement: () => ({
+        getContext: () => ({
+          createRadialGradient: () => ({ addColorStop: plot }),
+          save: plot, restore: plot, translate: plot, fillRect: plot, strokeRect: plot,
+          beginPath: plot, ellipse: plot, stroke: plot, fillText: plot
+        })
+      })
+    });
+    try {
+      setCityTheme(CITY_THEMES.cyberpunk);
+      cityScene.buildCityBuildings(layout);
+      const cyber = cityScene.cyber!;
+      expect(scene.children).toContain(cyber.root);
+      const cables = cyber.wires.spans.filter((span) => span.kind === 'cable');
+      expect(cables.length).toBeGreaterThan(0);
+
+      for (const cable of cables) {
+        const start = cable.pts[0]!;
+        const end = cable.pts[cable.pts.length - 1]!;
+        const alongX = start.x !== end.x;
+        const wallAt = (point: typeof start, sign: number) => layout.buildings.find((b) => {
+          if (b.stage !== 'done' || b.builtFloors < 2) return false;
+          const half = b.size * 0.45;
+          const along = alongX ? point.x - b.x : point.z - b.z;
+          const across = alongX ? point.z - b.z : point.x - b.x;
+          return Math.abs(along - sign * half) < 1e-6 && Math.abs(across) <= half;
+        });
+        const from = wallAt(start, 1);
+        const to = wallAt(end, -1);
+        expect(from, '起點應貼在完工系列大樓的外牆').toBeDefined();
+        expect(to, '終點應貼在完工系列大樓的外牆').toBeDefined();
+        expect(from!.districtKey).toBe(to!.districtKey);
+        expect(to!.x - from!.x).toBeCloseTo(alongX ? CELL : 0);
+        expect(to!.z - from!.z).toBeCloseTo(alongX ? 0 : CELL);
+        const roof = 0.05 + Math.min(from!.builtFloors, to!.builtFloors) * FLOOR_HEIGHT;
+        expect(Math.max(start.y, end.y)).toBeLessThan(roof);
+      }
+    } finally {
+      cityScene.cyber?.dispose();
+      setCityTheme(CITY_THEMES.default);
+      setUrbanOnly(true);
+      vi.unstubAllGlobals();
+    }
   });
 
   it('有拉線、同一座城算出來一樣', () => {

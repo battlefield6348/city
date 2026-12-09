@@ -19,8 +19,8 @@ type Team struct {
 	CreatedAt time.Time `json:"created_at"`
 }
 
-// Themes 可選的城市主題；前端 web/src/city/cityThemes.ts 要有同名的設定，改一邊要改另一邊。
-var Themes = []string{"default", "cyberpunk"}
+// Themes 可選的城市主題（S229 加 magic 魔法學院城、S231 加 titan 巨人城）；前端 web/src/city/cityThemes.ts 要有同名的設定，改一邊要改另一邊。
+var Themes = []string{"default", "cyberpunk", "titan", "magic"}
 
 // RegisterTeams 掛 GET /teams（所有登入者，城市選要去哪座用）。
 func RegisterTeams(g *gin.RouterGroup, db *gorm.DB) {

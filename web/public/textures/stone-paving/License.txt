@@ -1,0 +1,5 @@
+S229 魔法學院城的石板路貼圖（2026-12-08），來自 ambientCG（https://ambientcg.com），CC0 1.0（https://creativecommons.org/publicdomain/zero/1.0/），不用標示作者。
+取官網預覽用的 Color 貼圖（2048 或 1365×2048）縮成 512×512 JPG，其他貼圖（法線、粗糙度）沒用。
+
+- cobblestone.jpg：PavingStones070 — https://ambientcg.com/view?id=PavingStones070（車道的方塊石）
+- flagstone.jpg：PavingStones054 — https://ambientcg.com/view?id=PavingStones054（人行道的不規則石板）

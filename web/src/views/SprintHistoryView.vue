@@ -1,7 +1,7 @@
 <script setup lang="ts">
 // S220 Sprint 紀錄：選月份，列出當月進行過的 Sprint 裡的工單、按專案分組，填每月工時表時對照（系統沒記工時與完成日期）。
 // 外觀照統計頁：PageHeading、FilterBar、可收合的區塊標題、WorkTable。
-import { computed, onMounted, reactive, ref, watch } from 'vue';
+import { computed, onMounted, reactive } from 'vue';
 import { NButton, NDatePicker, NSpin, NSwitch, NTag } from 'naive-ui';
 import PageHeading from '@/components/PageHeading.vue';
 import FilterBar from '@/components/FilterBar.vue';
@@ -10,70 +10,12 @@ import WorkTable, { type WorkColumn } from '@/components/WorkTable.vue';
 import StatusTag from '@/issues/StatusTag.vue';
 import PointsBadge from '@/issues/PointsBadge.vue';
 import PersonLabel from '@/issues/PersonLabel.vue';
-import { api } from '@/api/client';
-import type { IssueSummary } from '@/api/issues';
-import { SPRINT_TYPES, type Sprint } from '@/api/sprints';
-import { assigneeWork } from '@/sprints/assigneeWork';
-import { crossesMonth, groupByProject, sprintRange, sprintsInMonth, type HistoryRow } from '@/sprints/history';
-import { useAuthStore } from '@/stores/auth';
-import { usePeopleStore } from '@/stores/people';
+import type { Sprint } from '@/api/sprints';
+import { crossesMonth, sprintRange } from '@/sprints/history';
+import { useSprintHistory } from '@/sprints/useSprintHistory';
 
-const auth = useAuthStore();
-const people = usePeopleStore();
-const now = new Date();
-const month = ref(`${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}`);
-const onlyMine = ref(auth.canEdit);
-
-const sprints = ref<Sprint[]>([]);
-const epics = ref<IssueSummary[]>([]);
-const rows = ref<HistoryRow[]>([]);
-const loading = ref(true); // 第一次載入完前別先閃「沒有 Sprint」
-const error = ref('');
-const monthSprints = computed(() => sprintsInMonth(sprints.value, month.value));
-
-let seq = 0;
-async function loadRows() {
-  const request = ++seq;
-  loading.value = true;
-  error.value = '';
-  try {
-    const list = monthSprints.value;
-    const parents = (await Promise.all(list.map(s => api<IssueSummary[]>('GET', `/issues?sprint=${s.id}&type=${SPRINT_TYPES.join(',')}`)))).flat();
-    const children: IssueSummary[] = [];
-    for (let n = 0; n < parents.length; n += 200) {
-      children.push(...await api<IssueSummary[]>('GET', `/issues?parent=${parents.slice(n, n + 200).map(i => i.key).join(',')}`));
-    }
-    // 有拆 Sub-task 的算 Sub-task 的負責人與點數（跟 Backlog 依負責人分區塊、統計一致）；Sub-task 沒有 sprint_id，照父單找 Sprint 名稱
-    const names = new Map(list.map(s => [s.id, s.name]));
-    const sprintOf = new Map(parents.map(p => [p.key, p.sprint_id]));
-    const nameOf = (i: IssueSummary) => names.get(i.sprint_id ?? (i.parent_key ? sprintOf.get(i.parent_key) : null) ?? 0) ?? '';
-    if (request === seq) rows.value = assigneeWork(parents, children).items.map(i => ({ ...i, sprintName: nameOf(i) }));
-  } catch (e) {
-    if (request === seq) error.value = (e as Error).message;
-  } finally {
-    if (request === seq) loading.value = false;
-  }
-}
-
-async function load() {
-  try {
-    [sprints.value, epics.value] = await Promise.all([
-      api<Sprint[]>('GET', '/sprints'),
-      api<IssueSummary[]>('GET', '/issues?type=epic'),
-      people.ensure()
-    ]) as [Sprint[], IssueSummary[], void];
-    await loadRows();
-  } catch (e) {
-    error.value = (e as Error).message;
-    loading.value = false;
-  }
-}
+const { month, monthSprints, onlyMine, canEdit, shown, groups, totalPoints, loading, error, load } = useSprintHistory();
 onMounted(load);
-watch(month, loadRows);
-
-const shown = computed(() => onlyMine.value ? rows.value.filter(r => r.assignee_id === auth.user?.id) : rows.value);
-const groups = computed(() => groupByProject(shown.value, epics.value));
-const totalPoints = computed(() => Math.round(groups.value.reduce((n, g) => n + g.points, 0) * 10) / 10);
 
 const collapsed = reactive(new Set<string>());
 function toggle(key: string) { if (collapsed.has(key)) collapsed.delete(key); else collapsed.add(key); }
@@ -100,7 +42,7 @@ const rangeLabel = (s: Sprint) => sprintRange(s)?.join(' ～ ') ?? '';
       </template>
       <template #view>
         <view-options>
-          <label class="view-option"><n-switch v-model:value="onlyMine" size="small" :disabled="!auth.canEdit" data-testid="history-mine" /> 只看我的</label>
+          <label class="view-option"><n-switch v-model:value="onlyMine" size="small" :disabled="!canEdit" data-testid="history-mine" /> 只看我的</label>
         </view-options>
       </template>
     </filter-bar>

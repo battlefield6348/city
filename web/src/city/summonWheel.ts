@@ -12,9 +12,16 @@ export const SUMMON_SLOTS = [
 ] as const;
 // 調查兵團角色（S197）多一格馬，排在最後
 export const HORSE_SLOT = { kind: 'horse', label: '🐎 馬' } as const;
-export type SummonKind = (typeof SUMMON_SLOTS)[number]['kind'] | 'horse';
+const BROOM_SLOT = { kind: 'broom', label: '🧹 飛天掃把' } as const;
+export type SummonKind = (typeof SUMMON_SLOTS)[number]['kind'] | 'horse' | 'broom';
 type SummonItem = { kind: SummonKind; label: string; note?: string };
-export const summonSlots = (horse: boolean): readonly SummonItem[] => (horse ? [...SUMMON_SLOTS, HORSE_SLOT] : SUMMON_SLOTS);
+// 巨人城（S233，`titan`）只有馬；S229：extras false（魔法城）拿掉 UFO 那格，格數變了角度跟著重排
+export const summonSlots = (horse: boolean, titan = false, extras = true, helicopters = true, broom = false): readonly SummonItem[] => {
+  if (broom) return [BROOM_SLOT];
+  if (titan) return [HORSE_SLOT];
+  const base = extras && helicopters ? SUMMON_SLOTS : SUMMON_SLOTS.filter((slot) => (extras || slot.kind !== 'ufo') && (helicopters || slot.kind !== 'heli'));
+  return horse ? [...base, HORSE_SLOT] : base;
+};
 
 // 「一般私家車」那格從這幾款隨機挑（名稱同場景的 VEHICLES）；計程車、貨車、警車不是私家車，超跑、AE86、機車不算一般
 export const RANDOM_CARS = ['sedan', 'suv', 'van', 'hatchback-sports'] as const;

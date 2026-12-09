@@ -135,6 +135,39 @@ export interface WildlifeWorld {
   visitorCooldown: number; // 下一次住家稀有串門子倒數（180~300 秒）
 }
 
+/** dir 是單位向量，maxDist 已包含場景遮擋距離。 */
+export function findBirdHit(
+  animals: readonly CityAnimal[],
+  origin: Point & { y: number },
+  dir: Point & { y: number },
+  maxDist: number,
+  groundAt: (point: Point) => number,
+): { id: number; dist: number } | null {
+  let best: { id: number; dist: number } | null = null;
+  for (const a of animals) {
+    if (!isBirdSpecies(a.species)) continue;
+    const by = groundAt(a) + a.y + (a.state === 'fly' ? 0.05 : 0.1);
+    const rx = a.x - origin.x;
+    const ry = by - origin.y;
+    const rz = a.z - origin.z;
+    const proj = rx * dir.x + ry * dir.y + rz * dir.z;
+    if (proj <= 0 || proj >= maxDist) continue;
+    const d2 = rx * rx + ry * ry + rz * rz - proj * proj;
+    const rad = a.state === 'fly' ? 0.68 : 0.42;
+    if (d2 <= rad * rad && (!best || proj < best.dist)) {
+      best = { id: a.id, dist: proj };
+    }
+  }
+  return best;
+}
+
+export function removeBird(world: WildlifeWorld, id: number): boolean {
+  const index = world.animals.findIndex((animal) => animal.id === id && isBirdSpecies(animal.species));
+  if (index < 0) return false;
+  world.animals.splice(index, 1);
+  return true;
+}
+
 export const MAX_CITY_ANIMALS = 70;
 export const MAX_CITY_MICE = 8;
 export const MAX_CITY_CATS = 4;

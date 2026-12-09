@@ -303,42 +303,7 @@ func complete(db *gorm.DB) gin.HandlerFunc {
 			abort(c, http.StatusBadRequest, "格式錯誤")
 			return
 		}
-		var (
-			s     *Sprint
-			moved int64
-		)
-		err := db.Transaction(func(tx *gorm.DB) error {
-			var err error
-			if s, err = lockSprint(tx, c.Param("id")); err != nil {
-				return err
-			}
-			if s.State != StateActive {
-				return badRequest("只有進行中的 Sprint 能結束")
-			}
-			if req.MoveTo != nil {
-				var target Sprint
-				// 目標只需要「存在、狀態不變」，用 SHARE；用 UPDATE 會和「同時把單排進目標」死鎖（實測過）
-				if err := tx.Clauses(clause.Locking{Strength: "SHARE"}).First(&target, *req.MoveTo).Error; errors.Is(err, gorm.ErrRecordNotFound) {
-					return badRequest("要移入的 Sprint 不存在")
-				} else if err != nil {
-					return err
-				}
-				if target.State != StateFuture {
-					return badRequest("未完成的工單只能移到未開始的 Sprint")
-				}
-			}
-			res := tx.Exec(`UPDATE issues SET sprint_id = ?, updated_at = now()
-WHERE sprint_id = ? AND status <> 'done' AND deleted_at IS NULL`, req.MoveTo, s.ID)
-			if res.Error != nil {
-				return res.Error
-			}
-			moved = res.RowsAffected
-			now := time.Now()
-			if err := tx.Model(s).Updates(map[string]any{"state": StateClosed, "completed_at": now, "updated_at": now}).Error; err != nil {
-				return err
-			}
-			return tx.First(s, s.ID).Error
-		})
+		s, moved, err := completeSprint(db, c.Param("id"), req.MoveTo)
 		if err != nil {
 			respondErr(c, err, "結束 Sprint 失敗")
 			return

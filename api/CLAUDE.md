@@ -37,3 +37,6 @@ Go 後端（gin + gorm + PostgreSQL），提供 IINI City 的 REST API。
 
 - S195：migration `202611261800_add_user_age_gate` 加 `users.age_gate`（CHECK adult／minor），`PUT /api/me/age-gate`，見 internal/auth、internal/user 的 CLAUDE.md。
 - S197：migration `202611261900_add_user_titan_slayer` 加 `users.titan_slayer`（預設 false），`POST /api/me/titan-slain`、`PUT /api/me/avatar` 收 `scout`，見 internal/auth、internal/user 的 CLAUDE.md。
+
+- S239：`internal/labprogress` 實驗室學習紀錄（`/api/lab/progress`、管理員 `/api/lab/progress/all`，API token 不能用），migration `202612081300_create_lab_progress` 建 `lab_progress`（每人每課一列），見該目錄 CLAUDE.md。
+- S240：`internal/mention` 工單標記（`/api/me/mentions`、`/api/me/mentions/read`，檢視者可用、唯讀 token 只能讀），migration `202612081500_create_mentions` 建 `mentions`，見該目錄 CLAUDE.md。

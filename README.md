@@ -125,6 +125,8 @@ DATABASE_URL='postgres://...' ATTACHMENTS_DIR=<附件目錄> go run ./cmd/import
 
 ## 其他文件
 
+- [架構重構入口](docs/refactoring/README.md)：遊戲、前端、後端模組邊界與分階段驗收。
+
 - [`docs/designs/2026-11-03-issue-ui.md`](docs/designs/2026-11-03-issue-ui.md)：工單詳情、Backlog 與列表的介面調整及共用元件規則
 
 - [`docs/designs/2026-10-06-iini-city-design.md`](docs/designs/2026-10-06-iini-city-design.md)：需求來源、所有設計決定、段落進度表、測試清單

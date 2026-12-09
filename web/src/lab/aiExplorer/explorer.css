@@ -1,0 +1,93 @@
+/* 實驗室第六章（S238）：原教材「以醫療案例認識AI技術_探索式解說.html」的樣式（step engine 到 building blocks），每條選擇器加上 .ai-x 前綴才不會影響網站其他地方。
+   顏色換成實驗室的：主色（原本的 --warm 橘）→ 珊瑚紅 --lab-accent、底色／卡片／字／線 → --lab-*；比較用的藍、綠、紅、青、黃保留原教材的色值（課裡靠它們區分），深色照原教材的深色值、跟 <html data-theme> 走。 */
+.ai-x {
+  --bg: var(--lab-bg); --panel: var(--lab-card); --ink: var(--lab-ink); --muted: var(--lab-muted); --line: var(--lab-line);
+  --warm: var(--lab-accent); --warm-soft: var(--lab-accent-soft); --code: var(--lab-code); --code-ink: #e9e2da; --on: #fff;
+  --accent: #0f7b7a; --accent-soft: #dcf1ef; --blue: #3b6fd8; --blue-soft: #e2eafb; --red: #c8423b; --red-soft: #f8e1df;
+  --ok: #2f8a4c; --ok-soft: #ddf1e3; --yellow: #c99a10;
+  color: var(--ink); font-size: 15px; line-height: 1.6;
+}
+:root[data-theme='dark'] .ai-x {
+  --accent: #3fb8b3; --accent-soft: #163533; --blue: #7ea3f2; --blue-soft: #1b2640; --red: #ef7b73; --red-soft: #3a1d1b;
+  --ok: #5fc27f; --ok-soft: #183324; --yellow: #e8bf45;
+}
+.ai-x * { box-sizing: border-box; }
+.ai-x button { font: inherit; color: inherit; }
+.ai-x .btn { border: 1px solid var(--line); background: var(--panel); border-radius: 8px; padding: 6px 14px; cursor: pointer; }
+.ai-x .btn:hover { border-color: var(--warm); }
+.ai-x a.btn { color: var(--ink); }
+.ai-x .btn.pri { background: var(--warm); border-color: var(--warm); color: var(--on); }
+
+/* step engine */
+.ai-x [data-s]{transition:opacity .45s,transform .45s}
+.ai-x .hide{opacity:0 !important;transform:translateY(6px);pointer-events:none}
+.ai-x .gone{display:none !important}
+.ai-x .fade{opacity:.25;transition:opacity .4s}
+.ai-x [data-hl]{transition:all .35s}
+
+/* building blocks */
+.ai-x .row{display:flex;gap:16px;align-items:stretch}
+.ai-x .col{display:flex;flex-direction:column;gap:12px}
+.ai-x .grow{flex:1}
+.ai-x .center{display:flex;justify-content:center;align-items:center}
+.ai-x .muted{color:var(--muted)}
+.ai-x .small{font-size:12.5px}
+.ai-x .k{font-family:ui-monospace,Consolas,monospace;font-size:.92em;background:var(--bg);padding:0 5px;border-radius:4px}
+.ai-x .pipe{display:grid;gap:10px}
+.ai-x .pnode{border:1.5px solid var(--line);border-radius:10px;padding:10px 12px;background:var(--panel);position:relative}
+.ai-x .pnode .n{display:inline-flex;width:22px;height:22px;border-radius:50%;background:var(--bg);align-items:center;justify-content:center;font-size:12px;font-weight:700;margin-right:6px}
+.ai-x .pnode b{font-size:14.5px}
+.ai-x .pnode p{margin:4px 0 0;font-size:12.5px;color:var(--muted);line-height:1.5}
+.ai-x .pnode.hl{border-color:var(--warm);background:var(--warm-soft);transform:translateY(-3px)}
+.ai-x .pnode.hl .n{background:var(--warm);color:var(--on)}
+.ai-x .pnode.key{border-style:dashed}
+.ai-x .card{border:1px solid var(--line);border-radius:10px;padding:12px 14px;background:var(--panel)}
+.ai-x .card.hl{border-color:var(--warm);box-shadow:0 0 0 3px var(--warm-soft)}
+.ai-x .card h4{margin:0 0 4px;font-size:14.5px}
+.ai-x .card p{margin:0;font-size:13px;color:var(--muted)}
+.ai-x .pill{display:inline-block;white-space:nowrap;padding:2px 10px;border-radius:999px;font-size:12.5px;border:1px solid var(--line);margin:2px}
+.ai-x .bad{color:var(--red)}.ai-x .good{color:var(--ok)}
+.ai-x table.t{border-collapse:collapse;width:100%;font-size:13.5px}
+.ai-x table.t th,.ai-x table.t td{border-bottom:1px solid color-mix(in srgb,var(--ink) 22%,transparent);padding:9px 10px;text-align:left;vertical-align:top}
+.ai-x table.t th{font-size:12.5px;color:var(--muted);font-weight:600}
+.ai-x table.t tr.hl td{background:var(--warm-soft)}
+.ai-x .term{background:var(--code);color:var(--code-ink);border-radius:10px;padding:14px 16px;font-family:ui-monospace,Consolas,monospace;font-size:13px;line-height:1.7;white-space:pre-wrap}
+.ai-x .term .c{color:#7d8799}.ai-x .term .y{color:#f0c674}.ai-x .term .g{color:#8fd19e}.ai-x .term .b{color:#8ab4f8}.ai-x .term .r{color:#f28b82}
+.ai-x .slider{display:flex;align-items:center;gap:10px;font-size:13px}
+.ai-x .slider input{flex:1;accent-color:var(--warm)}
+.ai-x .slider output{min-width:64px;text-align:right;font-weight:700;font-variant-numeric:tabular-nums}
+.ai-x .seg{display:inline-flex;border:1px solid var(--line);border-radius:8px;overflow:hidden}
+.ai-x .seg button{border:0;background:var(--panel);padding:5px 12px;cursor:pointer;font-size:13px}
+.ai-x .seg button.on{background:var(--ink);color:var(--panel)}
+.ai-x .bar{height:10px;border-radius:5px;background:var(--line);overflow:hidden}
+.ai-x .bar>i{display:block;height:100%;background:var(--warm);transition:width .35s}
+.ai-x svg text{font-family:inherit}
+.ai-x svg text:not([fill]){fill:var(--ink)}
+.ai-x .big{font-size:30px;font-weight:800;letter-spacing:-.5px}
+.ai-x .apps{display:grid;grid-template-columns:repeat(4,1fr);gap:10px}
+.ai-x .apps .card{padding:10px 12px}
+.ai-x .label{font-size:12px;font-weight:700;color:var(--muted);letter-spacing:.5px;margin-bottom:6px}
+.ai-x .ico{width:20px;height:20px;stroke:currentColor;fill:none;stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round;vertical-align:-4px;margin-right:5px;flex:none}
+.ai-x .ico.lg{width:64px;height:64px;stroke-width:1.3;margin:0}
+.ai-x .illu{width:100%;display:block}
+.ai-x .illu .ln{stroke:var(--muted);fill:none;stroke-width:1.4}
+.ai-x .illu text{font-family:inherit}
+@keyframes dash{from{stroke-dashoffset:240}to{stroke-dashoffset:0}}
+.ai-x .drawn{stroke-dasharray:240;animation:dash 1.4s ease forwards}
+@keyframes scanY{from{transform:translateY(0)}to{transform:translateY(var(--scan,260px))}}
+.ai-x .scanl{animation:scanY 2.4s ease-in-out infinite alternate}
+@keyframes blink{50%{opacity:.25}}
+.ai-x .blink{animation:blink 1.6s infinite}
+@keyframes ripple{from{r:34;opacity:.7}to{r:58;opacity:0}}
+.ai-x .ripple{animation:ripple 2s ease-out infinite}
+.ai-x .evt{display:grid;grid-template-columns:150px 1fr;gap:22px;align-items:center}
+.ai-x .evt .halo{width:150px;height:150px}
+.ai-x .badge{position:absolute;padding:3px 9px;border-radius:6px;font-size:13px;font-weight:700;background:var(--warm);color:var(--on)}
+.ai-x .chip{display:inline-block;padding:6px 10px;border-radius:8px;border:1.5px solid var(--line);margin:3px;font-size:16px;background:var(--panel)}
+.ai-x .chip.new{border-color:var(--warm);background:var(--warm-soft)}
+
+
+/* 使用者 2026-12-08：表格線原本用 --line 太淡（上面 table.t 改深一點）；「從人寫規則到機器學規則」左邊的字調大一點（只這一課） */
+.ai-x[data-lesson="3"] .pill{font-size:14.5px;padding:3px 12px}
+.ai-x[data-lesson="3"] .label{font-size:13.5px}
+.ai-x[data-lesson="3"] .row.center{font-size:15px}

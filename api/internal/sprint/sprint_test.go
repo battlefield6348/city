@@ -156,6 +156,58 @@ func TestCompleteAndMoveNoDeadlock(t *testing.T) {
 	}
 }
 
+func TestCompleteRollsBackIssueMovesWhenSprintCloseFails(t *testing.T) {
+	e := testutil.NewEnv(t, "sprint")
+	e.SeedUser("ruby", "ruby-pass", user.RoleAdmin)
+	token := e.Login("ruby", "ruby-pass")
+	source := createSprint(t, e, token, "來源")
+	target := createSprint(t, e, token, "目標")
+	key := createIssue(t, e, token, map[string]any{"type": "story", "summary": "未完成", "sprint_id": source.ID})
+	if w := e.Do("POST", fmt.Sprintf("/api/sprints/%d/start", source.ID), token, map[string]any{}); w.Code != http.StatusOK {
+		t.Fatalf("開始 Sprint 應回 200，實際 %d: %s", w.Code, w.Body)
+	}
+	if err := e.DB.Exec("ALTER TABLE sprints ADD CONSTRAINT test_reject_sprint_close CHECK (state <> 'closed')").Error; err != nil {
+		t.Fatal(err)
+	}
+	path := fmt.Sprintf("/api/sprints/%d/complete", source.ID)
+	if w := e.Do("POST", path, token, map[string]any{"move_to": target.ID}); w.Code != http.StatusInternalServerError {
+		t.Fatalf("結束 Sprint 應回 500，實際 %d: %s", w.Code, w.Body)
+	}
+	t.Cleanup(func() {
+		if err := e.DB.Exec("ALTER TABLE sprints DROP CONSTRAINT IF EXISTS test_reject_sprint_close").Error; err != nil {
+			t.Error(err)
+		}
+	})
+	var issues []struct {
+		Key string `json:"key"`
+	}
+	testutil.Decode(t, e.Do("GET", fmt.Sprintf("/api/issues?sprint=%d", source.ID), token, nil), &issues)
+	if len(issues) != 1 || issues[0].Key != key {
+		t.Fatalf("工單 %s 應留在來源 Sprint %d，實際 %v", key, source.ID, issues)
+	}
+	var state string
+	if err := e.DB.Table("sprints").Where("id = ?", source.ID).Pluck("state", &state).Error; err != nil {
+		t.Fatal(err)
+	}
+	if state != "active" {
+		t.Fatalf("來源 Sprint 應維持 active，實際 %s", state)
+	}
+	if err := e.DB.Exec("ALTER TABLE sprints DROP CONSTRAINT test_reject_sprint_close").Error; err != nil {
+		t.Fatal(err)
+	}
+	w := e.Do("POST", path, token, map[string]any{"move_to": target.ID})
+	if w.Code != http.StatusOK {
+		t.Fatalf("重試應回 200，實際 %d: %s", w.Code, w.Body)
+	}
+	var result struct {
+		Moved int64 `json:"moved"`
+	}
+	testutil.Decode(t, w, &result)
+	if result.Moved != 1 {
+		t.Fatalf("重試應搬移一張工單，實際 %d", result.Moved)
+	}
+}
+
 // 已結束 Sprint 裡沒 Done 的單算 Backlog；也能改成大型工作（順便移出舊 Sprint）。
 func TestClosedSprintUnfinishedIsBacklog(t *testing.T) {
 	e := testutil.NewEnv(t, "sprint")

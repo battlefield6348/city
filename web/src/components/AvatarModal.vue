@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { computed, ref } from 'vue';
-import { NButton, NModal, useMessage } from 'naive-ui';
+import { NButton, NModal, NSwitch, useMessage } from 'naive-ui';
 
 import { AVATARS, SCOUT, SCOUT_BASE, avatarOf, avatarPreviewUrl, isScout } from '@/city/avatars';
 import { useAuthStore } from '@/stores/auth';
@@ -13,6 +13,20 @@ const saving = ref(false);
 // 目前用的角色（沒選過時是依 id 輪流到的那個）
 const current = computed(() => (!auth.user ? null : isScout(auth.user) ? SCOUT : avatarOf(auth.user)));
 const slayer = computed(() => !!auth.user?.titan_slayer); // 砍倒過巨人才解鎖調查兵團（S197）
+const scoutChosen = computed(() => current.value === SCOUT); // 選了調查兵團角色：本來就穿制服
+
+// 調查兵團制服開關（S237）：解鎖後任何角色都能穿；選調查兵團角色時本來就穿，開關停用
+async function toggleUniform(on: boolean) {
+  saving.value = true;
+  try {
+    await auth.setScoutUniform(on);
+    message.success(on ? '換上調查兵團制服了' : '脫下調查兵團制服了');
+  } catch (e) {
+    message.error((e as Error).message);
+  } finally {
+    saving.value = false;
+  }
+}
 
 // 點了就存；null 是恢復預設
 async function choose(avatar: string | null) {
@@ -62,6 +76,18 @@ async function choose(avatar: string | null) {
         <small>{{ slayer ? '砍倒過巨人的獎勵：一直穿著披風' : '🔒 在城市裡砍倒一隻巨人後解鎖' }}</small>
       </span>
     </button>
+    <label v-if="slayer" class="avatar-uniform">
+      <n-switch
+        :value="scoutChosen || !!auth.user?.scout_uniform"
+        :disabled="saving || scoutChosen"
+        data-testid="avatar-uniform"
+        @update:value="toggleUniform"
+      />
+      <span>
+        穿調查兵團制服
+        <small>{{ scoutChosen ? '調查兵團角色本來就穿著' : '任何角色都套上制服與披風，別人也看得到' }}</small>
+      </span>
+    </label>
     <n-button v-if="auth.user?.avatar" size="small" quaternary :disabled="saving" @click="choose(null)">
       恢復預設（依帳號分配）
     </n-button>
@@ -117,6 +143,19 @@ async function choose(avatar: string | null) {
 .avatar-scout:disabled {
   cursor: not-allowed;
   opacity: 0.6;
+}
+.avatar-uniform {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  margin-bottom: 8px;
+}
+.avatar-uniform span {
+  display: flex;
+  flex-direction: column;
+}
+.avatar-uniform small {
+  color: var(--iini-text-muted);
 }
 .avatar-option img {
   display: block;

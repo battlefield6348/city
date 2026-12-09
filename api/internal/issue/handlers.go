@@ -14,6 +14,7 @@ import (
 	"gorm.io/gorm"
 	"gorm.io/gorm/clause"
 
+	"iini-city/api/internal/mention"
 	"iini-city/api/internal/realtime"
 	"iini-city/api/internal/user"
 )
@@ -505,6 +506,9 @@ func create(db *gorm.DB) gin.HandlerFunc {
 			if err := tx.Create(&i).Error; err != nil {
 				return err
 			}
+			if err := mention.Record(c, tx, i.ID, nil, "", i.Description); err != nil {
+				return err
+			}
 			// 即時同步：新單號（路由上沒有）與父層（它的子項目變了）
 			realtime.SetKeys(c, Key(i.Number))
 			if parent != nil {
@@ -739,6 +743,12 @@ func update(db *gorm.DB) gin.HandlerFunc {
 				changes["story_points"] = nil
 			}
 
+			if _, ok := changes["description"]; ok {
+				// 描述只通知這次新加的人（S240）
+				if err := mention.Record(c, tx, i.ID, nil, i.Description, desc); err != nil {
+					return err
+				}
+			}
 			if len(changes) > 0 {
 				changes["updated_at"] = time.Now()
 				if err := tx.Model(i).Updates(changes).Error; err != nil {

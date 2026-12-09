@@ -99,7 +99,7 @@ export const operationDemos: Record<OperationDemoID, OperationDemo> = {
     { screen: 'list', target: 'result', saved: true, caption: '在工單列表找到要補說明的工單，點一下打開。' },
     { screen: 'detail', target: 'edit', caption: '在「描述」按「編輯」。' },
     { screen: 'editor', target: 'content', filled: true, typing: 'content', caption: '寫下背景、依據和可以逐項勾選的驗收條件；和相關的人確認過的事項也記在「已確認」。' },
-    { screen: 'editor', target: 'save', filled: true, caption: '描述不會自動儲存，寫完要按「儲存」。' },
+    { screen: 'editor', target: 'save', filled: true, caption: '寫完按「儲存」，或直接點到別處也會自動儲存；按 Esc 是取消。' },
     { screen: 'detail', target: 'description', saved: true, filled: true, look: true, caption: '確認描述已出現在工單內；其他基本資訊則是選值後自動儲存。' }
   ] },
   progress: { title: '示範：更新進度和留言', steps: [

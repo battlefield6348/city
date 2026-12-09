@@ -14,6 +14,7 @@ import { createPeachSession, defaults, peachApps, peachTime, readPreferences, ty
 
 const props = defineProps<{
   tasks: PhoneTask[];
+  ar?: boolean;
   // 進行中的 Sprint；沒有時是 null
   sprint: Sprint | null;
   // 我在這個 Sprint 的點數（子任務不算，跟看板一樣）
@@ -32,7 +33,7 @@ const props = defineProps<{
   // 夜店年齡確認（S195，遊玩模式才給）：設定 → 隱私權與安全性；沒給不顯示
   ageGate?: AgeGate;
 }>();
-const emit = defineEmits<{ open: [key: string]; travel: [key: string]; select: [key: string]; close: []; ageGate: [value: AgeGate] }>();
+const emit = defineEmits<{ open: [key: string]; travel: [key: string]; select: [key: string]; close: []; map: []; ageGate: [value: AgeGate] }>();
 
 const slots = useSlots();
 const stateKey = computed(() => `iini.peach.1.city.${props.account ?? 'guest'}`);
@@ -164,14 +165,15 @@ const distance = (m: number | null) => (m === null ? '' : m >= 1000 ? `${(m / 10
 </script>
 
 <template>
-  <div ref="root" class="phone peach-device" role="dialog" aria-label="Peach Phone" data-testid="city-phone"
+  <div ref="root" class="phone peach-device" role="dialog" :aria-label="ar ? 'PeachOS AR' : 'Peach Phone'" data-testid="city-phone"
     :data-theme="preferences.theme" :data-app="tab" :data-finish="preferences.finish" :data-position="preferences.position"
     :data-size="preferences.size" :data-icons="preferences.icons" :data-motion="preferences.motion"
-    :class="{ 'peach-wallpaper': (tab === 'home' || session.locked) && !overlay, 'peach-mist': (session.locked ? preferences.lockWallpaper : preferences.wallpaper) === 'mist' }"
+    :class="{ 'peach-ar': ar, 'peach-wallpaper': !ar && (tab === 'home' || session.locked) && !overlay, 'peach-mist': (session.locked ? preferences.lockWallpaper : preferences.wallpaper) === 'mist' }"
     :style="{ '--peach-wallpaper': `url(${asset('harbor')})` }" @pointerup="gestureEnd" @pointercancel="start = null">
     <div class="peach-status" @pointerdown="gestureStart($event, 'top')">
       <button type="button" aria-label="通知中心" @click="toggleOverlay('notifications')">{{ clock }}<b v-if="notifications.length && !preferences.dnd">•</b></button>
-      <span class="peach-lens" aria-hidden="true"></span>
+      <span v-if="!ar" class="peach-lens" aria-hidden="true"></span>
+      <span v-else class="ar-city">AI 城</span>
       <button type="button" aria-label="控制中心" @click="toggleOverlay('controls')"><span class="peach-online" :class="{ offline: !connected }"></span>{{ connected ? '在線' : '離線' }}</button>
     </div>
     <div v-if="overlay" class="phone-body peach-system">
@@ -204,6 +206,7 @@ const distance = (m: number | null) => (m === null ? '' : m >= 1000 ? `${(m / 10
     </div>
     <div v-else-if="tab === 'home'" class="phone-home" data-testid="phone-home">
       <header class="peach-brand"><img :src="asset('peach-mark-light')" width="24" height="24" alt=""><span>PeachOS</span><button type="button" @click="editing = !editing">{{ editing ? '完成' : '編輯桌面' }}</button></header>
+      <button v-if="ar" type="button" class="ar-map-link" @click="emit('map')">開啟城市地圖</button>
       <div class="phone-apps">
         <button v-for="app in desktop" :key="app.id" type="button" class="phone-app" :data-testid="`phone-tab-${app.id}`" @click="toggleDock(app.id)">
           <span class="app-icon"><img :src="asset(app.id)" alt="">
@@ -544,4 +547,38 @@ const distance = (m: number | null) => (m === null ? '' : m >= 1000 ? `${(m / 10
 .peach-device[data-app="moment"]{--accent:#65559b}
 .peach-device[data-theme="dark"]:is([data-app="messages"],[data-app="match"],[data-app="moment"]){--ink:#edf2f7;--secondary:#a9b5c4;--surface:#171d26;--panel:#242d39;--rule:#394555;--accent:#81b5fa}
 .peach-device :is(img[src$="messages.png"],img[src$="match.png"],img[src$="moment.png"]){filter:none}
+
+.peach-device.peach-ar {
+  --ink: #edf9ff;
+  --secondary: #b4ccd4;
+  --surface: rgba(8, 23, 30, 0.94);
+  --panel: #142c36;
+  --rule: #40616b;
+  --accent: #8bf0dc;
+  width: min(640px, calc(100% - 28px));
+  height: min(620px, calc(100% - 28px));
+  border: 1px solid #5d918f;
+  border-radius: 0 20px 0 0;
+  outline: none;
+  box-shadow: 0 14px 42px #001118a0;
+  animation: peach-ar-open 180ms ease-out both;
+}
+.peach-ar .peach-status { border-bottom: 1px solid var(--rule); }
+.peach-ar .ar-city { color: var(--accent); font-size: 12px; }
+.peach-ar .phone-home { padding: 14px 16px 8px; }
+.peach-ar .phone-apps { grid-template-columns: repeat(auto-fit, minmax(72px, 1fr)); }
+.peach-ar .peach-dock { border-radius: 0; background: var(--panel); border-color: var(--rule); }
+.peach-ar .peach-home-indicator span { height: 2px; border-radius: 0; }
+.peach-ar .ar-map-link {
+  align-self: flex-start;
+  margin-bottom: 12px;
+  padding: 6px 12px;
+  color: var(--accent);
+  background: var(--panel);
+  border: 1px solid var(--rule);
+  cursor: pointer;
+}
+@keyframes peach-ar-open { from { opacity: 0; transform: scaleY(.97); } }
+.peach-ar[data-motion="false"] { animation: none; }
+@media (prefers-reduced-motion: reduce) { .peach-device.peach-ar { animation: none; } }
 </style>

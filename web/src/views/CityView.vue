@@ -61,15 +61,19 @@ import CityGossipReader from '@/city/CityGossipReader.vue';
 import { readStore, writeStore } from '@/issues/safeStorage';
 import CitySpringScan from '@/city/CitySpringScan.vue';
 import CitySpringCloseup from '@/city/CitySpringCloseup.vue';
-import { doneThisWeek, LAMP_LABEL, LAMP_LIFE, MAX_LAMPS, packLamps, parseLamps, todayPick, type Lamp } from '@/city/mazu';
+import { doneThisWeek, LAMP_LABEL, LAMP_LIFE, MAX_LAMPS, packLamps, todayPick, type Lamp } from '@/city/mazu';
 import { jiaoOf, type RiteKind } from '@/city/rites';
 import { staleIssues } from '@/city/sansa';
-import { addCandle, packCandles, parseCandles, type Candle } from '@/city/church';
+import { addCandle, packCandles, type Candle } from '@/city/church';
 import { loadEmas } from '@/city/shrine';
 import { loadView, saveView, type CityView as CityViewMode } from '@/city/pixel/viewPref';
 import { disposeSound, isSoundMuted, playBikeBell, playSeaCombat, playSeaMonster, playFirework, setBeachAmbient, setSacredAmbient, setSoundMuted, setSoundNight, unlockSound } from '@/city/sacredSound';
 import type { SiteKind } from '@/city/suburbs';
-import { CAR_VARIANTS, CityScene, ELEVATOR_SECONDS, isEditable, setCityTheme, type PilotHud, type CarHint, type CityMode, type DeathCause, type LaborHud, type LapTimer, type RebuildHud, type RushHud, type TowerHint } from '@/city/CityScene';
+import { CityScene } from '@/city/CityScene';
+import { CAR_VARIANTS } from '@/city/cityVehicleModel';
+import { setCityTheme } from '@/city/cityRuntime';
+import { ELEVATOR_SECONDS, type PilotHud, type CarHint, type CityMode, type CityDeparture, type DeathCause, type LaborHud, type LapTimer, type RebuildHud, type RushHud, type TowerHint } from '@/city/cityEvents';
+import { isEditable } from '@/city/cityInput';
 import type { Team } from '@/api/types';
 import CityRace from '@/city/CityRace.vue';
 import CityKitchenApp from '@/city/CityKitchenApp.vue';
@@ -89,13 +93,14 @@ import { isMoto, loadMyMoto, loadMyVehicle, saveMyMoto, saveMyVehicle, type MyVe
 import type { TrackKind } from '@/city/raceTrack';
 import { useCityRace } from '@/city/useCityRace';
 import { layoutCity, type Building } from '@/city/layout';
-import { teamIssues } from '@/city/teamCity';
-import { CITY_THEMES, themeOf, type CityTheme } from '@/city/cityThemes';
+import { cityTeamFromQuery, resolveTeamCity, teamIssues } from '@/city/teamCity';
+import { CITY_THEMES, type CityTheme } from '@/city/cityThemes';
 import { CYBER_LABELS } from '@/city/cyberArms';
+import { COOLDOWN, MAX_SPELLS, parseSpells, SPELLS, type SpellKind } from '@/city/spells/wandSpell'; // S229 魔杖施法同步
 import { isGrand, MIN_FLOORS, parseRebuilds, type Offset, type Rebuild } from '@/city/rebuild';
 import { FLASH_SECONDS } from '@/city/rebuildGame';
-import { HIDDEN_STALE_AFTER, IDLE_EVERY, parseChat, parsePeer, parsePing, type Ping, type PingKind, SEND_EVERY, STALE_AFTER, type PeerMode } from '@/city/peers';
-import { parseSnacks } from '@/city/snacks';
+import { HIDDEN_STALE_AFTER, IDLE_EVERY, parseChat, parsePeer, parsePing, type Ping, type PingKind, STALE_AFTER, type PeerMode } from '@/city/peers';
+import { applyHostWorld, cityTrafficHost, receiveCityHop, startCityRoomSync } from '@/city/cityRoomSync';
 import { parsePolice, parsePoliceHits, type PoliceHit } from '@/city/police';
 import { parseArmy, type ArmyWire } from '@/city/army';
 import { parseLockWarn, type LockWarn, type LockWire } from '@/city/lockOn';
@@ -111,7 +116,7 @@ import { usePersonLabel } from '@/issues/usePersonLabel';
 import { usePeopleStore } from '@/stores/people';
 import { useThemeStore } from '@/stores/theme';
 import { sumPoints } from '@/sprints/points';
-import { connectionId, leaveCity, onCity, onDataChange, onSummon, sendCity, setCityRoom } from '@/realtime';
+import { connectionId, onDataChange, onSummon, sendCity, setCityRoom, type CityEvent } from '@/realtime';
 
 const route = useRoute();
 const router = useRouter();
@@ -252,9 +257,7 @@ const cityButtonTheme: NonNullable<GlobalThemeOverrides['Button']> = {
 
 const issues = ref<IssueSummary[]>([]);
 // 團隊城市（S225）：網址 ?team=<id> 是哪一隊的城市（0＝預設城市），沒帶就是自己隊的；換城市是整頁重新載入（city/teamCity.ts）
-const teamQuery = Number(route.query.team);
-const cityTeam: number | null =
-  route.query.team !== undefined ? (Number.isSafeInteger(teamQuery) && teamQuery > 0 ? teamQuery : null) : (auth.user?.team_id ?? null);
+const cityTeam = cityTeamFromQuery(route.query.team, auth.user?.team_id);
 // 網址換了城市（導覽列的「城市」、上一頁）：主題是編譯期常數、要整頁重新載入
 watch(() => route.query.team, () => window.location.reload());
 setCityRoom(cityTeam ?? 0);
@@ -460,6 +463,15 @@ const tipStyle = computed(() => {
 
 // 第一人稱行走：orbit 俯瞰、choose 等著點地面、walk 行走；locked 是游標鎖住（滑鼠在轉頭）
 const cityMode = ref<CityMode>('orbit');
+watch(cityMode, (m) => {
+  if (m !== 'walk') {
+    // 強制按 Q 切離行走模式時，立刻清空所有勞改採礦畫面、十字鎬工具與廣播提示
+    laborHud.value = null;
+    laborMineFx.value = null;
+    laborPickSwing.value = false;
+    clearLaborDialog();
+  }
+});
 const locked = ref(false);
 const cookView = ref(false); // 料理鏡頭（S186）：不鎖游標，不顯示「點一下繼續走」
 // 靠近車可以按 F 上車、開車中的按鍵提示（場景有變才通知）
@@ -469,9 +481,17 @@ const laborHud = shallowRef<LaborHud | null>(null); // AI 城 UFO 勞改集中�
 const laborDialog = ref<{ text: string; tone: 'warn' | 'danger' } | null>(null);
 const laborMineFx = ref<{ gotOre: boolean; chancePct: number; mined: number; quota: number; seq: number } | null>(null);
 const laborPickSwing = ref(false);
+const shockOverlay = ref(false);
+const voidHud = ref<{ active: boolean; items: number; portalDist: number; purpleFlash?: boolean } | null>(null);
 let laborDialogTimer: ReturnType<typeof setTimeout> | undefined;
 let laborMineFxTimer: ReturnType<typeof setTimeout> | undefined;
 let laborPickTimer: ReturnType<typeof setTimeout> | undefined;
+let shockOverlayTimer: ReturnType<typeof setTimeout> | undefined;
+const triggerElectricShock = (ms = 720) => {
+  shockOverlay.value = true;
+  if (shockOverlayTimer) clearTimeout(shockOverlayTimer);
+  shockOverlayTimer = setTimeout(() => { shockOverlay.value = false; }, ms);
+};
 const showLaborDialog = (text: string, tone: 'warn' | 'danger' = 'warn') => {
   laborDialog.value = { text, tone };
   if (laborDialogTimer) clearTimeout(laborDialogTimer);
@@ -494,6 +514,7 @@ onBeforeUnmount(() => {
   if (laborDialogTimer) clearTimeout(laborDialogTimer);
   if (laborMineFxTimer) clearTimeout(laborMineFxTimer);
   if (laborPickTimer) clearTimeout(laborPickTimer);
+  if (shockOverlayTimer) clearTimeout(shockOverlayTimer);
 });
 const rushHit = shallowRef<{ cause: KnockCause; n: number } | null>(null); // 被打回起點的特效（換 n 重播）
 const promptLabel = ref<string | null>(null); // 好市多／住家的動態提示（場景每格算，有變才送）
@@ -505,6 +526,24 @@ const driveHintShown = ref(false);
 const wanted = ref({ stars: 0, evading: false }); // 通緝（S56）
 const combinerView = ref<{ names: (string | null)[]; left: number | null; running: boolean } | null>(null); // 合體出擊報到名單（S207）
 const COMBINER_SLOTS = ['頭胸・噴射機', '手・裝甲車', '腳・鑽頭戰車'];
+const skyCarDestination = ref<Parameters<CityScene['skyCarTelemetry']>[0]>('');
+const skyCarControls = [
+  { id: 'forward', label: '前進' }, { id: 'back', label: '後退' },
+  { id: 'left', label: '左轉' }, { id: 'right', label: '右轉' },
+  { id: 'up', label: '上升' }, { id: 'down', label: '下降' },
+] as const;
+function pressSkyCarControl(event: PointerEvent, control: typeof skyCarControls[number]['id']) {
+  (event.currentTarget as HTMLElement).setPointerCapture(event.pointerId);
+  scene.value?.setSkyCarTouch(event.pointerId, control);
+}
+function releaseSkyCarControl(event: PointerEvent) {
+  scene.value?.setSkyCarTouch(event.pointerId, null);
+}
+const skyCarHud = ref<ReturnType<CityScene['skyCarTelemetry']>>(null);
+const skyCarHudTimer = PLAY ? setInterval(() => {
+  skyCarHud.value = scene.value?.skyCarTelemetry(skyCarDestination.value) ?? null;
+}, 200) : undefined;
+onBeforeUnmount(() => clearInterval(skyCarHudTimer));
 const pilotHud = ref<PilotHud | null>(null); // 合體後駕駛中（S207 第 3 段）
 const PILOT_ROLE_NAMES = { head: '頭胸', arms: '手', legs: '腳' } as const;
 const PILOT_HELP = { legs: 'W／S 前進後退 · A／D 轉身 · Shift 衝刺 · 空白鍵 跺地震波', arms: '左鍵 揮拳（按住蓄力、放開重拳）· 右鍵 左手砲彈', head: '滑鼠 轉頭瞄準（拳頭打向瞄準處）' } as const;
@@ -518,6 +557,7 @@ let driveHintTimer: ReturnType<typeof setTimeout> | undefined;
 // 在汽車機車上（駕駛或乘客）：能開槍（2026-11-05），武器與準心照常顯示，準心往上移（CityScene 的 CAR_AIM）
 const inCar = computed(() => carHint.value === 'drive' || carHint.value === 'carride');
 const piloting = computed(() => inCar.value || carHint.value === 'army-drive' || carHint.value === 'army-fly' || carHint.value === 'pilot' || carHint.value === 'ride' || carHint.value === 'flying' || carHint.value === 'boating' || carHint.value === 'platform' || carHint.value === 'transfer' || carHint.value === 'board' || carHint.value === 'train-stop' || carHint.value === 'combiner-run' || carHint.value === 'combiner-pilot'); // 合體出擊中、駕駛中（S207）也收起血條、武器
+const broomActive = computed(() => cityTheme.value.broom && carHint.value === 'pilot');
 const CAR_HINT_TEXT: Record<NonNullable<CarHint>, string> = {
   hop: 'Hop 專屬接送 · E 上下車',
   'army-drive': 'W／S 前進後退 · A／D 轉向 · 空白鍵 手煞車 · 滑鼠 瞄準 · 左鍵 開火 · F 下車',
@@ -531,6 +571,9 @@ const CAR_HINT_TEXT: Record<NonNullable<CarHint>, string> = {
   civic: '市政大樓大門口 · 按 E 進去看看',
   lab: '高級實驗室 · 按 E 進入課程',
   terminal: '機場航廈 · 按 E 選航線（景點、其他團隊城市）',
+  coach: '驛馬車站 · 按 E 搭車前往其他團隊的城市',
+  'magic-portal': '魔法傳送門 · 按 E 選擇目的地',
+  'city-gate': '城門 · 按 E 開門（幾秒後自己關上）',
   'combiner-pad': '合體出擊平台 · 按 E 待命（三座平台都有人就出擊）· 按 R 直接出擊（缺的部位交給頭胸控制）',
   'combiner-wait': '待命中 · 按 R 不等了直接出擊（名單上的人一起去，缺的交給頭胸）· 再按 E 或走開取消',
   'combiner-run': '合體出擊中 · 合體時按住空白鍵跳過',
@@ -635,21 +678,39 @@ const pingWheel = ref<PingKind | null | undefined>(undefined); // 標記輪盤�
 const summonWheel = ref<SummonKind | null | undefined>(undefined); // 叫車輪盤（S144）：undefined 是沒開、null 是在中間（放開叫我的車）
 // 調查兵團角色（S197）多一格馬，格數變了角度跟著重排（場景用同一份 summonSlots）
 const SUMMON_ITEMS = computed(() => {
-  const slots = summonSlots(isScout(auth.user));
+  const slots = summonSlots(isScout(auth.user), cityTheme.value.walled, cityTheme.value.extras, cityTheme.value.helicopters, cityTheme.value.broom); // 巨人城（S233）只有馬
   return slots.map((s, i) => ({ ...s, style: { left: `${50 + 36 * Math.sin(summonAngle(i, slots.length))}%`, top: `${50 - 36 * Math.cos(summonAngle(i, slots.length))}%` } }));
 });
 const scoped = ref(false);
 // 命中標記（S35 射擊回饋）：每次打中加一（換 key 重播），kill 是打倒
 const hitMark = ref({ n: 0, kill: false });
+// S229 魔杖：放出去的招式名（準心下方閃一下）、愛心治癒冷卻到幾點（Date.now 毫秒）
+const spellCast = ref<{ n: number; text: string; cool: boolean } | null>(null);
+const healUntil = ref(0);
+const healLeft = ref(0);
+let healTimer: ReturnType<typeof setInterval> | null = null;
+const mana = ref({ pct: 100, shield: false, barrage: false }); // 魔法城魔力（S229）
+function onSpell(kind: SpellKind, left: number) {
+  const label = kind === 'tap' ? '' : left > 0 ? `${SPELLS[kind].label}冷卻中 ${left} 秒` : SPELLS[kind].label;
+  if (label) spellCast.value = { n: (spellCast.value?.n ?? 0) + 1, text: label, cool: left > 0 };
+  if (kind === 'heart' && left === 0) healUntil.value = Date.now() + (COOLDOWN.heart ?? 0) * 1000;
+  healLeft.value = Math.max(0, Math.ceil((healUntil.value - Date.now()) / 1000));
+  if (healLeft.value && !healTimer) healTimer = setInterval(() => {
+    healLeft.value = Math.max(0, Math.ceil((healUntil.value - Date.now()) / 1000));
+    if (!healLeft.value && healTimer) (clearInterval(healTimer), (healTimer = null));
+  }, 250);
+}
+onBeforeUnmount(() => healTimer && clearInterval(healTimer));
 // 選盤四格：上拳頭、右手槍、下步槍、左狙擊槍（跟 wheelSlot 一樣）
 // 每格照角度排一圈（跟 wheelSlot 的判斷一樣），離中心 34%
 // S35 起七格：盤放大、格子縮小，相鄰兩格才不會疊在一起
 // 調查兵團角色（S197）多一格立體機動裝置，格數變了角度跟著重排（場景的 wheelSlot 用同一份 wheelSlots）
 const WHEEL_ITEMS = computed(() => {
-  const slots = wheelSlots(isScout(auth.user));
+  const slots = wheelSlots(isScout(auth.user), cityTheme.value.walled, cityTheme.value.wand); // 巨人城（S233）只有立體機動裝置
   return slots.map((w, i) => ({ w, style: { left: `${50 + 36 * Math.sin(wheelAngle(i, slots.length))}%`, top: `${50 - 36 * Math.cos(wheelAngle(i, slots.length))}%` } }));
 });
-const weaponLabels = computed(() => (cityTheme.value.neon ? CYBER_LABELS : WEAPON_LABELS)); // AI 城的武器名（cyberArms.ts）
+const WAND_LABELS = { ...WEAPON_LABELS, pistol: '魔杖' }; // S229 魔法城：內部還是手槍，只換名字
+const weaponLabels = computed(() => (cityTheme.value.neon ? CYBER_LABELS : cityTheme.value.wand ? WAND_LABELS : WEAPON_LABELS)); // AI 城的武器名（cyberArms.ts）
 const weaponName = (w: WheelPick) => (w === 'odm' ? ODM_LABEL : weaponLabels.value[w]);
 // 彈匣 / 備彈（S73 起備彈無限）；火神機砲沒有彈匣（S74）只顯示 ∞
 const ammoText = (g: Gun) => (MAG[g] === Infinity ? '∞' : `${ammo.value[g] ?? 0} / ∞`);
@@ -690,8 +751,10 @@ const towerText = computed(() => {
 // watch 整個 user：每次存檔都換新物件，再選一次同一個也會呼叫（上次載入失敗時才會重試；成功過的同名不重載）
 // 遊玩模式關閉（S52）時不走進城市，角色模型不載
 const myAvatar = computed(() => (PLAY && auth.user ? avatarOf(auth.user) : null));
-// 選了調查兵團（S197 獎勵）：一直穿制服與披風
-watch([() => isScout(auth.user), scene], ([on, sc]) => sc?.setScoutUniform(on), { immediate: true });
+// 選了調查兵團（S197 獎勵）或打開制服開關（S237，其他角色也套上）：一直穿制服與披風
+watch([() => isScout(auth.user) || !!auth.user?.scout_uniform, scene], ([on, sc]) => sc?.setScoutUniform(on), { immediate: true });
+// 立體機動裝置與馬只給選了調查兵團角色的人（制服開關只換外觀），跟下面武器盤、叫車盤畫的格子同一個條件
+watch([() => isScout(auth.user), scene], ([on, sc]) => sc?.setScoutKit(on), { immediate: true });
 watch(
   () => auth.user,
   () => myAvatar.value && scene.value?.setAvatar(myAvatar.value)
@@ -700,14 +763,11 @@ watch(
 onMounted(async () => {
   // 團隊城市主題（S225）：著色器在建場景後編譯，所以先讀到這座城市的主題；讀不到照一般主題
   const teams = await api<Team[]>('GET', '/teams').catch(() => [] as Team[]);
-  const aiCityTeamId =
-    teams.find((t) => t.theme === 'cyberpunk')?.id ??
-    teams.find((t) => /\bAI\b|AI\s*城|未來城|賽博/i.test(t.name))?.id ??
-    null;
-  aiCityTeamIdRef.value = aiCityTeamId;
-  cityTheme.value = themeOf(teams.find((t) => t.id === cityTeam)?.theme);
-  setCityTheme(cityTheme.value);
   if (!host.value) return; // 等 /teams 時離開了頁面
+  const { theme: selectedTheme, aiCityTeamId } = resolveTeamCity(teams, cityTeam);
+  aiCityTeamIdRef.value = aiCityTeamId;
+  cityTheme.value = selectedTheme;
+  setCityTheme(selectedTheme);
   scene.value = new CityScene(host.value, {
     loading: (done, total) => (kits.value = { done, total }),
     pick: (key) => key && router.push({ name: 'city-issue', params: { key }, query: route.query }),
@@ -727,16 +787,26 @@ onMounted(async () => {
       promptAlone.value = alone;
     },
     rush: (info) => (rushHud.value = info),
-    laborStatus: (info) => (laborHud.value = info),
+    laborStatus: (info) => {
+      laborHud.value = info;
+      if (!info) {
+        // 離開集中營或按 Q 中離：立刻清空所有採礦畫面、特效與警衛廣播
+        laborMineFx.value = null;
+        laborPickSwing.value = false;
+        clearLaborDialog();
+      }
+    },
     laborAlert: (text, tone) => showLaborDialog(text, tone ?? 'warn'),
     laborMineFx: (fx) => triggerLaborMineFx(fx),
+    electricShock: (ms) => triggerElectricShock(ms),
+    voidMode: (info) => (voidHud.value = info),
     rushHit: (cause) => (rushHit.value = { cause, n: (rushHit.value?.n ?? 0) + 1 }),
     rushBell: (at) => { if (!sendCity({ rushStart: at })) message.warning('連線中斷，只有你這邊會開賣'); }, // 開賣鈴（S180）：大家一起改時間
     springBoard: () => { springBoardOpen.value = true; },
     gossip: () => { gossipOpen.value = true; },
     civic: () => { civicOpen.value = true; },
     lab: () => { labOpen.value = true; },
-    flight: () => { flightOpen.value = true; },
+    flight: (departure) => { flightDeparture.value = departure; flightOpen.value = true; },
     ps6: () => { ps6Open.value = true; },
     work: () => { workOpen.value = true; },
     arcade: session => { arcadeSession.value = session; },
@@ -748,7 +818,10 @@ onMounted(async () => {
       sofaBuddyOpen.value = true;
     },
     wildlifeFeed: (id) => { sendCity({ wf: id }); },
-    ufoAbductPeer: (targetId) => { sendCity({ ua: targetId }); },
+    ufoAbductPeer: (targetId, toVoid) => {
+      sendCity({ ua: targetId, dst: toVoid ? 'void' : 'labor' });
+      dropPeer(targetId); // 立刻從 UFO 駕駛員的城市畫面移除被吸走的玩家
+    },
     pigReact: (reaction, msg) => {
       if (reaction === 'angry') message.warning(msg, { duration: 3200 });
       else if (reaction === 'flee') message.info(msg, { duration: 2600 });
@@ -828,6 +901,8 @@ onMounted(async () => {
     ping: (kind, at) => sendPing(kind, at),
     scope: (on) => (scoped.value = on),
     hitMarker: (kill) => (hitMark.value = { n: hitMark.value.n + 1, kill }),
+    spell: onSpell,
+    mana: (pct: number, shield: boolean, barrage: boolean) => (mana.value = { pct, shield, barrage }),
     charge: power => { grenadeCharge.value = power; },
     weapon: (w, a, re) => {
       weapon.value = w;
@@ -854,6 +929,7 @@ onMounted(async () => {
         () => message.error('砍倒巨人的紀錄沒存成功')
       );
     },
+    raidAlarm: (n) => message.warning(`🔔 城牆上敲鐘了：${n} 隻巨人從森林來攻城！城門關上了`, { duration: 6000 }), // S234-3
     summonWheel: (open, slot) => (summonWheel.value = open ? slot : undefined),
     warshipSignal: (kind, from) => {
       // 軍艦（S147）：船上的人收到「需要裝填」「已裝填」：畫面中央提示、聊天列記一行
@@ -864,11 +940,22 @@ onMounted(async () => {
     },
     tv: (s) => (homeTv.value = s), // 歌單自己換到下一首（S184）：場景已經套用，這裡記下來放進城市狀態同步出去
     clubTv: (s) => (clubTv.value = s), // 夜店歌單自己換下一首（S185），同上
-    ufoAbductToAiCity: () => {
-      if (aiCityTeamId === null || cityTeam === aiCityTeamId) return;
-      message.warning('🛸 你被 UFO 吸進飛碟，強制送去 AI 城市勞改礦場打工了！', { duration: 4000 });
-      try { sessionStorage.setItem('iini-city-ufo-labor', '1'); } catch { /* ignore */ }
-      const targetHref = router.resolve({ name: 'city', query: { team: String(aiCityTeamId) } }).href;
+    ufoAbductToAiCity: (mode) => {
+      const goingToAi = aiCityTeamId !== null && cityTeam !== aiCityTeamId;
+      const targetTeam = mode === 'labor' ? (aiCityTeamId !== null ? String(aiCityTeamId) : '0') : goingToAi ? String(aiCityTeamId) : '0';
+      if (mode === 'labor' && aiCityTeamId === null) return;
+      ufoAbductingOut = true;
+      sendCity({ m: 'off' }); // 先廣播離線讓原城市所有玩家立刻看不到自己殘影
+      if (mode === 'labor') {
+        message.warning('🛸 你被電腦 UFO 吸進飛碟，強制送去 AI 城市勞改集中營了！', { duration: 4000 });
+        try { sessionStorage.setItem('iini-city-ufo-labor', '1'); } catch { /* ignore */ }
+      } else {
+        message.warning(
+          goingToAi ? '🛸 你被電腦 UFO 吸進飛碟，直接空投到 AI 城市了！' : '🛸 你被電腦 UFO 吸進飛碟，送回原城市了！',
+          { duration: 4000 }
+        );
+      }
+      const targetHref = router.resolve({ name: 'city', query: { team: targetTeam } }).href;
       window.setTimeout(() => { window.location.assign(targetHref); }, 450);
     },
     ufoWarpCity: () => {
@@ -890,6 +977,11 @@ onMounted(async () => {
     garageLift: (dir) => (garageLift.value = dir),
     carMod: (vehicle, mods) => (carModOpen.value = { vehicle, mods }),
     summon: (r, left) => {
+      if (cityTheme.value.broom) {
+        if (r === 'ride') message.success('已騎上飛天掃把');
+        else message.warning(r === 'full' ? '旁邊沒有空位，換個地方再召喚掃把' : '請站在空曠地面再召喚掃把');
+        return;
+      }
       if (r === 'ok') message.success('你的車停在旁邊了');
       else if (r === 'ride') message.success('叫來了，已經坐上去');
       else if (r === 'busy') message.warning('這台有人在用（別人在開、坐，或基地停的都被開走了），等一下再叫');
@@ -1052,6 +1144,7 @@ const civicOpen = ref(false);
 // 市郊實驗室的課程（S193）：門口按 E 打開，看到哪一課哪一步記著，下次打開接著看
 const labOpen = ref(false);
 const flightOpen = ref(false); // 機場景點航線（S205）
+const flightDeparture = ref<CityDeparture>('airport');
 watch(flightOpen, (on) => scene.value?.setSuspended(on)); // 搭機時城市整個停掉，下飛機接著跑、人還在航廈入口
 const labAt = ref({ lesson: 'http', step: 0 });
 const guildOpen = ref(false);
@@ -1509,6 +1602,16 @@ function sendChat(text: string) {
     else message.info(res.msg);
     return;
   }
+  if (cmd === '/void' || cmd === '/junk' || cmd === '/垃圾場' || cmd === '/異世界') {
+    chatOpen.value = false;
+    scene.value?.enterVoidMode(true);
+    return;
+  }
+  if (cmd === '/back' || cmd === '/exitvoid') {
+    chatOpen.value = false;
+    scene.value?.leaveVoidMode(true);
+    return;
+  }
   if (!sendCity({ chat: text })) return message.warning('連線中斷，訊息沒送出去');
   addChat(auth.user?.display_name ?? '我', text);
   scene.value?.say(null, text);
@@ -1549,12 +1652,31 @@ function openHopIncident(){
   peachSession.locked=false;peachSession.tab='hop';setPhone(true);
   void nextTick(()=>phoneRef.value?.openApp('hop'));
 }
+const mapDestination = ref<string | null>(null);
+watch(layout, (next) => {
+  if (mapDestination.value?.startsWith('building:') && !next.buildings.some((building) => 'building:' + building.key === mapDestination.value)) {
+    mapDestination.value = null;
+  }
+});
+
+async function startSkyCarAssist(target: NonNullable<Parameters<CityScene['startSkyCarAssist']>[0]>) {
+  setMap(false);
+  await nextTick();
+  if (!scene.value?.startSkyCarAssist(target)) {
+    message.warning('請先放開飛行操縱，等車身穩定後再試。');
+  }
+}
+
 function setMap(open: boolean) {
   if (open) phoneOpen.value = false;
   mapOpen.value = open;
 }
 function onPhoneKey(e: KeyboardEvent) {
   if (isEditable(e.target) || e.ctrlKey || e.metaKey || e.altKey || e.repeat) return;
+  if (e.code === 'KeyX' && laborDialog.value) {
+    clearLaborDialog();
+    return;
+  }
   if (e.code === 'KeyX' && doraDialog.value && doraDialog.value.tone === 'sass') {
     clearDoraDialog();
     return;
@@ -1635,6 +1757,7 @@ watch(openKey, (key, prev) => {
 interface OnlinePeer {
   user: number;
   mode: PeerMode;
+  ufo?: boolean;
   hidden: boolean;
   seen: number;
   events: number; // 這一秒內收了幾個車流事件
@@ -1647,7 +1770,7 @@ const MODE_LABELS: Partial<Record<PeerMode, string>> = { orbit: '俯瞰', walk: 
 const roster = computed(() => {
   void onlineVersion.value;
   // canFollow：在城裡的才跟得到（俯瞰的人在城裡沒有位置）
-  return [...online].map(([id, p]) => ({ id, name: people.nameOf(p.user), mode: MODE_LABELS[p.mode], canFollow: p.mode !== 'orbit' })).sort((a, b) => a.name.localeCompare(b.name));
+  return [...online].map(([id, p]) => ({ id, name: people.nameOf(p.user), mode: p.ufo ? '🛸 開 UFO' : MODE_LABELS[p.mode], canFollow: p.mode !== 'orbit' })).sort((a, b) => a.name.localeCompare(b.name));
 });
 function dropPeer(id: number) {
   kitchen.drop(id);
@@ -1662,36 +1785,18 @@ function dropPeer(id: number) {
 // 背景分頁不跑畫面也不跑車流，當主機的話大家的車每秒被拉回凍住的那包（審查抓到）
 // 搭景點航線（S205）時城市迴圈停掉，跟背景分頁一樣讓出主機
 const away = () => document.hidden || flightOpen.value;
-function trafficHost() {
-  const me = connectionId();
-  const ids = [...online].filter(([, p]) => !p.hidden).map(([id]) => id);
-  if (me !== null && !away()) ids.push(me);
-  const host = Math.min(...ids);
-  return { host, me: me === null || host === me };
-}
+const trafficHost = () => cityTrafficHost(online, connectionId(), away());
 const MAX_EVENTS = 10;
 const EVENTS_PER_SECOND = 5; // 主機每秒最多處理每個人幾個車流事件（不然一個分頁狂送停車就讓主機卡住）
 // 遊玩模式關閉（S52）：不收也不送城市同步，即時同步只剩單的變更通知
-const offCity = !PLAY ? () => {} : onCity((e) => {
+function receiveCityEvent(e: CityEvent) {
   if (e.type === 'reset') {
     kitchen.leave(false);
     for (const id of online.keys()) dropPeer(id);
     return;
   }
   if (e.type === 'left') return dropPeer(e.from);
-  if(e.data&&typeof e.data==='object'&&'hop' in e.data){
-    const packet=(e.data as {hop:unknown}).hop;
-    if(!packet||typeof packet!=='object')return;
-    const p=packet as {command?:unknown;snapshot?:unknown;reply?:{user:number;nonce:unknown;error:unknown}};
-    const th=trafficHost();
-    scene.value?.setTrafficHost(th.me,!online.size,connectionId(),th.host);
-    if(th.me&&p.command)scene.value?.receiveHopCommand(p.command,e.user,e.from);
-    if(!th.me&&e.from===th.host){
-      if(p.snapshot)scene.value?.applyHop(p.snapshot);
-      if(p.reply)scene.value?.receiveHopReply(p.reply.user,p.reply.nonce,p.reply.error);
-    }
-    return;
-  }
+  if (receiveCityHop(e, scene.value, trafficHost, connectionId(), !online.size)) return;
   if (kitchen.receive(e.from, e.data)) return;
   // 公會的位置（S130，{guild}）是另外一則，由 guild/presence.ts 自己收
   if (e.data && typeof e.data === 'object' && ('guild' in e.data || 'brawlLobby' in e.data)) return; // 公會在線、地下城房間清單（S190）不是城市狀態
@@ -1707,23 +1812,39 @@ const offCity = !PLAY ? () => {} : onCity((e) => {
     scene.value?.setPilotWire(e.from, (e.data as { cp: unknown }).cp);
     return;
   }
-  // 其他玩家開 UFO 用光束吸走我：獨立一則 { ua: targetConnId }，必須在 parsePeer 之前攔截，否則會被當成壞資料丟棄
+  // 其他玩家開 UFO 用光束吸走某位玩家：獨立一則 { ua: targetConnId }，必須在 parsePeer 之前攔截，否則會被當成壞資料丟棄
   if (e.data && typeof e.data === 'object' && 'ua' in e.data) {
+    const targetConnId = (e.data as { ua?: unknown }).ua;
     const myConnId = connectionId();
-    if (myConnId !== null && (e.data as { ua?: unknown }).ua === myConnId) {
+    if (typeof targetConnId === 'number' && targetConnId !== myConnId) {
+      // 原城市其他旁觀玩家也立刻把被吸走的人從場景與在線清單移除，絕不留下原地殘影
+      dropPeer(targetConnId);
+      return;
+    }
+    if (myConnId !== null && targetConnId === myConnId) {
+      const dst = (e.data as { dst?: unknown }).dst;
+      if (dst === 'void') {
+        sendCity({ m: 'off' });
+        message.warning('🟣 你被 UFO 強烈紫光吸進「異世界無重力垃圾場」了！', { duration: 4000 });
+        scene.value?.enterVoidMode(true);
+        return;
+      }
       const goingToAi = aiCityTeamIdRef.value !== null && cityTeam !== aiCityTeamIdRef.value;
       const targetTeam = goingToAi ? String(aiCityTeamIdRef.value) : '0';
+      // 立刻停止本城狀態廣播並送出離線封包，確保原城市所有人馬上看到自己消失
+      ufoAbductingOut = true;
+      sendCity({ m: 'off' });
       if (goingToAi) {
         try { sessionStorage.setItem('iini-city-ufo-labor', '1'); } catch { /* ignore */ }
       }
       message.warning(
         goingToAi
-          ? '🛸 你被其他玩家的 UFO 吸進飛碟，強制送去 AI 城市勞改礦場打工了！'
+          ? '🛸 你被其他玩家的 UFO 吸進飛碟，強制送去 AI 城市勞改集中營打工了！'
           : '🛸 你被其他玩家的 UFO 光束吸進飛碟，強制送回原城市了！',
         { duration: 4000 }
       );
       const targetHref = router.resolve({ name: 'city', query: { team: targetTeam } }).href;
-      window.setTimeout(() => { window.location.assign(targetHref); }, 550);
+      window.setTimeout(() => { window.location.assign(targetHref); }, 450);
     }
     return;
   }
@@ -1748,8 +1869,9 @@ const offCity = !PLAY ? () => {} : onCity((e) => {
   const s = parsePeer(e.data, CAR_VARIANTS);
   if (!s || s.mode === 'off') return dropPeer(e.from);
   const prev = online.get(e.from);
-  if (!prev || prev.mode !== s.mode || prev.hidden !== s.hidden) onlineVersion.value++;
-  const peer: OnlinePeer = { user: e.user, mode: s.mode, hidden: s.hidden, seen: performance.now(), events: prev?.events ?? 0 };
+  const isUfo = !!s.ufo;
+  if (!prev || prev.mode !== s.mode || !!prev.ufo !== isUfo || prev.hidden !== s.hidden) onlineVersion.value++;
+  const peer: OnlinePeer = { user: e.user, mode: s.mode, ufo: isUfo, hidden: s.hidden, seen: performance.now(), events: prev?.events ?? 0 };
   race.receive(e.from, e.data); // 比賽（S88-4）：主持人帶 rc、報名的人帶 rp
   online.set(e.from, peer);
   scene.value?.setPeer(e.from, people.nameOf(e.user), s.avatar ?? avatarOf({ id: e.user, avatar: null }), s);
@@ -1778,38 +1900,21 @@ const offCity = !PLAY ? () => {} : onCity((e) => {
   scene.value?.armyDrive(e.from, (e.data as { av?: unknown }).av); // 自己變身時別人開走自己軍隊的車（S126）
   setLockedBy(e.from, parseLockWarn(e.data, connectionId() ?? -1));
   // 主機的車流照著校正；別人的搶車、撞車、停車由主機算（scene 裡都會再驗）。主機換了馬上告訴場景，不等下一次送
-  const d = e.data as { t?: unknown; e?: unknown };
-  const { host, me } = trafficHost();
-  scene.value?.setTrafficHost(me, !online.size, connectionId(),host);
-  if (!me && e.from === host && d.t) scene.value?.applyTraffic(d.t);
+  const d = e.data as { e?: unknown };
+  const authority = trafficHost();
+  const { host, me } = authority;
+  scene.value?.setTrafficHost(me, !online.size, connectionId(), host);
   if (me && typeof (e.data as { wf?: unknown }).wf === 'number') scene.value?.feedWildlifeByPeer(e.from, (e.data as { wf: number }).wf);
-  // 藏槍點被誰撿走（S35-2）：主機帶 gp
-  if (!me && e.from === host && scene.value) {
-    // 地上的補血零食（S36-6）：主機帶 sn
-    const sn = parseSnacks(e.data);
-    if (sn) scene.value.applySnacks(sn);
-    // 城市居民（S53）：主機帶 rs，scene 驗過才整份換掉
-    const rs = (e.data as { rs?: unknown }).rs;
-    if (rs !== undefined) scene.value.applyResidents(rs);
-    // 城市不定時動物與住家串門子訪客：主機帶 wl 同步給所有玩家
-    const wl = (e.data as { wl?: unknown }).wl;
-    if (wl !== undefined) scene.value.applyWildlife(wl);
-    const lm = parseLamps(e.data);
-    if (lm) lamps.value = lm;
-    const cd = parseCandles(e.data);
-    if (cd) candles.value = cd;
-    // 直升機（S35）：主機帶 hl（場景裡驗）
-    scene.value.applyHeli((e.data as { hl?: unknown }).hl);
-  }
+  applyHostWorld(scene.value, e.from, e.data, authority, (v) => { lamps.value = v; }, (v) => { candles.value = v; });
   if (me) scene.value?.applyRushEvents(e.from, (e.data as { rv?: unknown }).rv); // 別人用道具、搶 PS5（主機算）
   scene.value?.applyGossipCrowd((e.data as { gc?: unknown }).gc);
   // 打給自己的（S35）：傷害照武器由場景算；同一人同一種武器比冷卻快太多的不算
   const now = performance.now() / 1000;
-  for (const { w, cop, how } of parseHits(e.data, connectionId() ?? -1)) {
+  for (const { w, cop, how, damage } of parseHits(e.data, connectionId() ?? -1)) {
     const key = `${e.from}:${cop ? 'cop' : w}`;
     const r = allowHit(lastHits.get(key), now, w);
     lastHits.set(key, r.budget);
-    if (r.ok) scene.value?.takeHit(e.from, w, cop, undefined, how);
+    if (r.ok) scene.value?.takeHit(e.from, w, cop, damage, how);
   }
   // 打自己召喚的電腦怪獸（S129）：打擊的對象是牠的編號；一樣擋太快的
   const me0 = connectionId();
@@ -1818,6 +1923,13 @@ const offCity = !PLAY ? () => {} : onCity((e) => {
     const r = allowHit(lastHits.get(key), now, w);
     lastHits.set(key, r.budget);
     if (r.ok) scene.value?.hitNpcKaiju(w, cop);
+  }
+  // 打攻城的巨人（S234，自己是主機才有用）：照每隻的編號收，一樣擋太快的
+  for (const id of scene.value?.raidPeerIds() ?? []) for (const { w } of parseHits(e.data, id)) {
+    const key = `${e.from}:rd${id}:${w}`;
+    const r = allowHit(lastHits.get(key), now, w);
+    lastHits.set(key, r.budget);
+    if (r.ok) scene.value?.hitRaidTitan(id, w);
   }
   // 打到自己的警察（2026-11-03）：同一人同一種武器一樣擋太快的（撞的照拳頭算）
   for (const h of parsePoliceHits(e.data, connectionId() ?? -1)) {
@@ -1832,6 +1944,7 @@ const offCity = !PLAY ? () => {} : onCity((e) => {
   // 別人開飛機撞倒的樓（S63）：照樣倒，砸到自己算他的
   for (const k of parseCollapses(e.data, (key) => layout.value.buildings.some((b) => b.key === key) || !!scene.value?.hasLandmark(key))) scene.value?.collapse(k, e.from); // 城外地標（聖地、基地，S128）也收
   for (const s of parseShots(e.data)) scene.value?.ghostShot(s);
+  for (const s of parseSpells(e.data)) scene.value?.ghostSpell(s, e.from); // S229 別人的魔法：照他畫的形狀飛（盾牌記在他身上）
   const tires = parseTires(e.data, connectionId() ?? -1);
   if (tires) scene.value?.flatTires(tires);
   // 別人點的光明燈（S38-2）：主機收下，帳號用連線上的、不信內容
@@ -1846,10 +1959,11 @@ const offCity = !PLAY ? () => {} : onCity((e) => {
       scene.value?.applyTrafficEvent(ev, e.from);
     }
   }
-});
+}
 let lastSent = '';
 let rushTick = false;
-let inGuild = false; // 已經告訴大家自己進公會了（送過 off）
+let inGuild = false;
+let ufoAbductingOut = false; // 已經告訴大家自己進公會了（送過 off）
 let sentAt = 0;
 let budgetAt = 0;
 // 還沒送出去的車流事件、打中的人（斷線、重連中送不出去時留著）
@@ -1859,6 +1973,7 @@ let pendingPoliceHits: PoliceHit[] = []; // 打到別人的警察（2026-11-03�
 let pendingBooms: [number, number, number][] = []; // 自己的火箭爆炸（S35），別人照著畫爆炸動畫
 let pendingCollapses: string[] = []; // 自己開飛機撞倒的樓（S63）
 let pendingShots: ShotWire[] = []; // 自己剛發射的火箭、丟出去的手榴彈（S35），別人照著畫彈道
+let pendingSpells: number[][] = []; // S229 自己放的魔法（packSpell：圖形＋筆畫），別人照著畫
 // 別人（連線編號:武器）上次打中自己的時間，擋太快的
 const lastHits = new Map<string, HitBudget>();
 // 被鎖定警告（2026-11-12 使用者要求，不要聲音）：誰在鎖自己（連線編號 → 等級），照最高的顯示；他的下一則沒帶 lw、離開就解除
@@ -1871,7 +1986,7 @@ function setLockedBy(id: number, lv: LockWarn) {
   else lockedBy.delete(id);
   lockWarn.value = Math.max(0, ...lockedBy.values()) as LockWarn;
 }
-const presence = !PLAY ? undefined : setInterval(() => {
+function publishPresence() {
   const now = performance.now();
   for (const [id, p] of online) if (now - p.seen > (p.hidden ? HIDDEN_STALE_AFTER : STALE_AFTER) * 1000) dropPeer(id);
   if (now - budgetAt >= 1000) {
@@ -1882,7 +1997,7 @@ const presence = !PLAY ? undefined : setInterval(() => {
   if (!sc) return;
   // 進了冒險者公會（S130，使用者要求）：不在城市裡了——送一次 off 讓別人把自己的角色、在線名單拿掉，之後不送城市狀態；
   // 公會裡的位置是另外一則 {guild}（guild/presence.ts）。關掉公會就照常送，角色從市政大樓門口回來
-  if (guildOpen.value) {
+  if (guildOpen.value || ufoAbductingOut) {
     if (!inGuild && sendCity({ m: 'off' })) inGuild = true;
     lastSent = '';
     return;
@@ -1908,8 +2023,10 @@ const presence = !PLAY ? undefined : setInterval(() => {
     ab?: [number, number, number][]; // 防空砲空爆（2026-11-17）
     cl?: string[];
     sh?: ShotWire[];
+    sp?: number[][]; // S229 魔杖施法（packSpell）
     rv?: unknown; // 自己的搶購賽事件（用道具、搶、推人）
     hl?: [number, number, number, number, 0 | 1];
+    rd?: ReturnType<typeof sc.raidSnapshot>;
     sn?: ReturnType<typeof sc.snackState>;
     rs?: ReturnType<typeof sc.residentSnapshot>;
     gc?: ReturnType<typeof sc.gossipSnapshot>;
@@ -1964,6 +2081,8 @@ const presence = !PLAY ? undefined : setInterval(() => {
   if (rv) state.rv = rv; // 一定送（同 ab）：送不出去的這幾個事件就算了
   pendingShots.push(...sc.takeShots());
   if (pendingShots.length) state.sh = pendingShots.slice(0, MAX_HITS);
+  pendingSpells.push(...sc.takeSpells());
+  if (pendingSpells.length) state.sp = pendingSpells.slice(0, MAX_SPELLS);
   if (pendingLamp !== null) state.lp = pendingLamp;
   if (pendingCandle !== null) state.cp = pendingCandle;
   // 燒完的蠟燭收掉（燭台的火跟著少一根）
@@ -1987,6 +2106,8 @@ const presence = !PLAY ? undefined : setInterval(() => {
     // 直升機（S35）：同時只有一台，主機帶它停在哪、是不是殘骸，晚進城的人才對得上
     const hl = sc.heliSync();
     if (hl) state.hl = hl;
+    const rd = sc.raidSnapshot(); // 巨人攻城（S234）
+    if (rd) state.rd = rd;
   }
   // PS5 搶購賽（S180）：主機另外一則、每 0.2 秒送整份（約 4 KB；跟車流擠同一則可能超過後端 32 KB 上限）
   rushTick = !rushTick;
@@ -1995,7 +2116,7 @@ const presence = !PLAY ? undefined : setInterval(() => {
     if (rush) sendCity({ rush });
   }
   // 有打中人時一定送（兩拳的內容可能一模一樣，照「沒變就不送」會晚一秒才到）
-  if (!traffic && !state.hit && !state.ph && !state.bm && !state.cl && !state.sh && !state.rv && state.lp === undefined && state.cp === undefined && json === lastSent && now - sentAt < IDLE_EVERY * 1000) return;
+  if (!traffic && !state.hit && !state.ph && !state.bm && !state.cl && !state.sh && !state.sp && !state.rv && state.lp === undefined && state.cp === undefined && json === lastSent && now - sentAt < IDLE_EVERY * 1000) return;
   if (!sendCity(traffic ? { ...state, t: traffic } : state)) return;
   pending = pending.slice(MAX_EVENTS);
   pendingHits = pendingHits.slice(MAX_HITS);
@@ -2003,32 +2124,26 @@ const presence = !PLAY ? undefined : setInterval(() => {
   pendingBooms = pendingBooms.slice(MAX_HITS);
   pendingCollapses = pendingCollapses.slice(MAX_COLLAPSES);
   pendingShots = pendingShots.slice(MAX_HITS);
+  pendingSpells = pendingSpells.slice(MAX_SPELLS);
   if (state.lp !== undefined) pendingLamp = null;
   if (state.cp !== undefined) pendingCandle = null;
   lastSent = json;
   sentAt = now;
-}, SEND_EVERY * 1000);
+}
 // 合體駕駛（S207 第 3 段，2026-11-30 使用者：駕駛艙要非常即時知道另外兩人在幹嘛）：駕駛中每 PILOT_EVERY 毫秒另外送一則 {cp}，
 // 有變才送、沒變也每 0.25 秒補一次（後端每條連線每秒 40 則，一般狀態佔 10）
-const PILOT_EVERY = 33;
 let pilotSent = '';
 let pilotAt = 0;
-const pilotSync = PLAY ? setInterval(() => {
+function publishPilot() {
   const w = scene.value?.pilotWire();
   if (!w) return;
   const json = JSON.stringify(w);
   const now = performance.now();
   if (json === pilotSent && now - pilotAt < 250) return;
   if (sendCity({ cp: w })) [pilotSent, pilotAt] = [json, now];
-}, PILOT_EVERY) : undefined;
-onBeforeUnmount(() => {
-  clearInterval(presence);
-  if (pilotSync) clearInterval(pilotSync);
-  offCity();
-  if (!PLAY) return;
-  sendCity({ m: 'off' });
-  leaveCity();
-});
+}
+
+onBeforeUnmount(startCityRoomSync(PLAY, receiveCityEvent, publishPresence, publishPilot));
 
 // 即時同步：別人改了相關資料就重抓（300ms 內的多個通知合併成一次）
 const offChange = onDataChange(() => load(false), ['issues', 'sprints', 'users']);
@@ -2090,7 +2205,9 @@ onBeforeUnmount(offChange);
           </template>
           <template v-else>
             <template v-if="cookView" /><!-- 料理中按鍵說明在料理 HUD 右側，頂端這條會被訂單票蓋住 -->
-            <span v-else-if="view2d || viewRetro || retroLabOn" class="walk-hint">WASD／方向鍵移動 · Shift 跑步 · 滾輪 縮放 · F 上下車 · 按住 C 叫車輪盤 · R 電梯／換彈 · T 手機 · M 地圖 · 左鍵 朝滑鼠攻擊 · 按住 Tab 換武器 · E 開滑鼠指的工單 · Enter 聊天 · 按住 Alt 標記（G 問號 · B 前往這裡）</span>
+            <span v-else-if="!cityTheme.broom && (view2d || viewRetro || retroLabOn)" class="walk-hint">WASD／方向鍵移動 · Shift 跑步 · 滾輪 縮放 · F 上下車 · 按住 C 叫車輪盤 · R 電梯／換彈 · T 手機 · M 地圖 · 左鍵 朝滑鼠攻擊 · 按住 Tab 換武器 · E 開滑鼠指的工單 · Enter 聊天 · 按住 Alt 標記（G 問號 · B 前往這裡）</span>
+            <!-- S229 魔法城：只有魔杖，右鍵是畫符 -->
+            <span v-else-if="cityTheme.wand" class="walk-hint">WASD／方向鍵移動 · Shift 跑步 · 空白鍵 跳 · 按住 C 召喚掃把 · V 切換視角 · 左鍵 光彈 · 按住右鍵畫符、放開施法（直線推飛 · 菱形冰凍 · 閃電落雷 · 三角爆炸 · 愛心治癒 · 盾牌絕對防禦 · 星星轟炸，再畫一次停 · C 變成打到的人，反向 C 變回） · T 手機 · M 地圖 · E 開對到的工單 · Enter 聊天 · Esc 放開滑鼠</span>
             <span v-else class="walk-hint">WASD／方向鍵移動 · Shift 跑步 · 空白鍵 跳 · V 切換視角 · F 上下車 · 按住 C 叫車輪盤 · R 電梯／換彈 · T 手機 · M 地圖 · 左鍵 攻擊 · 按住 Tab 換武器 · 右鍵 狙擊鏡 · E 開對到的工單 · Enter 聊天 · 按住 Alt 標記（G 問號 · B 前往這裡） · Esc 放開滑鼠</span>
             <n-button v-if="!cookView" :theme-overrides="cityButtonTheme" size="small" data-testid="walk-exit" @click="exitWalk">回到俯瞰（Q）</n-button>
           </template>
@@ -2118,7 +2235,7 @@ onBeforeUnmount(offChange);
         >
           <template v-if="laborHud.inmate">
             <div class="labor-hud-title">
-              {{ laborHud.guardAggro ? '🚨 星際衛兵追殺中！' : laborHud.mined >= laborHud.quota ? '💎 已湊滿 6 顆礦石！快找門口星際衛兵按 E 交礦開鎖' : '🔒 AI 算力勞改集中營 · 交出 6 顆礦石才准開金庫門' }}
+              {{ laborHud.guardAggro ? '🚨 星際警衛追殺中！' : laborHud.mined >= laborHud.quota ? `💎 已湊滿 ${laborHud.quota} 顆礦石！快找門口星際警衛按 E 交礦開鎖` : `🔒 AI 算力勞改集中營 · 交出 ${laborHud.quota} 顆礦石才准開金庫門` }}
             </div>
             <div class="labor-hud-bar">
               <div
@@ -2128,9 +2245,12 @@ onBeforeUnmount(offChange);
             </div>
             <div class="labor-hud-meta">
               <span>已採礦石 {{ laborHud.mined }} / {{ laborHud.quota }} 顆</span>
-              <span>本輪敲擊 {{ laborHud.currentSwings }} / 10 下<template v-if="laborHud.lastChancePct !== null">（上次 {{ laborHud.lastChancePct }}%）</template></span>
-              <span v-if="laborHud.forceDoorStrikes > 0" class="labor-hud-strike">強開門違規 {{ laborHud.forceDoorStrikes }} / {{ laborHud.maxStrikes }}</span>
-              <span class="labor-hud-hint">走向礦石按 E 敲礦 · 唯一中離：按 Q</span>
+              <span :class="{ 'labor-hud-strike': laborHud.pickaxeDurability <= 0 }">
+                {{ laborHud.pickaxeDurability <= 0 ? '🔨 十字鎬已斷（去牆角工具箱領新鎬）' : `⛏️ 十字鎬耐久 ${laborHud.pickaxeDurability}` }}
+              </span>
+              <span v-if="laborHud.underSpotlight" class="labor-hud-strike">🔦 被探照燈照到（成功率減半！）</span>
+              <span v-if="laborHud.forceDoorStrikes > 0" class="labor-hud-strike">強開門加刑 {{ laborHud.forceDoorStrikes }} / {{ laborHud.maxStrikes }}</span>
+              <span class="labor-hud-hint">唯一中離：按 Q</span>
             </div>
           </template>
           <template v-else-if="laborHud.doorUnlocking">
@@ -2146,11 +2266,15 @@ onBeforeUnmount(offChange);
             </div>
           </template>
         </div>
-        <!-- 勞改挖礦專屬遊戲畫面：工業警戒框＋右下第一人稱賽博十字鎬＋敲礦機率爆擊浮字 -->
+        <!-- 勞改挖礦專屬遊戲畫面：工業警戒框＋突擊點名 123 木頭人橫幅＋右下手持賽博十字鎬與 0.5 秒冷卻條 -->
         <template v-if="PLAY && cityMode === 'walk' && laborHud?.inmate && !dead">
           <div class="labor-game-frame" aria-hidden="true">
             <div class="labor-caution-strip labor-caution-strip--top" />
             <div class="labor-caution-strip labor-caution-strip--bottom" />
+          </div>
+          <div v-if="laborHud.rollCallPhase !== 'none'" class="labor-rollcall-banner" :class="laborHud.rollCallPhase === 'freeze' ? 'is-freeze' : 'is-prep'" role="alert">
+            <template v-if="laborHud.rollCallPhase === 'prep'">🚨 突擊點名預告：1、2、3 木頭人！快停下（{{ laborHud.rollCallLeft.toFixed(1) }}s）</template>
+            <template v-else>🛑 全體立正不准動！（剩 {{ laborHud.rollCallLeft.toFixed(1) }}s · 偷動沒收礦石＋電擊！）</template>
           </div>
           <div v-if="laborMineFx" :key="laborMineFx.seq" class="labor-mine-pop" :class="laborMineFx.gotOre ? 'is-hit' : laborMineFx.chancePct === 0 ? 'is-zero' : 'is-miss'">
             <template v-if="laborMineFx.gotOre">💎 採下算力礦石 +1！（機率 {{ laborMineFx.chancePct }}% · {{ laborMineFx.mined }}/{{ laborMineFx.quota }}）</template>
@@ -2158,15 +2282,50 @@ onBeforeUnmount(offChange);
             <template v-else>⛏️ 噹！差一點（本次機率 {{ laborMineFx.chancePct }}%）· 繼續按 E</template>
           </div>
           <div class="labor-pick-stage" aria-hidden="true">
-            <div class="labor-pick-prompt" :class="{ 'is-ready': laborHud.mined >= laborHud.quota }">
-              {{ laborHud.mined >= laborHud.quota ? '🔓 已挖滿 6 顆！轉身找門口星際警衛按 E 交礦開金庫門' : '⛏️ 勞改挖礦模式 · 靠近發光礦石按 E（或左鍵）揮鎬！' }}
+            <div class="labor-pick-prompt" :class="{ 'is-ready': laborHud.mined >= laborHud.quota, 'is-broken': laborHud.pickaxeDurability <= 0 }">
+              {{ laborHud.pickaxeDurability <= 0 ? '🔨 十字鎬斷了！快去東北牆角黃色工具箱按 E 領新鎬' : laborHud.mined >= laborHud.quota ? `🔓 已挖滿 ${laborHud.quota} 顆！轉身找門口星際警衛按 E 交礦開金庫門` : '⛏️ 勞改挖礦模式 · 靠近發光礦石按 E（或左鍵）揮鎬！' }}
             </div>
-            <div class="labor-pickaxe" :class="{ 'is-swing': laborPickSwing }">
-              <span class="labor-pick-icon">⛏️</span>
+            <div class="labor-pickaxe" :class="{ 'is-swing': laborPickSwing, 'is-broken': laborHud.pickaxeDurability <= 0 }">
+              <span class="labor-pick-icon">{{ laborHud.pickaxeDurability <= 0 ? '🔨' : '⛏️' }}</span>
               <span v-if="laborPickSwing" class="labor-pick-spark">✦</span>
+            </div>
+            <div class="labor-pick-cd">
+              <div
+                class="labor-pick-cd-fill"
+                :style="{ width: `${Math.max(0, Math.min(100, (1 - laborHud.mineCooldown / laborHud.mineCooldownMax) * 100))}%` }"
+              />
             </div>
           </div>
         </template>
+        <!-- 集中營卡通高壓電擊 X 光骷髏畫面（如圖 1：黑鋸齒爆裂＋黃骷髏閃爍） -->
+        <div v-if="shockOverlay" class="shock-overlay" aria-hidden="true">
+          <svg viewBox="0 0 240 240" class="shock-skull-svg">
+            <polygon fill="#050505" points="120,8 136,44 170,18 164,58 208,46 184,84 230,92 192,120 230,148 184,156 208,194 164,182 170,222 136,196 120,232 104,196 70,222 76,182 32,194 56,156 10,148 48,120 10,92 56,84 32,46 76,58 70,18 104,44" />
+            <circle cx="120" cy="64" r="21" fill="#fde047" />
+            <rect x="107" y="75" width="26" height="14" rx="3" fill="#fde047" />
+            <circle cx="112" cy="63" r="5" fill="#050505" />
+            <circle cx="128" cy="63" r="5" fill="#050505" />
+            <rect x="117" y="70" width="6" height="5" fill="#050505" />
+            <line x1="120" y1="90" x2="120" y2="148" stroke="#fde047" stroke-width="8" stroke-linecap="round" />
+            <path d="M98,104 Q120,98 142,104 M98,116 Q120,110 142,116 M98,128 Q120,122 142,128" stroke="#fde047" stroke-width="5.5" fill="none" stroke-linecap="round" />
+            <ellipse cx="120" cy="152" rx="19" ry="9" fill="#fde047" />
+            <path d="M98,104 L62,126 M142,104 L178,126 M110,158 L86,204 M130,158 L154,204" stroke="#fde047" stroke-width="7.5" stroke-linecap="round" />
+          </svg>
+        </div>
+        <!-- 進入太空垃圾場：純視覺旋轉模糊蟲洞渦流轉場（無文字） -->
+        <div v-if="voidHud?.purpleFlash" class="void-wormhole-warp" aria-hidden="true">
+          <div class="void-vortex-swirl" />
+          <div class="void-vortex-ring" />
+          <div class="void-vortex-core" />
+        </div>
+        <div v-if="voidHud?.active" class="void-hud" role="status">
+          <div class="void-hud-title">🟣 異世界無重力垃圾場（無限漂浮空間）</div>
+          <div class="void-hud-meta">
+            <span>漂浮物品 {{ voidHud.items }} 件</span>
+            <span>距離回程蟲洞 {{ voidHud.portalDist }} m</span>
+            <span>按 V 切換第一／三人稱 · WASD 游泳 · Space 上浮 · Shift 下潛 · 游進蟲洞或按 Q 返回</span>
+          </div>
+        </div>
         <city-race v-if="PLAY && cityMode === 'walk'" :race="race" :kinds="trackKinds" :me="connectionId()" :name-of="nameOfConn" />
         <div v-if="lapTimer && cityMode === 'walk' && !dead" class="lap-timer" data-testid="city-lap-timer">
           <div class="lap-title">{{ lapTimer.kind === 'car' ? '汽車賽道' : '越野賽道' }} · 第 {{ lapTimer.lap }} 圈</div>
@@ -2177,6 +2336,26 @@ onBeforeUnmount(offChange);
         </div>
         <div v-if="lockWarn && cityMode === 'walk' && !dead" :class="['lock-warn', `lock-warn--${lockWarn}`]" role="alert" data-testid="city-lock-warn">{{ LOCK_WARN_TEXT[lockWarn] }}</div>
         <div v-if="lockWarn >= 2 && cityMode === 'walk' && !dead" class="lock-edge" aria-hidden="true" />
+        <div v-if="skyCarHud && cityMode === 'walk' && !dead && !mapOpen && !phoneOpen"
+          class="sky-car-hud" aria-label="飛天車儀表" data-testid="sky-car-hud">
+          <strong>{{ skyCarHud.assisted ? '輔助飛行中 · 操縱即可接管' : skyCarHud.landed ? '已著陸' : '飛行中' }}</strong>
+          <span>地速 {{ skyCarHud.speed }} km/h</span>
+          <span>距下方表面 {{ skyCarHud.clearance }} m</span>
+          <span>升降速度 {{ skyCarHud.verticalSpeed }} m/s</span>
+          <span>航向 {{ skyCarHud.heading }}°</span>
+          <span v-if="skyCarHud.destination" class="sky-car-destination">
+            {{ skyCarHud.destination.label }} · {{ skyCarHud.destination.distance }} m · 方位 {{ skyCarHud.destination.bearing }}°
+          </span>
+          <span>{{ skyCarHud.landed ? '空白鍵起飛 · F 下車' : 'Shift 下降 · 著陸後按 F 下車' }}</span>
+        </div>
+        <div v-if="skyCarHud && cityMode === 'walk' && !dead && !mapOpen && !phoneOpen"
+          class="sky-car-touch" aria-label="飛天車觸控">
+          <button v-for="control in skyCarControls" :key="control.id" type="button"
+            @pointerdown.stop.prevent="pressSkyCarControl($event, control.id)"
+            @pointerup.stop="releaseSkyCarControl" @pointercancel="releaseSkyCarControl"
+            @lostpointercapture="releaseSkyCarControl">{{ control.label }}</button>
+          <button type="button" :disabled="!skyCarHud.landed" @click.stop="scene?.exitSkyCarFromTouch()">下車</button>
+        </div>
         <div v-if="pilotHud && cityMode === 'walk'" class="pilot-hud" role="status" data-testid="city-pilot">
           <div class="pilot-panel">
             <div class="pilot-row"><span class="pilot-label">機體</span><div class="pilot-bar"><div class="pilot-fill pilot-fill--hp" :style="{ width: `${(pilotHud.hp / pilotHud.maxHp) * 100}%` }" /></div><span>{{ pilotHud.hp }}</span></div>
@@ -2197,16 +2376,20 @@ onBeforeUnmount(offChange);
           <div class="kaiju-title">{{ kaiju.mine ? (kaiju.titan ? '巨人模式' : '怪獸模式') : kaiju.npc ? `失控${kaiju.titan ? '巨人' : '怪獸'}出現了！` : `${kaiju.name} 變成${kaiju.titan ? '巨人' : '怪獸'}了！` }} · {{ kaijuClock(kaiju.left) }}</div>
           <div class="kaiju-hp" role="meter" aria-label="怪獸血量" :aria-valuenow="Math.round(kaiju.hp)" aria-valuemin="0" :aria-valuemax="KAIJU_HP"><span :style="{ width: `${(kaiju.hp / KAIJU_HP) * 100}%` }" /></div>
           <div v-if="kaiju.mine" class="kaiju-hp kaiju-energy" role="meter" :aria-label="kaiju.titan ? '蒸氣蓄力' : '吐息能量'" :aria-valuenow="Math.round(kaiju.energy * 100)" aria-valuemin="0" aria-valuemax="100"><span :style="{ width: `${kaiju.energy * 100}%` }" /></div>
-          <div>{{ kaiju.mine ? (kaiju.titan ? (kaiju.cool > 0 ? `蒸氣冷卻中 ${kaiju.cool} 秒 · ` : '') + 'WASD 走 · Shift 跑 · 左鍵按住蓄力、放開蒸氣爆發 · 右鍵 揮拳' : 'WASD 走 · Shift 跑 · 左鍵按住 吐息（最多 5 秒，放開充能）· 右鍵 咬／甩尾') : kaiju.titan ? '武器換成鉤索雙刀：右鍵按住往釘點飛（綠點是落點，放開沿當下方向飛出；空白鍵拉更快、Shift 噴氣），盪到牠背後、空中對準紅點（後頸）按左鍵射繩拉過去，一刀就倒' : '用槍、火箭筒、手榴彈打牠（爆炸最痛）' }}</div>
+          <div>{{ kaiju.mine ? (kaiju.titan ? (kaiju.cool > 0 ? `蒸氣冷卻中 ${kaiju.cool} 秒 · ` : '') + 'WASD 走 · Shift 跑 · 左鍵按住蓄力、放開蒸氣爆發 · 右鍵 揮拳' : 'WASD 走 · Shift 跑 · 左鍵按住 吐息（最多 5 秒，放開充能）· 右鍵 咬／甩尾') : kaiju.titan ? '武器換成鉤索雙刀：右鍵按住射繩（綠點是落點，放開收繩沿當下方向飛出），定錨後 W 直線飛向釘點、A／D 繞釘點轉圈，不按照慣性盪（空白鍵拉更快、Shift 噴氣），盪到牠背後、空中對準紅點（後頸）按左鍵射繩拉過去，一刀就倒' : '用槍、火箭筒、手榴彈打牠（爆炸最痛）' }}</div>
         </div>
         <div v-if="cleaning && cityMode === 'walk' && !dead" class="clean" role="progressbar" aria-label="打掃進度" :aria-valuenow="Math.round(cleaning.progress * 100)" aria-valuemin="0" aria-valuemax="100" data-testid="city-clean">
           <span>{{ !cleaning.tool ? '先找 NPC 領打掃用具' : cleaning.sweeping ? '打掃中…' : `${cleaning.wanted ? '打掃消通緝' : '幫忙打掃'}：還剩 ${cleaning.left} 堆` }}</span>
           <span class="clean-bar"><span :style="{ width: `${cleaning.progress * 100}%` }" /></span>
         </div>
-        <div v-if="cityMode === 'walk' && !dead && !piloting && !rebuildHud" class="hp" role="meter" aria-label="血量" :aria-valuenow="Math.round(hp)" aria-valuemin="0" :aria-valuemax="MAX_HP" data-testid="city-hp">
+        <div v-if="cityMode === 'walk' && !dead && (!piloting || broomActive) && !rebuildHud" class="hp" role="meter" aria-label="血量" :aria-valuenow="Math.round(hp)" aria-valuemin="0" :aria-valuemax="MAX_HP" data-testid="city-hp">
           <div class="hp-bar" :class="{ 'hp-bar--low': hp <= 40 }" :style="{ width: `${(hp / MAX_HP) * 100}%` }" />
         </div>
+        <div v-if="cityTheme.wand && cityMode === 'walk' && !dead && (!piloting || broomActive) && !rebuildHud" class="hp mana" role="meter" aria-label="魔力" :aria-valuenow="Math.round(mana.pct)" aria-valuemin="0" aria-valuemax="100" data-testid="city-mana">
+          <div class="mana-bar" :style="{ width: `${mana.pct}%` }" />
+        </div>
         <div v-if="hurtFlash" :key="hurtFlash" class="hurt-flash" :class="{ 'hurt-flash--crash': hurtByCrash }" aria-hidden="true" data-testid="city-hurt" />
+        <div v-if="spellCast && cityMode === 'walk'" :key="'sp' + spellCast.n" class="spell-cast" :class="{ 'spell-cast--cool': spellCast.cool }" data-testid="city-spell-cast">{{ spellCast.text }}</div>
         <div v-if="hitMark.n && cityMode === 'walk'" :key="hitMark.n" class="hit-mark" :class="{ 'hit-mark--kill': hitMark.kill }" data-testid="city-hit" />
         <div v-if="healFlash" :key="`heal-${healFlash}`" class="heal-flash" />
         <!-- 狙擊鏡（S35-3）：圓形視野外面塗黑、中間十字 -->
@@ -2221,18 +2404,18 @@ onBeforeUnmount(offChange);
             :class="{ 'wheel-slot--on': wheel === it.w }"
           >
             <div class="wheel-name">{{ weaponName(it.w) }}</div>
-            <div v-if="it.w !== 'odm' && isGun(it.w)" class="wheel-ammo">{{ ammoText(it.w) }} 發</div>
+            <div v-if="it.w !== 'odm' && isGun(it.w) && !cityTheme.wand" class="wheel-ammo">{{ ammoText(it.w) }} 發</div>
             <div v-else-if="it.w === 'odm'" class="wheel-ammo">右鍵射繩・左鍵雙刀</div>
           </div>
         </div>
         <!-- 叫車輪盤（S144）：按住 C，滑鼠往哪格就叫哪台，放開才叫；在中間放開叫手機選的「我的車」 -->
         <div v-if="summonWheel !== undefined" class="wheel" data-testid="city-summon-wheel">
-          <div v-for="it in SUMMON_ITEMS" :key="it.kind" class="wheel-slot" :style="it.style" :class="{ 'wheel-slot--on': summonWheel === it.kind }">
+          <div v-for="it in SUMMON_ITEMS" :key="it.kind" class="wheel-slot" :style="it.style" :class="{ 'wheel-slot--on': summonWheel === it.kind || cityTheme.broom }">
             <div class="wheel-name">{{ it.label }}</div>
             <div v-if="'note' in it" class="wheel-ammo">{{ it.note }}</div>
           </div>
           <div class="wheel-slot" style="left: 50%; top: 50%" :class="{ 'wheel-slot--on': summonWheel === null }">
-            <div class="wheel-ammo">放開：叫我的車</div>
+            <div class="wheel-ammo">{{ cityTheme.broom ? '放開：騎上掃把' : cityTheme.walled ? '放開：叫馬' : '放開：叫我的車' }}</div>
           </div>
         </div>
         <!-- 標記輪盤：按住 Alt，滑鼠往左問號、往右前往這裡，放開才標 -->
@@ -2244,10 +2427,10 @@ onBeforeUnmount(offChange);
             <div class="wheel-name">📍 前往這裡</div>
           </div>
         </div>
-        <div v-if="cityMode === 'walk' && !rebuildHud && !kaiju?.mine && !dead && !cookView && (!piloting || inCar) && weapon !== 'punch'" class="weapon-label" data-testid="city-weapon">
+        <div v-if="cityMode === 'walk' && !rebuildHud && !kaiju?.mine && !dead && !cookView && (!piloting || inCar || broomActive) && weapon !== 'punch'" class="weapon-label" :class="{ 'weapon-label--wand': cityTheme.wand }" data-testid="city-weapon">
           <template v-if="sanctuary">聖地裡武器收起來了</template>
           <template v-else-if="inOffice">OFFICE 裡武器收起來了</template>
-          <template v-else>{{ weaponLabels[weapon] }}<template v-if="isGun(weapon)"> · {{ reloading ? (cityTheme.neon ? '散熱中…' : '換彈匣中…') : ammoText(weapon) }}</template></template>
+          <template v-else>{{ weaponLabels[weapon] }}<template v-if="cityTheme.wand"> · {{ healLeft ? `治療 ${healLeft} 秒` : '治療可用' }}<template v-if="mana.shield"> · 🛡 防禦中</template><template v-if="mana.barrage"> · ✦ 轟炸中</template></template><template v-if="isGun(weapon) && !cityTheme.wand"> · {{ reloading ? (cityTheme.neon ? '散熱中…' : '換彈匣中…') : ammoText(weapon) }}</template></template>
         </div>
         <div v-if="cityMode === 'walk' && locked && !dead && !sanctuary && (!piloting || inCar) && weapon === 'grenade' && !reloading && wheel === undefined" class="grenade-aim" :class="{ 'grenade-aim--car': inCar, 'grenade-aim--full': grenadeCharge !== null && grenadeCharge >= 1 }">
           <svg v-if="grenadeCharge !== null" viewBox="0 0 48 48" class="charge-ring" data-testid="grenade-charge" role="progressbar" aria-label="手榴彈投擲蓄力" :aria-valuenow="Math.round(grenadeCharge * 100)" :aria-valuemin="0" :aria-valuemax="100">
@@ -2280,7 +2463,7 @@ onBeforeUnmount(offChange);
         <CitySpringScan v-if="springScanning" :pixel="view2d" @arrive="springScanArrive" @done="springScanning = false" />
         <CityCivic v-if="civicOpen" @close="civicOpen = false" @open="openCivicFeature" />
         <CityAgeGate v-if="ageGateOpen" @answer="answerAgeGate" />
-        <CityFlight v-if="flightOpen" :team="cityTeam" :backdrop="(r, q, f) => scene?.flightBackdrop(r, q, f) ?? false" @close="flightOpen = false" />
+        <CityFlight v-if="flightOpen" :team="cityTeam" :departure="flightDeparture" :backdrop="(r, q, f) => scene?.flightBackdrop(r, q, f) ?? false" @close="flightOpen = false" />
         <div v-if="labOpen" class="city-lab" role="dialog" aria-label="實驗室課程" data-testid="city-lab">
           <button type="button" class="city-lab-close" aria-label="離開實驗室" @click="labOpen = false">✕ 離開實驗室（Esc）</button>
           <LabCourse :lesson-id="labAt.lesson" :step="labAt.step" @go="(lesson, step) => (labAt = { lesson, step })" />
@@ -2337,10 +2520,10 @@ onBeforeUnmount(offChange);
             <button
               type="button"
               class="dora-rpg-close"
-              title="關閉警示"
+              title="按 X 或點擊關閉警示"
               @click="clearLaborDialog"
             >
-              ✕
+              按 X / ✕
             </button>
           </div>
         </Teleport>
@@ -2406,7 +2589,7 @@ onBeforeUnmount(offChange);
           </div>
           <transition name="fade">
             <div v-if="(carHint || (promptAlone && promptLabel)) && !dead && !templeOpen && (!piloting || driveHintShown)" class="car-hint" data-testid="car-hint">
-              {{ promptLabel ?? (carHint ? CAR_HINT_TEXT[carHint] : '') }}
+              {{ promptLabel ?? (carHint === 'heli' && cityTheme.broom ? '按 F 騎上掃把' : carHint === 'pilot' && cityTheme.broom ? 'W／S 前後 · A／D 轉向 · 空白鍵 上升 · Shift 下降 · 左鍵 光彈 · 右鍵 畫符 · 著地後按 F 下掃把' : carHint === 'pilot' && cityTheme.neon ? 'W／S 前後 · A／D 轉向 · 空白鍵 上升 · Shift 下降 · 著陸後按 F 下車' : carHint ? CAR_HINT_TEXT[carHint] : '') }}
             </div>
           </transition>
           <div v-if="cityMode === 'walk' && !rebuildHud && carHint !== 'gunnery' && !locked && !cookView && !view2d && !viewRetro && !retroLabOn && !phoneOpen && !mapOpen && !templeOpen && !gossipOpen && !ps6Open && !workOpen && !arcadeSession && !studyDockOpen && !carModOpen && !quitCalcOpen && !springBoardOpen && !springScanning && !dead" class="walk-resume" data-testid="walk-resume">點一下繼續走 · Q 回到俯瞰</div>
@@ -2447,6 +2630,8 @@ onBeforeUnmount(offChange);
         <city-phone
           ref="phoneRef"
           v-if="phoneOpen"
+          :ar="cityTheme.neon"
+          @map="setMap(true)"
           :minute="peachMinute"
           :game-day="peachDay"
           :connected="peachConnected"
@@ -2467,9 +2652,9 @@ onBeforeUnmount(offChange);
           @select="selectTask"
           @close="setPhone(false)"
         >
-          <template v-if="PLAY" #hop><HopApp :scene="scene" /></template>
+          <template v-if="PLAY && !cityTheme.broom" #hop><HopApp :scene="scene" /></template>
           <template #gossip><CityGossipReader @count="scene?.setGossipCount($event)" @read="markGossipRead" /></template>
-          <template v-if="PLAY" #garage><city-garage-app :selected="myVehicle" :moto="myMoto" @pick="pickVehicle" @pick-moto="pickMoto" /></template>
+          <template v-if="PLAY && !cityTheme.broom" #garage><city-garage-app :selected="myVehicle" :moto="myMoto" @pick="pickVehicle" @pick-moto="pickMoto" /></template>
           <template v-if="PLAY && inOffice" #club><city-tv-app club :in-home="inOffice" :state="clubTv" :screen-on="clubScreenOn" @screen="toggleClubScreen" @play="clubPlaySrc" @pause="clubPauseNow" @resume="clubResumeNow" @seek="clubSeekNow" @stop="clubStopNow" /></template>
           <template v-if="PLAY" #tv><city-tv-app :in-home="tvInHome" :state="homeTv" :beat-on="beatOn" @beat="toggleBeat" @play="tvPlaySrc" @pause="tvPauseNow" @resume="tvResumeNow" @seek="tvSeekNow" @stop="tvStopNow" /></template>
           <template v-if="PLAY && auth.canEdit" #messages>
@@ -2490,6 +2675,13 @@ onBeforeUnmount(offChange);
         </city-phone>
         <city-map
           v-if="mapOpen"
+          :neon="cityTheme.neon"
+          :destination="mapDestination"
+          @destination="mapDestination = $event"
+          @ar="setPhone(true)"
+          :air-target="skyCarDestination"
+          @air-target="skyCarDestination = $event"
+          @assist="startSkyCarAssist"
           :scene="scene"
           :layout="layout"
           :dimmed="dimmed"
@@ -2506,7 +2698,7 @@ onBeforeUnmount(offChange);
         <city-speedometer v-if="PLAY" :scene="scene" @visible="(v: boolean) => (speedoShown = v)" />
         <city-chat v-if="PLAY" :bottom="chatBottom" :lines="chatLines" :open="chatOpen" @send="sendChat" @close="chatOpen = false" />
         <city-wanted v-if="PLAY" :stars="wanted.stars" :evading="wanted.evading" />
-        <city-kill-feed v-if="PLAY" :lines="killLines" :neon="cityTheme.neon" />
+        <city-kill-feed v-if="PLAY" :lines="killLines" :neon="cityTheme.neon" :wand="cityTheme.wand" />
 
         <!-- 左上角（S75 城市填滿視窗，標題列拿掉）：俯瞰時篩選與統計，下面接在線名單 -->
         <div class="top-left">
@@ -3009,6 +3201,18 @@ onBeforeUnmount(offChange);
 }
 .hp-bar--low {
   background: #e0473a;
+}
+/* 魔法城魔力（S229）：血條正上方，武器標籤再往上讓 */
+.hp.mana {
+  bottom: 32px;
+}
+.mana-bar {
+  height: 100%;
+  background: #8a6cff;
+  transition: width 0.15s;
+}
+.weapon-label--wand {
+  bottom: 48px;
 }
 /* 手上的槍與子彈：血條上方 */
 .weapon-label {
@@ -3638,6 +3842,12 @@ onBeforeUnmount(offChange);
   border-radius: 3px;
   white-space: nowrap;
 }
+/* S229 回血數字（螺旋治療） */
+.city-heal-tag {
+  background: rgba(30, 160, 80, 0.9);
+  font-size: 16px;
+  box-shadow: 0 0 12px rgba(93, 255, 138, 0.8);
+}
 /* 落進樹叢彈出的補血零食（S36-6）：吃到什麼、補了多少 */
 .city-snack-tag {
   background: rgba(46, 125, 50, 0.85);
@@ -3931,6 +4141,176 @@ onBeforeUnmount(offChange);
   color: #38bdf8;
   text-shadow: 0 0 14px #facc15;
 }
+.labor-pick-prompt.is-broken {
+  border-color: #ef4444;
+  color: #fca5a5;
+  background: rgba(69, 10, 10, 0.92);
+}
+.labor-pickaxe.is-broken {
+  opacity: 0.55;
+  filter: grayscale(0.7);
+}
+.labor-pick-cd {
+  width: 112px;
+  height: 7px;
+  border-radius: 999px;
+  background: rgba(15, 23, 42, 0.85);
+  border: 1px solid rgba(148, 163, 184, 0.45);
+  overflow: hidden;
+}
+.labor-pick-cd-fill {
+  height: 100%;
+  background: linear-gradient(90deg, #f59e0b, #4ade80);
+  transition: width 0.06s linear;
+}
+.labor-rollcall-banner {
+  position: fixed;
+  top: 158px;
+  left: 50%;
+  transform: translateX(-50%);
+  z-index: 29;
+  pointer-events: none;
+  padding: 10px 22px;
+  border-radius: 12px;
+  font-size: 17px;
+  font-weight: 900;
+  letter-spacing: 0.04em;
+  color: #ffffff;
+  background: rgba(180, 83, 9, 0.94);
+  border: 2px solid #facc15;
+  box-shadow: 0 10px 28px rgba(0, 0, 0, 0.5);
+}
+.labor-rollcall-banner.is-freeze {
+  background: rgba(153, 27, 27, 0.96);
+  border-color: #f87171;
+  animation: labor-pop-rise 0.2s ease-out;
+}
+.shock-overlay {
+  position: fixed;
+  inset: 0;
+  z-index: 42;
+  pointer-events: none;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  background: radial-gradient(circle, rgba(250, 204, 21, 0.14) 20%, rgba(5, 5, 5, 0.72) 100%);
+  box-shadow: inset 0 0 70px #facc15;
+  animation: shock-flicker 0.09s steps(2) infinite;
+}
+.shock-skull-svg {
+  width: min(290px, 56vw);
+  height: auto;
+  opacity: 0.9;
+  filter: drop-shadow(0 0 22px #fde047);
+  animation: shock-jitter 0.06s linear infinite;
+}
+@keyframes shock-flicker {
+  0% { opacity: 0.95; }
+  100% { opacity: 0.42; }
+}
+@keyframes shock-jitter {
+  0% { transform: translate(-5px, -3px) scale(1.03); }
+  50% { transform: translate(5px, 3px) scale(0.97); }
+  100% { transform: translate(-3px, 4px) scale(1.02); }
+}
+.void-wormhole-warp {
+  position: fixed;
+  inset: 0;
+  z-index: 45;
+  pointer-events: none;
+  overflow: hidden;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  background: radial-gradient(circle, rgba(2, 2, 12, 0.45) 0%, rgba(12, 6, 36, 0.92) 70%, #020208 100%);
+  backdrop-filter: blur(18px);
+  animation: wormhole-backdrop-in 0.85s ease-in forwards;
+}
+.void-vortex-swirl {
+  position: absolute;
+  width: 170vmax;
+  height: 170vmax;
+  border-radius: 50%;
+  background:
+    repeating-conic-gradient(
+      from 0deg,
+      rgba(168, 85, 247, 0.62) 0deg 18deg,
+      rgba(59, 130, 246, 0.58) 18deg 34deg,
+      rgba(2, 2, 10, 0.2) 34deg 52deg,
+      rgba(232, 121, 249, 0.55) 52deg 68deg,
+      rgba(15, 23, 42, 0.15) 68deg 90deg
+    );
+  filter: blur(14px);
+  animation: wormhole-spin-zoom 0.85s cubic-bezier(0.35, 0, 0.2, 1) forwards;
+}
+.void-vortex-ring {
+  position: absolute;
+  width: 92vmin;
+  height: 92vmin;
+  border-radius: 50%;
+  border: 14px solid rgba(96, 165, 250, 0.72);
+  box-shadow: 0 0 60px rgba(168, 85, 247, 0.95), inset 0 0 55px rgba(59, 130, 246, 0.85);
+  filter: blur(8px);
+  animation: wormhole-ring-pull 0.85s ease-in forwards;
+}
+.void-vortex-core {
+  position: absolute;
+  width: 24vmin;
+  height: 24vmin;
+  border-radius: 50%;
+  background: radial-gradient(circle, #000000 55%, rgba(59, 130, 246, 0.55) 85%, transparent 100%);
+  filter: blur(5px);
+  animation: wormhole-core-swallow 0.85s ease-in forwards;
+}
+@keyframes wormhole-backdrop-in {
+  0% { opacity: 0; backdrop-filter: blur(0px); }
+  25% { opacity: 1; backdrop-filter: blur(14px); }
+  100% { opacity: 1; backdrop-filter: blur(26px); }
+}
+@keyframes wormhole-spin-zoom {
+  0% { transform: rotate(0deg) scale(1.65); opacity: 0.25; }
+  55% { transform: rotate(270deg) scale(1.0); opacity: 0.95; }
+  100% { transform: rotate(540deg) scale(0.38); opacity: 1; }
+}
+@keyframes wormhole-ring-pull {
+  0% { transform: rotate(0deg) scale(1.8); opacity: 0.2; }
+  65% { transform: rotate(-180deg) scale(0.85); opacity: 0.95; }
+  100% { transform: rotate(-360deg) scale(0.15); opacity: 0.9; }
+}
+@keyframes wormhole-core-swallow {
+  0% { transform: scale(0.25); opacity: 0.4; }
+  65% { transform: scale(1.1); opacity: 0.95; }
+  100% { transform: scale(6.5); opacity: 1; }
+}
+.void-hud {
+  position: fixed;
+  top: 66px;
+  left: 50%;
+  transform: translateX(-50%);
+  z-index: 28;
+  pointer-events: none;
+  padding: 10px 18px;
+  border-radius: 12px;
+  background: rgba(24, 9, 52, 0.88);
+  border: 1.5px solid rgba(192, 132, 252, 0.85);
+  box-shadow: 0 10px 30px rgba(88, 28, 135, 0.55);
+  color: #f5d0fe;
+  backdrop-filter: blur(6px);
+}
+.void-hud-title {
+  font-size: 14px;
+  font-weight: 900;
+  color: #e879f9;
+}
+.void-hud-meta {
+  margin-top: 5px;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px 14px;
+  font-size: 12px;
+  font-weight: 600;
+  color: #e9d5ff;
+}
 .labor-hud-title {
   font-size: 14px;
   font-weight: 800;
@@ -3964,5 +4344,46 @@ onBeforeUnmount(offChange);
 }
 .labor-hud-hint {
   color: #94a3b8;
+}
+
+.sky-car-hud {
+  position: absolute;
+  top: 65px;
+  left: 16px;
+  display: grid;
+  grid-template-columns: repeat(2, auto);
+  gap: 4px 14px;
+  padding: 8px 12px;
+  color: #ddfff8;
+  background: #10262bea;
+  border: 1px solid #589f97;
+  font-size: 12px;
+  font-variant-numeric: tabular-nums;
+  pointer-events: none;
+}
+.sky-car-hud .sky-car-destination,
+.sky-car-hud strong,
+.sky-car-hud span:last-child { grid-column: 1 / -1; }
+
+.sky-car-touch { display: none; }
+@media (any-pointer: coarse) {
+  .sky-car-touch {
+    position: absolute;
+    bottom: 18px;
+    right: 18px;
+    display: grid;
+    grid-template-columns: repeat(2, minmax(48px, auto));
+    gap: 6px;
+    z-index: 3;
+  }
+  .sky-car-touch button {
+    min-height: 44px;
+    color: #e4fff9;
+    background: #10262bf0;
+    border: 1px solid #589f97;
+    touch-action: none;
+    user-select: none;
+  }
+  .sky-car-touch button:disabled { opacity: .5; }
 }
 </style>

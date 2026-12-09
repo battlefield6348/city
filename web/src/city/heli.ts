@@ -6,7 +6,7 @@ export const HELI_SPEED = 10; // 最快往前多快（約時速 135 公里）
 const HELI_BACK = 0.4; // 往後飛只有往前的幾成
 const HELI_ACCEL = 1.2; // 速度往目標靠的快慢（每秒；越大越靈敏）
 const YAW_RATE = 1.4; // 轉向多快（弧度／秒）
-const CLIMB = 3; // 上升、下降多快
+export const HELI_CLIMB = 3; // 上升、下降多快
 export const MAX_ALT = 30; // 離腳下（地面或屋頂）最高飛到多高（約 110 公尺）
 export const LAND_GAP = 0.03; // 離腳下的地面或屋頂多近算著陸
 const GRAVITY = 3; // 沒人開時往下掉的加速度（比跳傘的重力大一點：直升機重）
@@ -59,7 +59,7 @@ export function stepHeli(s: HeliState, input: HeliInput | null, dt: number, floo
   let { vx, vz, vy, heading } = s;
   const floor = floorAt(s);
   if (input) {
-    vy = input.lift * CLIMB;
+    vy = input.lift * HELI_CLIMB;
     if (s.y + vy * dt - floor < LAND_GAP && vy <= 0) {
       return { state: { ...s, y: floor, vx: 0, vz: 0, vy: 0, spin: 0, roll: recover(s.roll, ROLL_RECOVER) }, hit: 0, crashed: false };
     }

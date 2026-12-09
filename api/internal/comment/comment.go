@@ -12,6 +12,7 @@ import (
 	"gorm.io/gorm"
 
 	"iini-city/api/internal/issue"
+	"iini-city/api/internal/mention"
 	"iini-city/api/internal/realtime"
 	"iini-city/api/internal/user"
 )
@@ -93,7 +94,13 @@ func create(db *gorm.DB) gin.HandlerFunc {
 		}
 		author := user.Current(c).ID
 		cm := Comment{IssueID: i.ID, AuthorID: &author, Body: body}
-		if err := db.Create(&cm).Error; err != nil {
+		err := db.Transaction(func(tx *gorm.DB) error {
+			if err := tx.Create(&cm).Error; err != nil {
+				return err
+			}
+			return mention.Record(c, tx, i.ID, &cm.ID, "", body)
+		})
+		if err != nil {
 			abort(c, http.StatusInternalServerError, "新增留言失敗")
 			return
 		}
@@ -155,7 +162,15 @@ func update(db *gorm.DB) gin.HandlerFunc {
 			return
 		}
 		notifyIssue(c, db, cm)
-		if err := db.Model(cm).Updates(map[string]any{"body": body, "updated_at": time.Now()}).Error; err != nil {
+		old := cm.Body
+		err := db.Transaction(func(tx *gorm.DB) error {
+			if err := tx.Model(cm).Updates(map[string]any{"body": body, "updated_at": time.Now()}).Error; err != nil {
+				return err
+			}
+			// 只通知這次新加的人
+			return mention.Record(c, tx, cm.IssueID, &cm.ID, old, body)
+		})
+		if err != nil {
 			abort(c, http.StatusInternalServerError, "修改留言失敗")
 			return
 		}

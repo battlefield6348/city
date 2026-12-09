@@ -196,6 +196,15 @@ func RequireWriter(c *gin.Context) {
 	c.Next()
 }
 
+// RequireWritableToken 只擋唯讀 token 的修改，檢視者可以（S240：檢視者也會被標記，要能標成已讀）。
+func RequireWritableToken(c *gin.Context) {
+	if readOnlyToken(c) && c.Request.Method != http.MethodGet && c.Request.Method != http.MethodHead {
+		abort(c, http.StatusForbidden, "這個 API token 是唯讀的")
+		return
+	}
+	c.Next()
+}
+
 // RevokeSessions 讓該帳號所有登入 session 與 API token 失效（admin 重設密碼、停用帳號時用；token 一起撤銷是使用者決定）。
 func RevokeSessions(tx *gorm.DB, userID int64) error {
 	if err := tx.Where("user_id = ?", userID).Delete(&Session{}).Error; err != nil {
@@ -204,7 +213,7 @@ func RevokeSessions(tx *gorm.DB, userID int64) error {
 	return tx.Where("user_id = ?", userID).Delete(&APIToken{}).Error
 }
 
-// Register 掛上 /auth/login（不需登入）與 /auth/logout、/me、/me/password、/me/avatar、/me/color、/me/age-gate、/tokens（需登入）。
+// Register 掛上 /auth/login（不需登入）與 /auth/logout、/me、/me/password、/me/avatar、/me/color、/me/age-gate、/me/titan-slain、/me/scout-uniform、/tokens（需登入）。
 // 除了 /me，都只接受登入 session，不接受 API token。
 func Register(api *gin.RouterGroup, db *gorm.DB) {
 	api.POST("/auth/login", login(db))
@@ -217,6 +226,7 @@ func Register(api *gin.RouterGroup, db *gorm.DB) {
 	authed.PUT("/me/color", sessionOnly, changeColor(db))
 	authed.PUT("/me/age-gate", sessionOnly, changeAgeGate(db))
 	authed.POST("/me/titan-slain", sessionOnly, titanSlain(db))
+	authed.PUT("/me/scout-uniform", sessionOnly, changeScoutUniform(db))
 
 	// 檢視者也能建 token（只能唯讀），所以不掛 RequireWriter
 	tokens := authed.Group("/tokens", sessionOnly)
@@ -383,6 +393,32 @@ func titanSlain(db *gorm.DB) gin.HandlerFunc {
 		id := user.Current(c).ID
 		var u user.User
 		if err := db.Model(&user.User{}).Where("id = ?", id).Update("titan_slayer", true).Error; err != nil ||
+			db.First(&u, id).Error != nil {
+			abort(c, http.StatusInternalServerError, "儲存失敗")
+			return
+		}
+		c.JSON(http.StatusOK, u)
+	}
+}
+
+// changeScoutUniform 調查兵團制服開關（S237）：砍倒過巨人（TitanSlayer）才能打開，關掉不用；欄位要明確送，沒送回 400。
+func changeScoutUniform(db *gorm.DB) gin.HandlerFunc {
+	return func(c *gin.Context) {
+		var req struct {
+			ScoutUniform *bool `json:"scout_uniform"`
+		}
+		if err := c.ShouldBindJSON(&req); err != nil || req.ScoutUniform == nil {
+			abort(c, http.StatusBadRequest, "scout_uniform 要是 true 或 false")
+			return
+		}
+		me := user.Current(c)
+		if *req.ScoutUniform && !me.TitanSlayer {
+			abort(c, http.StatusForbidden, "要先在城市裡砍倒一隻巨人才能穿調查兵團制服")
+			return
+		}
+		id := me.ID
+		var u user.User
+		if err := db.Model(&user.User{}).Where("id = ?", id).Update("scout_uniform", *req.ScoutUniform).Error; err != nil ||
 			db.First(&u, id).Error != nil {
 			abort(c, http.StatusInternalServerError, "儲存失敗")
 			return

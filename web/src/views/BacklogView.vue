@@ -29,6 +29,7 @@ import { assigneeWork, ownedWithoutWork, withParents, type PersonRow } from '@/s
 import { readStore, writeStore } from '@/issues/safeStorage';
 import { byDoneLast, byPriority } from '@/sprints/order';
 import { visibleSelection } from '@/sprints/selection';
+import { backlogBatchTargets, patchBacklogBatch, type BacklogPatch } from '@/sprints/backlogBatch';
 import FilterBar from '@/components/FilterBar.vue';
 import PageHeading from '@/components/PageHeading.vue';
 import ViewOptions from '@/components/ViewOptions.vue';
@@ -44,6 +45,7 @@ import { usePersonLabel } from '@/issues/usePersonLabel';
 import { usePeopleStore } from '@/stores/people';
 import { onDataChange } from '@/realtime';
 import { useSprintsStore } from '@/stores/sprints';
+import { useBacklogReload } from '@/sprints/useBacklogReload';
 
 const route = useRoute();
 const router = useRouter();
@@ -63,74 +65,28 @@ const epicSummaries = ref(new Map<string, string>());
 const epicRefs = computed(() => [...epicSummaries.value].map(([key, summary]) => ({ key, summary })));
 // 父層不是大型工作（匯入後不合層級）時查不到標題，只顯示單號
 const parentLabel = (key: string) => [key, epicSummaries.value.get(key)].filter(Boolean).join(' ');
-const loading = ref(false);
 const collapsedSections = reactive(new Set<number | 'backlog'>());
 function toggleSection(id: number | 'backlog') {
   if (collapsedSections.has(id)) collapsedSections.delete(id);
   else collapsedSections.add(id);
 }
-// 每次 load 遞增；Sprint 名稱、目標的輸入框用它當 key，load 後重新掛載，存檔失敗時回到伺服器上的值
-const renderSeq = ref(0);
-
-// 只載入進行中與未開始的 Sprint 裡的工單，加上 Backlog（沒排 Sprint、還沒 Done）
-// 只採用最後一次 load 的結果。quiet（即時同步觸發）：不顯示遮罩、不重建 Sprint 名稱與目標的輸入框，
-// 不然正在打的字會不見（輸入框是 default-value，重建才會回到伺服器上的值）
-let loadSeq = 0;
-let disposed = false;
-let pendingLoad = false;
-const editingRow = ref<string | null>(null);
-const savingRows = reactive(new Set<string>());
-function flushLoad() {
-  if (!disposed && pendingLoad && !editingRow.value && !savingRows.size) {
-    pendingLoad = false;
-    void load(true);
-  }
-}
-function rowEditing(key: string, open: boolean) {
-  editingRow.value = open ? key : editingRow.value === key ? null : editingRow.value;
-  queueMicrotask(flushLoad);
-}
-onBeforeUnmount(() => { disposed = true; loadSeq++; });
-async function load(quiet = false) {
-  if (disposed) return;
-  if (editingRow.value || savingRows.size) { pendingLoad = true; return; }
-  const seq = ++loadSeq;
-  if (!quiet) loading.value = true;
-  try {
-    await people.ensure();
-    // 還原回來的負責人篩選要再過濾：不在成員清單裡（被移除）、或沒有編輯權限卻有「我的」都丟掉，不然列表會莫名全空
+const { loading, renderSeq, savingRows, rowEditing, beginSave, endSave, isDisposed, load } = useBacklogReload({
+  ensurePeople: people.ensure,
+  prunePeopleFilter: () => {
     filter.assignee = pruneAssignee(filter.assignee, auth.canEdit, new Set(people.filterOptions.map((o) => Number(o.value))));
-    const all = await api<Sprint[]>('GET', '/sprints');
-    const open = all.filter((s) => s.state !== 'closed');
-    const types = SPRINT_TYPES.join(',');
-    const [epics, ...lists] = await Promise.all([
-      api<IssueSummary[]>('GET', '/issues?type=epic'),
-      api<IssueSummary[]>('GET', `/issues?sprint=none&type=${types}`),
-      ...open.map((s) => api<IssueSummary[]>('GET', `/issues?sprint=${s.id}&type=${types}`))
-    ]);
-    const parents = lists.flat();
-    const children: IssueSummary[] = [];
-    for (let n = 0; n < parents.length; n += 200) {
-      children.push(...await api<IssueSummary[]>('GET', `/issues?parent=${parents.slice(n, n + 200).map(i => i.key).join(',')}`));
-    }
-    if (seq !== loadSeq || disposed) return;
-    if (editingRow.value || savingRows.size) { pendingLoad = true; return; }
+  },
+  apply: ({ sprints: open, parents, children, epics }) => {
     sprints.value = open;
     issues.value = parents;
     workChildren.value = children;
     subs.clear();
-    // 重抓後已經不在清單裡的工單（被刪、被別人改成完成…）不留在勾選裡
-    const present = new Set(issues.value.map((i) => i.key));
-    for (const k of [...selected]) if (!present.has(k)) selected.delete(k);
-    epicSummaries.value = new Map(epics.map((e) => [e.key, e.summary]));
+    const present = new Set(parents.map((issue) => issue.key));
+    for (const key of selected) if (!present.has(key)) selected.delete(key);
+    epicSummaries.value = new Map(epics.map((epic) => [epic.key, epic.summary]));
     filter.epics = pruneEpics(filter.epics, epics);
-    if (!quiet) renderSeq.value++;
-  } catch (e) {
-    if (seq === loadSeq) message.error((e as Error).message);
-  } finally {
-    if (seq === loadSeq) loading.value = false;
-  }
-}
+  },
+  onError: (error) => message.error(error)
+});
 onMounted(load);
 
 // 預設依 sprints/order.ts；個人欄位排序與自訂排列只存在本機，不改團隊排程。
@@ -268,7 +224,7 @@ const sections = computed(() =>
 subs.track(() => sections.value.flatMap((s) => s.shown));
 
 const moveOptions = computed(() => [
-  ...sprints.value.map((s) => ({ label: s.name, value: s.id as number | typeof BACKLOG })),
+  ...sprints.value.map((s) => ({ label: s.state === 'active' ? `${s.name}（進行中）` : s.name, value: s.id as number | typeof BACKLOG })),
   { label: 'Backlog', value: BACKLOG as number | typeof BACKLOG }
 ]);
 
@@ -279,6 +235,24 @@ function move(issue: IssueSummary, sprintId: number | null) {
 // 拖列到別的區塊＝「移到」那個 Sprint／Backlog（跟下拉同一條路；檢視者由 patchRow 擋）
 // 拖的是勾選中的列就整批移，否則只移那一列；放下後清掉勾選
 const selected = reactive(new Set<string>());
+const sectionSelection = computed(() => new Map(sections.value.map(sec => {
+  const id = sec.sprint?.id ?? BACKLOG;
+  const keys = new Set<string>();
+  for (const person of sec.groups) {
+    if (groupAssignee.value && collapsedPeople.has(`${id}:${person.id}`)) continue;
+    for (const { issue } of person.rows) {
+      if (issue.type !== 'subtask' && !savingRows.has(issue.key)) keys.add(issue.key);
+    }
+  }
+  const count = [...keys].filter(key => selected.has(key)).length;
+  return [id, { keys, all: keys.size > 0 && count === keys.size, partial: count > 0 && count < keys.size }] as const;
+})));
+function selectSection(id: number | typeof BACKLOG, checked: boolean) {
+  for (const key of sectionSelection.value.get(id)!.keys) {
+    if (checked) selected.add(key);
+    else selected.delete(key);
+  }
+}
 // 計數與拖曳搬移只算現在看得到的勾選（收合、篩選隱藏的留在 selected，展開後還在，但不會被誤搬）
 const visibleSelected = computed(() =>
   visibleSelection(selected, sections.value.map((s) => ({ id: s.sprint?.id ?? 'backlog', shown: s.shown })), collapsedSections)
@@ -330,65 +304,44 @@ function setStatus(issue: IssueSummary, status: IssueStatus) {
 function setAssignee(issue: IssueSummary, id: number | null) {
   if (issue.assignee_id !== id) void patchRow(issue, { assignee_id: id });
 }
-async function patchRow(issue: IssueSummary, fields: Partial<Pick<IssueSummary, 'sprint_id' | 'priority' | 'assignee_id' | 'status'>>) {
+async function patchRow(issue: IssueSummary, fields: BacklogPatch) {
   if (!auth.canEdit || savingRows.has(issue.key)) return;
-  savingRows.add(issue.key);
-  editingRow.value = null;
-  loadSeq++;
-  loading.value = false;
+  beginSave([issue.key]);
   try {
     if (fields.status === 'done' && !(await confirmCompletion(issue.key))) return;
     const updated = await api<IssueDetail>('PATCH', `/issues/${issue.key}`, fields);
-    if (!disposed) { onUpdated(updated); message.success(`已更新 ${issue.key}`); }
+    if (!isDisposed()) { onUpdated(updated); message.success(`已更新 ${issue.key}`); }
   } catch (e) {
-    if (!disposed) message.error((e as Error).message);
+    if (!isDisposed()) message.error((e as Error).message);
   } finally {
-    savingRows.delete(issue.key);
-    pendingLoad = true;
-    flushLoad();
+    endSave([issue.key]);
   }
 }
 
 // 勾選批次修改（使用者要求）：只改簡單欄位（狀態、優先度、負責人、Sprint），說明不能批次改；
 // 範圍同拖曳搬移，只算看得到的勾選；值已一樣的跳過，改 Done 的照常逐張確認未完成的 Sub-task
-type BatchFields = Partial<Pick<IssueSummary, 'sprint_id' | 'priority' | 'assignee_id' | 'status'>>;
 const batchSaving = ref(false);
 const batchPriorityOptions = toOptions(PRIORITY_LABELS);
 const batchAssigneeOptions = computed(() => [{ label: '未指派', value: 'none' as number | 'none' }, ...people.assigneeOptions]);
-function differs(issue: IssueSummary, fields: BatchFields) {
-  if ('sprint_id' in fields) return fields.sprint_id === null ? !inBacklog(issue) : issue.sprint_id !== fields.sprint_id;
-  return (Object.keys(fields) as (keyof BatchFields)[]).some((k) => issue[k] !== fields[k]);
-}
-async function batchPatch(fields: BatchFields) {
+async function batchPatch(fields: BacklogPatch) {
   if (!auth.canEdit || batchSaving.value) return;
-  const targets = issues.value.filter((i) => visibleSelected.value.has(i.key) && !savingRows.has(i.key) && differs(i, fields));
+  const targets = backlogBatchTargets(issues.value, visibleSelected.value, savingRows, fields, inBacklog);
   if (!targets.length) { message.info('勾選的工單已經是這個值'); return; }
   batchSaving.value = true;
-  for (const t of targets) savingRows.add(t.key);
-  editingRow.value = null;
-  loadSeq++;
-  loading.value = false;
-  let ok = 0;
-  const failed: string[] = [];
+  const keys = targets.map((target) => target.key);
+  beginSave(keys);
   try {
-    for (const t of targets) {
-      try {
-        if (fields.status === 'done' && !(await confirmCompletion(t.key))) continue;
-        const updated = await api<IssueDetail>('PATCH', `/issues/${t.key}`, fields);
-        if (disposed) return;
-        onUpdated(updated);
-        ok++;
-      } catch (e) {
-        failed.push(`${t.key}：${(e as Error).message}`);
-      }
-    }
-    if (ok) message.success(`已更新 ${ok} 張`);
-    if (failed.length) message.error(`${failed.length} 張沒改成功：${failed.join('；')}`);
+    const result = await patchBacklogBatch(targets, fields, {
+      confirmCompletion,
+      patch: (key, patch) => api<IssueDetail>('PATCH', `/issues/${key}`, patch),
+      updated: onUpdated,
+      disposed: isDisposed
+    });
+    if (result?.updated) message.success(`已更新 ${result.updated} 張`);
+    if (result?.errors.length) message.error(`${result.errors.length} 張沒改成功：${result.errors.join('；')}`);
   } finally {
-    for (const t of targets) savingRows.delete(t.key);
+    endSave(keys);
     batchSaving.value = false;
-    pendingLoad = true;
-    flushLoad();
   }
 }
 
@@ -481,25 +434,27 @@ onBeforeUnmount(offChange);
           <template v-if="filtering">符合 {{ summary.shown }} 張<template v-if="summary.viaChildren">（其中 {{ summary.viaChildren }} 張是 Sub-task 符合）</template> · </template>共 {{ summary.total }} 張<template v-if="!filtering && summary.subtasks">（另有 {{ summary.subtasks }} 個 Sub-task）</template>
         </span>
       <template v-if="auth.canEdit" #actions>
-        <template v-if="selected.size">
-          <span class="muted" data-testid="selected-count">已勾選 {{ visibleSelected.size }} 張，可批次修改或拖到其他區塊一起移<template v-if="hiddenSelectedCount">（另有 {{ hiddenSelectedCount }} 張被收合或篩選隱藏，不會一起改）</template></span>
-          <span class="batch-edit" data-testid="batch-edit">
-            <n-select :value="null" :options="statusOptions" size="small" placeholder="改狀態" aria-label="批次改狀態" :disabled="!visibleSelected.size || batchSaving" data-testid="batch-status"
-              @update:value="(v: IssueStatus) => batchPatch({ status: v })" />
-            <n-select :value="null" :options="batchPriorityOptions" size="small" placeholder="改優先度" aria-label="批次改優先度" :disabled="!visibleSelected.size || batchSaving" data-testid="batch-priority"
-              @update:value="(v: IssuePriority) => batchPatch({ priority: v })" />
-            <n-select :value="null" :options="batchAssigneeOptions" :render-label="renderPersonLabel" size="small" filterable placeholder="改負責人" aria-label="批次改負責人" :disabled="!visibleSelected.size || batchSaving" data-testid="batch-assignee"
-              @update:value="(v: number | 'none') => batchPatch({ assignee_id: v === 'none' ? null : v })" />
-            <n-select :value="null" :options="moveOptions" size="small" placeholder="移到 Sprint" aria-label="批次移到 Sprint" :disabled="!visibleSelected.size || batchSaving" data-testid="batch-sprint"
-              @update:value="(v: number | 'backlog') => batchPatch({ sprint_id: toSprintId(v) })" />
-          </span>
-          <n-button size="small" data-testid="copy-selected" :disabled="!visibleSelected.size" @click="copySelected">複製單號與標題</n-button>
-          <n-button size="small" @click="selected.clear()">取消勾選</n-button>
-        </template>
         <n-button type="primary" @click="showCreate = true">新增工單</n-button>
         <n-button v-if="auth.isAdmin" @click="createSprint">建立 Sprint</n-button>
       </template>
     </page-heading>
+    <teleport to="body">
+      <div v-if="auth.canEdit && selected.size" class="backlog-selection-bar" role="group" aria-label="已選工單批次操作">
+        <span class="muted" data-testid="selected-count">已勾選 {{ visibleSelected.size }} 張，可批次修改或拖到其他區塊一起移<template v-if="hiddenSelectedCount">（另有 {{ hiddenSelectedCount }} 張被收合或篩選隱藏，不會一起改）</template></span>
+        <span class="batch-edit" data-testid="batch-edit">
+          <n-select :value="null" :options="statusOptions" size="small" placeholder="改狀態" aria-label="批次改狀態" :disabled="!visibleSelected.size || batchSaving" data-testid="batch-status"
+            @update:value="(v: IssueStatus) => batchPatch({ status: v })" />
+          <n-select :value="null" :options="batchPriorityOptions" size="small" placeholder="改優先度" aria-label="批次改優先度" :disabled="!visibleSelected.size || batchSaving" data-testid="batch-priority"
+            @update:value="(v: IssuePriority) => batchPatch({ priority: v })" />
+          <n-select :value="null" :options="batchAssigneeOptions" :render-label="renderPersonLabel" size="small" filterable placeholder="改負責人" aria-label="批次改負責人" :disabled="!visibleSelected.size || batchSaving" data-testid="batch-assignee"
+            @update:value="(v: number | 'none') => batchPatch({ assignee_id: v === 'none' ? null : v })" />
+          <n-select class="batch-sprint" :value="null" :options="moveOptions" size="small" placeholder="移到 Sprint" aria-label="批次移到 Sprint" :disabled="!visibleSelected.size || batchSaving" data-testid="batch-sprint"
+            @update:value="(v: number | 'backlog') => batchPatch({ sprint_id: toSprintId(v) })" />
+        </span>
+        <n-button size="small" data-testid="copy-selected" :disabled="!visibleSelected.size" @click="copySelected">複製單號與標題</n-button>
+        <n-button size="small" @click="selected.clear()">取消勾選</n-button>
+      </div>
+    </teleport>
     <filter-bar data-tour="backlog" data-testid="backlog-filters">
       <template #fields>
         <n-input v-model:value="filter.q" class="filter-search" placeholder="搜尋標題或單號" aria-label="搜尋 Backlog 的工單" clearable />
@@ -612,7 +567,13 @@ onBeforeUnmount(offChange);
       <!-- 分區塊依子任務負責人重新歸組後一個區塊都沒有（例如篩「未指派」，符合的父單底下子任務都有人）：不要留白（S100） -->
       <n-empty v-else-if="groupAssignee && !sec.groups.length" size="small" description="符合的工單分區塊後沒有工作項：Sub-task 都不是篩選的負責人" data-testid="group-empty" />
       <div v-if="sec.shown.length" class="row backlog-table-head work-table-row work-table-head">
-        <span class="expander-slot" /><span v-if="auth.canEdit" class="checkbox-slot" />
+        <span class="expander-slot" />
+        <n-checkbox v-if="auth.canEdit" class="checkbox-slot" data-testid="section-select"
+          :aria-label="`全選 ${sec.sprint?.name ?? 'Backlog'} 可見工單`"
+          :checked="sectionSelection.get(sec.sprint?.id ?? BACKLOG)?.all"
+          :indeterminate="sectionSelection.get(sec.sprint?.id ?? BACKLOG)?.partial"
+          :disabled="!sectionSelection.get(sec.sprint?.id ?? BACKLOG)?.keys.size"
+          @update:checked="(v: boolean) => selectSection(sec.sprint?.id ?? 'backlog', v)" />
         <sort-header v-for="col in sortColumns" :key="col.field" :class="col.cls" :label="col.label" :field="col.field" :active="sortField" :descending="descending" @sort="sortBy" />
       </div>
       <template v-for="person in sec.groups" :key="person.id">
@@ -682,7 +643,7 @@ onBeforeUnmount(offChange);
         <n-select
           v-if="i.type !== 'subtask'"
           :value="inBacklog(i) ? BACKLOG : i.sprint_id!"
-          :options="moveOptions"
+          :consistent-menu-width="false" :options="moveOptions"
           :bordered="false"
           size="small"
           class="row-sprint"
@@ -738,6 +699,7 @@ onBeforeUnmount(offChange);
       :unfinished="unfinishedOf(completing)"
       @completed="() => load()"
     />
+    <div v-if="auth.canEdit && selected.size" class="batch-scroll-space" aria-hidden="true" />
     <start-sprint-modal v-if="starting" v-model:show="showStart" :sprint="starting" @started="() => load()" />
     <issue-create-modal v-model:show="showCreate" @created="() => load()" />
   </n-spin>
@@ -757,8 +719,31 @@ onBeforeUnmount(offChange);
 .priority-head { flex: 0 0 var(--iini-col-priority); }
 .assignee-head { flex: 0 0 140px; }
 .checkbox-slot { flex: 0 0 16px; }
-.batch-edit { display: inline-flex; gap: 6px; }
+.batch-scroll-space { height: min(40dvh + 24px, 190px); }
+.backlog-selection-bar {
+  position: fixed;
+  bottom: max(12px, env(safe-area-inset-bottom));
+  left: 50%;
+  transform: translateX(-50%);
+  z-index: 20;
+  box-sizing: border-box;
+  width: max-content;
+  max-width: calc(100vw - 24px);
+  max-height: 40dvh;
+  overflow: auto;
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+  padding: 10px 14px;
+  border: 1px solid var(--iini-border);
+  border-radius: 8px;
+  background: var(--iini-page);
+  box-shadow: 0 4px 16px var(--iini-shadow);
+}
+.batch-edit { display: inline-flex; flex-wrap: wrap; gap: 6px; }
 .batch-edit .n-select { width: 120px; }
+.batch-edit .batch-sprint { width: 220px; max-width: 100%; }
 .row.row--drop-target { border-top: 2px solid var(--iini-accent); }
 
 /* 展開鈕：每列最左邊固定留一欄（沒有子任務的列放空位），各列的欄位才會對齊 */

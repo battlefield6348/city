@@ -1,5 +1,5 @@
 // 鉤索裝置（S188，純函式）：城裡有人變成巨人時，其他走路的人武器換成鉤索加刀。
-// 右鍵射釘，按著就往釘點飛過去（2026-11-25 使用者：改成往錨點前進），原本的速度保留，所以飛的是弧線；
+// 右鍵按住射繩（2026-12-08 起 Q 不再射繩，Q 是回俯瞰），定錨後 W 往釘點飛（2026-11-25 使用者：改成往錨點前進）、A／D 繞釘點往左／右擺、都不按就照慣性盪（2026-12-08 使用者）；W 是直線、A／D 是繞釘點的圓周（2026-12-08 使用者），NPC 鉤索兵保留原本速度飛弧線；
 // 繩子只會變短不會變長（拉直時照單擺約束），放開右鍵就沿當下的速度（切線）飛出去；
 // 空中受重力；左鍵砍得到後頸（napeInReach）一刀就倒（其他攻擊打巨人沒用）。
 type V3 = { x: number; y: number; z: number };
@@ -21,23 +21,51 @@ export function napeInReach(dist: number, behind: boolean) {
   return dist <= NAPE_CLOSE || (dist <= NAPE_REACH && behind);
 }
 export const ODM_GAS = 8; // 空中按 Shift 往視線方向噴氣的加速度
-export const HOOK_YANK = 7; // 在地上射釘，先往釘點拉一下（直接進入擺盪）
 
 /**
  * 空中走一步：重力、WASD 微調、噴氣、往釘點拉，再照繩子拉直的約束（不能比繩長遠：位置拉回球面、往外的速度消掉；繩長跟著縮到目前距離）。
  * 回傳新的位置、速度與繩長（anchor 是 null 時就是自由飛行）。
  */
-export function stepOdm(pos: V3, vel: V3, anchor: V3 | null, rope: number, input: { steer: { x: number; z: number } | null; reel: boolean; gas?: V3 | null }, dt: number) {
+// pull：往釘點拉（沒給當作要拉，NPC 鉤索兵用）；pull 與 swing 都沒有時只剩重力與繩子約束（保留慣性）。
+// swing：繞釘點側擺的水平方向（玩家 Q 定錨後按 A／D：鏡頭左／右），取跟繩子垂直的分量（2026-12-07 使用者）。
+export function stepOdm(pos: V3, vel: V3, anchor: V3 | null, rope: number, input: { steer: { x: number; z: number } | null; reel: boolean; pull?: boolean; swing?: V3 | null; gas?: V3 | null }, dt: number) {
   const v = { x: vel.x, y: vel.y - ODM_GRAVITY * dt, z: vel.z };
   if (anchor) {
     const d = { x: anchor.x - pos.x, y: anchor.y - pos.y, z: anchor.z - pos.z };
     const len = Math.hypot(d.x, d.y, d.z);
-    if (len > ODM_MIN_ROPE) {
-      const a = (input.reel ? ODM_PULL_FAST : ODM_PULL) * dt / len;
-      v.x += d.x * a;
-      v.y += d.y * a + ODM_GRAVITY * dt * 0.5; // 拉著時重力只算一半，比較好飛
-      v.z += d.z * a;
-    } else {
+    const pull = input.pull ?? true;
+    const player = input.pull !== undefined; // NPC 鉤索兵不給 pull：照舊受重力、一直往釘點加速飛弧線
+    // 玩家定錨後沒按 W／A／D：照重力、慣性與繩長約束盪（2026-12-08 使用者：空中慣性要留著，不能卡在半空）
+    if (len > ODM_MIN_ROPE && (pull || input.swing)) {
+      if (player) {
+        // 玩家（2026-12-08 使用者）：W 直線往釘點飛、A／D 繞釘點圓周運動；只留按著的方向上的速度、不受重力，所以不會飛成弧線
+        const n = { x: d.x / len, y: d.y / len, z: d.z / len };
+        const along = (u: V3) => Math.max(0, vel.x * u.x + vel.y * u.y + vel.z * u.z);
+        const out = { x: 0, y: 0, z: 0 };
+        if (pull) {
+          const sp = along(n) + (input.reel ? ODM_PULL_FAST : ODM_PULL) * dt;
+          out.x += n.x * sp; out.y += n.y * sp; out.z += n.z * sp;
+        }
+        const s = input.swing;
+        if (s) {
+          const k = s.x * n.x + s.y * n.y + s.z * n.z;
+          const t = { x: s.x - n.x * k, y: s.y - n.y * k, z: s.z - n.z * k };
+          const tl = Math.hypot(t.x, t.y, t.z);
+          if (tl > 1e-6) {
+            const u = { x: t.x / tl, y: t.y / tl, z: t.z / tl };
+            const sp = along(u) + ODM_PULL * dt;
+            out.x += u.x * sp; out.y += u.y * sp; out.z += u.z * sp;
+          }
+        }
+        v.x = out.x; v.y = out.y; v.z = out.z;
+      } else {
+        v.y += ODM_GRAVITY * dt * 0.5; // 拉著時重力只算一半，比較好飛
+        const a = (input.reel ? ODM_PULL_FAST : ODM_PULL) * dt / len;
+        v.x += d.x * a;
+        v.y += d.y * a;
+        v.z += d.z * a;
+      }
+    } else if (pull) {
       v.x *= 0.8; v.y = 0; v.z *= 0.8; // 到了：掛在釘點旁
     }
   }

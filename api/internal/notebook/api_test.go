@@ -2,10 +2,11 @@ package notebook_test
 
 import (
 	"fmt"
-	"iini-city/api/internal/testutil"
-	"iini-city/api/internal/user"
 	"strings"
 	"testing"
+
+	"iini-city/api/internal/testutil"
+	"iini-city/api/internal/user"
 )
 
 func TestNotebookSignedPostsAndDelete(t *testing.T) {
@@ -57,5 +58,37 @@ func TestNotebookSignedPostsAndDelete(t *testing.T) {
 	testutil.Decode(t, e.Do("POST", path, ryuk, map[string]any{"body": "死神也要留言"}), &got)
 	if w := e.Do("DELETE", fmt.Sprintf("%s/%d", path, got.ID), admin, nil); w.Code != 204 {
 		t.Fatalf("管理員刪 %d", w.Code)
+	}
+}
+
+func TestNotebookListReadsLegacyEntriesInReverseOrder(t *testing.T) {
+	e := testutil.NewEnv(t, "notebook")
+	id := e.SeedUser("reader", "reader-pass", user.RoleViewer)
+	token := e.Login("reader", "reader-pass")
+	const path = "/api/city/notebook"
+	w := e.Do("GET", path, token, nil)
+	if w.Code != 200 || w.Body.String() != "[]" {
+		t.Fatalf("空清單 %d: %s", w.Code, w.Body)
+	}
+	if err := e.DB.Exec(`INSERT INTO city_notebook (author_id, body, drawing)
+		SELECT ?, '舊筆記 ' || n, CASE WHEN n = 52 THEN '[[10,20]]' ELSE NULL END
+		FROM generate_series(1, 52) AS n ORDER BY n`, id).Error; err != nil {
+		t.Fatal(err)
+	}
+	w = e.Do("GET", path, token, nil)
+	if w.Code != 200 {
+		t.Fatalf("讀取舊資料 %d: %s", w.Code, w.Body)
+	}
+	var rows []struct {
+		Author  string  `json:"author"`
+		Body    string  `json:"body"`
+		Drawing *string `json:"drawing"`
+	}
+	testutil.Decode(t, w, &rows)
+	if len(rows) != 50 || rows[0].Body != "舊筆記 52" || rows[49].Body != "舊筆記 3" {
+		t.Fatalf("清單應從最新一筆往回取 50 筆，實際 %d 筆", len(rows))
+	}
+	if rows[0].Author != "reader" || rows[0].Drawing == nil || *rows[0].Drawing != "[[10,20]]" || rows[1].Drawing != nil {
+		t.Fatalf("舊資料的署名與筆畫應原樣呈現，實際前兩筆 %+v", rows[:2])
 	}
 }

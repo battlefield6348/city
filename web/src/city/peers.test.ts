@@ -228,3 +228,25 @@ describe('合體報到 cb（S207）', () => {
   });
 });
 
+describe('UFO 駕駛同步 uf 與異世界蟲洞漂浮同步 vd', () => {
+  it('正確解析 UFO 高度與白藍／紫光柱模式，以及異世界 3D 座標', () => {
+    const base = { m: 'walk', x: 10, z: -5, h: 1.2 };
+    expect(parsePeer({ ...base, uf: [14.5, 0] }, 8)?.ufo).toEqual({ y: 14.5, beam: 0 });
+    expect(parsePeer({ ...base, uf: [18.2, 1] }, 8)?.ufo).toEqual({ y: 18.2, beam: 1 });
+    expect(parsePeer({ ...base, uf: [22.0, 2] }, 8)?.ufo).toEqual({ y: 22.0, beam: 2 });
+    expect(parsePeer({ ...base, uf: [10, 9] }, 8)?.ufo).toBeUndefined();
+    expect(parsePeer({ ...base, vd: [1.5, -2.4, 8.8] }, 8)?.voidPos).toEqual({ x: 1.5, y: -2.4, z: 8.8 });
+    expect(parsePeer({ ...base, vd: [NaN, 0, 0] }, 8)?.voidPos).toBeUndefined();
+  });
+});
+
+
+describe('轟炸目標點 bt', () => {
+  it('收好的、丟壞的', async () => {
+    const { parseBarrage } = await import('./peers');
+    expect(parseBarrage([3, 1, 0, 2, 4, 0.5, 5])).toEqual({ barrage: { n: 3, pts: [[1, 0, 2], [4, 0.5, 5]] } });
+    expect(parseBarrage([3, 1, 0])).toEqual({});
+    expect(parseBarrage([3, 1, 0, NaN])).toEqual({});
+    expect(parseBarrage('x')).toEqual({});
+  });
+});

@@ -276,4 +276,27 @@ describe('爆炸的死法（2026-11-25）', () => {
     expect(wheelSlot(50 * Math.sin(a), -50 * Math.cos(a), nine)).toBe('odm');
     expect(wheelSlot(0, -50, nine)).toBe('punch');
   });
+  it('wheelSlots：巨人城（S233）只有立體機動裝置，不管是不是調查兵團角色；其他城市不變', () => {
+    expect(wheelSlots(false, true)).toEqual(['odm']);
+    expect(wheelSlots(true, true)).toEqual(['odm']);
+    expect(wheelSlot(0, -50, wheelSlots(false, true))).toBe('odm');
+    expect(wheelSlots(false, false)).toEqual(wheelSlots(false));
+  });
+  it('wheelSlots：魔法城（S229）只有魔杖一格，往哪邊都選到它', () => {
+    const one = wheelSlots(true, false, true);
+    expect(one).toEqual(['pistol']);
+    for (const [dx, dy] of [[0, -50], [50, 0], [0, 50], [-50, 0]] as const) expect(wheelSlot(dx, dy, one)).toBe('pistol');
+  });
+});
+
+describe('parseHits 魔法傷害 d', () => {
+  it('只收魔法爆炸帶的、夾在 1～武器傷害', () => {
+    const one = (h: object) => parseHits({ hit: [{ to: 1, w: 'grenade', ...h }] }, 1)[0];
+    expect(one({ k: 'spell-fire', d: 42 })?.damage).toBe(42);
+    expect(one({ k: 'spell-lightning', d: 9999 })?.damage).toBe(WEAPONS.grenade.damage);
+    expect(one({ k: 'spell-fire', d: -5 })?.damage).toBe(1);
+    expect(one({ k: 'spell-fire', d: 'x' })?.damage).toBeUndefined();
+    expect(one({ k: 'shell', d: 10 })?.damage).toBeUndefined();
+    expect(one({ d: 10 })?.damage).toBeUndefined();
+  });
 });

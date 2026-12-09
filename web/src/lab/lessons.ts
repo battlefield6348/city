@@ -1,6 +1,7 @@
 // 實驗室課程內容（S193）：團隊工作技能，一課一個主題、一步只講一件事。
 // 每一步一個完整場景（IsoScene 照 id 對應做過場），說明用短句，**粗體** 標重點；code 是這課右邊那段程式碼，hl 是這一步要反白的行（從 1 算）。
 import { HTTP_PRACTICE, LB_PRACTICE, type Practice } from './practice';
+import { AI_CHAPTERS } from './aiExplorer/lessons';
 import type { AnyScene, Block, Link, TableRow, TableScene, Tag, UrlScene, Zone } from './iso';
 
 export type StepKind = 'concept' | 'step' | 'tip';
@@ -8,7 +9,7 @@ export const STEP_KIND_LABEL: Record<StepKind, string> = { concept: '觀念', st
 
 export interface Step {
   title: string;
-  kind: StepKind;
+  kind?: StepKind; // 第六章照原教材，沒有觀念／步驟／注意的分類
   text: string[];
   scene: AnyScene;
   hl?: number[];
@@ -26,8 +27,12 @@ export interface Lesson {
   statsTitle: string;
   steps: Step[]; // 空的＝準備中
   practice?: Practice; // 看完課的練習（問答＋模擬終端機，使用者 2026-12-01）
+  tag?: string; // 第六章：原教材課名旁的標籤（公開研究、團隊專案、示範情境）
+  tagTeam?: boolean; // 標籤是團隊專案（原教材用另一個顏色）
 }
-export interface Chapter { id: string; title: string; lessons: Lesson[] }
+export interface LessonGroup { id: string; title: string; lessons: Lesson[] }
+/** groups：章底下再分可收合的主題（第六章 AI技術，使用者 2026-12-08），lessons 仍是整章照順序的全部課；plain：章名不加編號、課不顯示分享編號、不打看完的勾（使用者 2026-12-08）。 */
+export interface Chapter { id: string; title: string; lessons: Lesson[]; groups?: LessonGroup[]; plain?: boolean }
 
 const blk = (id: string, x: number, y: number, more: Partial<Block> = {}): Block => ({ id, x, y, ...more });
 const lnk = (from: string, to: string, more: Partial<Link> = {}): Link => ({ id: `${from}-${to}`, from, to, ...more });
@@ -1074,6 +1079,8 @@ export const COURSE: Chapter[] = [
     soon('auth', 11, '後端+前端', '認證與 API 安全：JWT 登入、API key 與常見坑'),
   ] },
   { id: 'team', title: '團隊協作', lessons: [scrum, scrumTeams, largeScale] },
+  // 第六章起（使用者 2026-12-08）：AI Team 分享「以醫療案例認識 AI 技術」一個單元一章，內容照原教材（aiExplorer/）
+  ...AI_CHAPTERS,
 ];
 
 export const LESSONS: Lesson[] = COURSE.flatMap((c) => c.lessons);

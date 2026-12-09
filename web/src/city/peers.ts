@@ -41,6 +41,9 @@ export interface PeerState {
   variant: number; // 開哪款車
   avatar: Avatar | null; // null：用帳號 id 輪流的那個
   scout?: boolean; // 一直穿調查兵團衣服（S197，選了調查兵團角色的人送 sc: 1）
+  disguise?: string; // 變身（S229 C）冒用的名字，'' 是變成居民（不畫名牌）
+  barrage?: { n: number; pts: [number, number, number][] }; // 星光轟炸這一輪真的射向哪幾點（bt：[輪號, x,y,z…]，最多 4 點）
+  magic?: number; // 魔法城（S229）：位元 1 絕對防禦開著、2 星光轟炸中（mg）
   combiner?: { role: Role; go: number | null }; // 合體機器人報到（S207，cb）：站哪座出擊平台、出擊時間
   pig?: PigFormKind; // /pig 變身大豬（S199，走路時送 pg: 1~13）
   pigPose?: PigPostureKind; // 水豬水窪（1）／木頭豬坐下長葉（2）
@@ -68,6 +71,8 @@ export interface PeerState {
   shove: { side: number; age: number } | null; // 正在被夜店保鏢推（S195，ob；哪個保鏢、推了幾秒），別人照它播保鏢動作
   titan: boolean; // 變身的是巨人不是怪獸（S188，kt: 1；kb 是蒸氣爆發的中心）
   npc: NpcKaiju | null; // 他召喚的電腦怪獸（S129，nk；不論他自己在做什麼）
+  ufo?: { y: number; beam: 0 | 1 | 2 }; // 正在駕駛 UFO（uf：[世界高度 y, 0=無光柱 / 1=白藍吸人光柱 / 2=PPP 強烈紫光]）
+  voidPos?: { x: number; y: number; z: number }; // 正在異世界無重力垃圾場漂浮（vd：[x, y, z]）
 }
 
 /** 電腦控制的怪獸（S129）：召喚的人的分頁算好送出來的樣子。 */
@@ -103,6 +108,9 @@ export interface PeerWire {
   v?: number;
   a?: Avatar;
   sc?: 1; // 一直穿調查兵團衣服（S197）
+  bt?: unknown;
+  dg?: unknown;
+  mg?: number; // 魔法：位元 1 護盾、2 轟炸（S229）
   cb?: number[]; // 合體機器人報到（S207）：[角色 0 頭胸／1 手／2 腳, 出擊時間毫秒]
   pg?: PigWireCode; // /pig 變身大豬（1~13 種款式）
   ih?: number[]; // 病毒豬感染的居民編號（最多 MAX_HORDE）
@@ -123,6 +131,8 @@ export interface PeerWire {
   rt?: RiteWire; // 參拜動作（S38）：[動作, 開始的電腦時間（毫秒）, 種子, 拜幾拜]，只在走路時送
   ws?: number; // 通緝幾顆星：開車、開飛的、當乘客時才送（同車的人當共犯跟著通緝）
   ob?: ShoveWire; // 被夜店保鏢推（S195）：[哪個保鏢, 推了幾毫秒]，只在走路時送
+  uf?: [number, 0 | 1 | 2]; // 駕駛 UFO 多人同步：[世界高度 y, 0=無光柱 / 1=白藍光柱 / 2=PPP 紫光]
+  vd?: [number, number, number]; // 異世界無重力垃圾場多人同步：[x, y, z]
 }
 
 export const SEND_EVERY = 0.1; // 走路、開車時多久送一次（秒）
@@ -204,6 +214,9 @@ export function parsePeer(data: unknown, variants: number): PeerState | null {
     variant: typeof v === 'number' && Number.isInteger(v) && v >= 0 && v < (d.m === 'boat' ? BOAT_FLEET.length : variants) ? v : 0, // 開船時是泊位船號
     avatar,
     ...(d.sc === 1 ? { scout: true } : {}),
+    ...parseBarrage(d.bt),
+    ...(typeof d.dg === 'string' && d.dg.length <= 40 ? { disguise: d.dg } : {}),
+    ...(Number.isInteger(d.mg) && (d.mg as number) > 0 && (d.mg as number) < 4 ? { magic: d.mg as number } : {}),
     ...(d.m === 'walk' && parsePigKind(d.pg) ? { pig: parsePigKind(d.pg) } : {}),
     ...(d.m === 'walk' && typeof d.pp === 'number' && d.pp >= 1 && d.pp <= 8 && Number.isInteger(d.pp)
       ? { pigPose: (['puddle', 'woodsit', 'lazysleep', 'chant', 'rage', 'swear', 'stand', 'mist'] as const)[d.pp - 1] }
@@ -227,7 +240,13 @@ export function parsePeer(data: unknown, variants: number): PeerState | null {
     rite: d.m === 'walk' ? parseRite(d.rt) : null,
     shove: d.m === 'walk' ? parseShove(d.ob) : null,
     stars: int(d.ws, 0, MAX_STARS) ? d.ws : 0,
-    ...(d.m === 'boat' && finite(d.tt) && d.tt >= 0 && d.tt <= TITANIC_END ? { titanic: d.tt } : {})
+    ...(d.m === 'boat' && finite(d.tt) && d.tt >= 0 && d.tt <= TITANIC_END ? { titanic: d.tt } : {}),
+    ...(d.m === 'walk' && Array.isArray(d.uf) && d.uf.length === 2 && finite(d.uf[0]) && (d.uf[1] === 0 || d.uf[1] === 1 || d.uf[1] === 2)
+      ? { ufo: { y: Math.min(Math.max(d.uf[0], -10), 220), beam: d.uf[1] as 0 | 1 | 2 } }
+      : {}),
+    ...(d.m === 'walk' && Array.isArray(d.vd) && d.vd.length === 3 && d.vd.every((n) => finite(n) && Math.abs(n) <= MAX_COORD)
+      ? { voidPos: { x: d.vd[0], y: d.vd[1], z: d.vd[2] } }
+      : {})
   };
 }
 
@@ -286,4 +305,12 @@ export function packNpcKaiju(k: NpcKaiju): number[] {
   const out = [r2(k.x), r2(k.z), r2(k.heading), Math.ceil(k.left), Math.round(k.hp)];
   const all = k.breath ? [...out, r2(k.breath.x), r2(k.breath.y), r2(k.breath.z)] : out;
   return k.titan ? [...all, 1] : all;
+}
+
+/** 別人轟炸這一輪的目標點（S229）：壞掉就當沒有。 */
+export function parseBarrage(bt: unknown): { barrage?: { n: number; pts: [number, number, number][] } } {
+  if (!Array.isArray(bt) || bt.length < 4 || bt.length > 13 || (bt.length - 1) % 3 !== 0 || !bt.every((v) => typeof v === 'number' && Number.isFinite(v) && Math.abs(v) <= MAX_COORD)) return {};
+  const pts: [number, number, number][] = [];
+  for (let i = 1; i < bt.length; i += 3) pts.push([bt[i], bt[i + 1], bt[i + 2]]);
+  return { barrage: { n: bt[0], pts } };
 }

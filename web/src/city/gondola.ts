@@ -193,3 +193,16 @@ export function openCabinAt(g: Gondola, now: number, i: 0 | 1) {
   }
   return null;
 }
+
+/** Choose a ride only when the start and destination are nearest to opposite exits. */
+export function gondolaMapRoute(gondola: Gondola, origin: Point, destination: Point) {
+  const closest = (point: Point): 0 | 1 => {
+    const [a, b] = gondola.stops.map(({ exit }) => Math.hypot(exit.x - point.x, exit.z - point.z));
+    return a! <= b! ? 0 : 1;
+  };
+  const from = closest(origin);
+  const to = closest(destination);
+  if (from === to) return null;
+  const points = from === 0 ? gondola.poles : [...gondola.poles].reverse();
+  return { from, to, points, start: gondola.stops[from].exit, end: gondola.stops[to].exit };
+}

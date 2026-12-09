@@ -74,7 +74,13 @@ const RULES: Rule[] = [
     name: '頁面標題要用 <PageHeading>（標題一行、說明在下一行、按鈕靠右）',
     pattern: /<h2[\s>]/,
     fix: '改用 <page-heading title="…">說明<template #actions>按鈕</template></page-heading>（components/PageHeading.vue），看板、Backlog、單的標題排法與間距才會一致',
-    allowedIn: { 'components/PageHeading.vue': '共用元件本身' },
+    allowedIn: {
+      'components/PageHeading.vue': '共用元件本身',
+      'city/CityCookingHud.vue': '城市烹飪結算卡片標題',
+      'city/CityDoraemonModal.vue': '城市玩法對話框標題',
+      'city/CityOffboardingScroll.vue': '住家互動卷軸的內容標題',
+      'guild/ui.ts': '城市冒險者公會面板內的信件標題'
+    },
     baseline: ['views/MembersView.vue', 'views/TokensView.vue']
   },
   {

@@ -2,13 +2,13 @@
 // 城市左下角的小地圖（S34）：以人為中心、跟著轉；底圖與標記畫法跟全螢幕地圖共用（mapDraw.ts）
 import { computed, onBeforeUnmount, onMounted, ref } from 'vue';
 
-import type { CityScene } from './CityScene';
+import { mapRenderSnapshot, type MapRenderSource } from './mapRenderSnapshot';
 import type { CityLayout } from './layout';
 import { MAP_OUTSIDE, TASK, outerBase, paintBase, peerDot, placePin, pulseRing, selfIcon, taskFrame, type MapBase } from './mapDraw';
 import { MAP_RADIUS_DRIVE, MAP_RADIUS_WALK, toEdge, toMap } from './minimap';
 
 const props = defineProps<{
-  scene: CityScene | null;
+  scene: MapRenderSource | null;
   layout: CityLayout;
   // 跟全螢幕地圖共用的底圖（CityView 算一次）
   base: MapBase;
@@ -34,10 +34,12 @@ function frame(now: number) {
   raf = requestAnimationFrame(frame);
   const dt = last ? Math.min((now - last) / 1000, 0.1) : 0;
   last = now;
-  const view = props.scene?.mapView() ?? null;
+  const scene = props.scene;
+  const view = scene?.mapView() ?? null;
   visible.value = !!view;
   const el = canvas.value;
   if (!view || !el) return;
+  const { world, peers, spots } = mapRenderSnapshot(scene, view);
   const want = view.driving ? MAP_RADIUS_DRIVE : MAP_RADIUS_WALK;
   radius += (want - radius) * Math.min(1, dt * ZOOM_RATE);
   const v = { x: view.x, z: view.z, heading: view.heading, scale: R / radius };
@@ -55,7 +57,7 @@ function frame(now: number) {
   ctx.clip();
   ctx.fillStyle = MAP_OUTSIDE;
   ctx.fillRect(0, 0, SIZE, SIZE);
-  paintBase(ctx, props.base, v, dpr, R, R, outerBase(props.scene?.mapWorld() ?? null));
+  paintBase(ctx, props.base, v, dpr, R, R, outerBase(world));
 
   const arrows: { x: number; y: number; angle: number; on: boolean }[] = [];
   // 標記的那張在地圖像素上的位置（範圍外是邊緣箭頭的位置），最後畫擴散的圈
@@ -73,11 +75,10 @@ function frame(now: number) {
 
   // 以下是地圖像素座標
   ctx.setTransform(dpr, 0, 0, dpr, dpr * R, dpr * R);
-  for (const p of props.scene!.peerDots()) {
+  for (const p of peers) {
     const m = toMap(p, v);
     if (!toEdge(m, R - 3)) peerDot(ctx, m.x, m.y);
   }
-  const spots = props.scene?.specialSpots();
   if (spots?.home) {
     const hm = toMap(spots.home, v);
     if (!toEdge(hm, R - 10)) placePin(ctx, hm.x, hm.y, '🏠住家', '#14532d', '#4ade80', '#ecfdf5');

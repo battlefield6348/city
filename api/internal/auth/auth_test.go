@@ -333,3 +333,29 @@ func TestTitanSlayerAvatar(t *testing.T) {
 		t.Fatalf("不認得的角色照樣 400，實際 %d", w.Code)
 	}
 }
+
+// 調查兵團制服開關（S237）：沒砍過巨人不能打開（403，關掉可以）；砍過之後打開，/me 帶 scout_uniform；沒送欄位 400
+func TestScoutUniform(t *testing.T) {
+	e := setup(t)
+	e.seedUser("alice", "correct-horse", user.RoleMember, true)
+	token := e.login("alice", "correct-horse")
+
+	if w := e.do("PUT", "/api/me/scout-uniform", token, map[string]any{"scout_uniform": true}); w.Code != http.StatusForbidden {
+		t.Fatalf("沒砍過巨人打開制服應回 403，實際 %d: %s", w.Code, w.Body)
+	}
+	if w := e.do("PUT", "/api/me/scout-uniform", token, map[string]any{"scout_uniform": false}); w.Code != http.StatusOK {
+		t.Fatalf("關掉制服不用解鎖，實際 %d: %s", w.Code, w.Body)
+	}
+	if w := e.do("PUT", "/api/me/scout-uniform", token, map[string]any{}); w.Code != http.StatusBadRequest {
+		t.Fatalf("沒送欄位應回 400，實際 %d", w.Code)
+	}
+	if w := e.do("POST", "/api/me/titan-slain", token, nil); w.Code != http.StatusOK {
+		t.Fatalf("記下砍倒巨人失敗 %d", w.Code)
+	}
+	if w := e.do("PUT", "/api/me/scout-uniform", token, map[string]any{"scout_uniform": true}); w.Code != http.StatusOK || !strings.Contains(w.Body.String(), `"scout_uniform":true`) {
+		t.Fatalf("砍過巨人打開制服應回 200 並帶 true，實際 %d: %s", w.Code, w.Body)
+	}
+	if w := e.do("GET", "/api/me", token, nil); !strings.Contains(w.Body.String(), `"scout_uniform":true`) {
+		t.Fatalf("/me 應帶 scout_uniform true: %s", w.Body)
+	}
+}

@@ -6,7 +6,7 @@ type V3 = { x: number; y: number; z: number };
 
 export const CYBER_LABELS: Record<Weapon, string> = {
   punch: '義體重拳',
-  knife: '能量臂刃',
+  knife: '烈焰武士刀',
   pistol: '雷射手槍',
   rifle: '智慧追蹤步槍',
   sniper: '磁軌砲',

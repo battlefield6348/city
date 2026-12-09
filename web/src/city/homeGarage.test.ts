@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { homeAt, homeLevelBoxes, onHome, HOME_STORY, HOME_EAST } from './costco';
+import { homeAt, homeFloorY, homeLevelBoxes, onHome, HOME_STORY, HOME_EAST } from './costco';
 import { carBox, CAR_HALF_LEN, CAR_HALF_W } from './drive';
 import { garageGateBoxes, nearGarageGate, parkedOnGate, stepGarage } from './homeGarage';
 import { PLAYER_RADIUS, type Box } from './walk';
@@ -42,20 +42,30 @@ describe('S172 二樓通行', () => {
     const boxes = homeLevelBoxes(home, HOME_STORY, PLAYER_RADIUS);
     const covers = (b: Box, x: number, z: number) => x >= b.minX && x <= b.maxX && z >= b.minZ && z <= b.maxZ;
     // 用實際角色半徑在二樓走網格，避免只驗門洞中心而漏掉沿路被家具截斷。
-    const queue: [number, number][] = [[-220, -45]];
+    const step = 5;
+    const grid = (v: number) => Math.round(v * 100 / step) * step;
+    const queue: [number, number][] = [[grid((home.stair.x0 + home.stair.x1) / 2), grid(home.stair.z0) - step]];
     const reached = new Set<string>();
     while (queue.length) {
       const [ix, iz] = queue.shift()!;
       const key = `${ix},${iz}`;
       if (reached.has(key)) continue;
       const x = ix / 100, z = iz / 100;
-      if (x < -2.8 || x > 2.95 + HOME_EAST || z < -2.2 || z > -0.4) continue;
-      if (boxes.some(b => covers(b, home.center.x + x, home.center.z + z))) continue;
+      const p = { x: home.center.x + x, z: home.center.z + z };
+      if (p.x < home.box.minX + PLAYER_RADIUS || p.x > home.box.maxX - PLAYER_RADIUS ||
+          p.z < home.box.minZ + PLAYER_RADIUS || p.z > home.box.maxZ - PLAYER_RADIUS) continue;
+      if (homeFloorY(home, p, HOME_STORY) !== HOME_STORY || boxes.some(b => covers(b, p.x, p.z))) continue;
       reached.add(key);
-      for (const [dx, dz] of [[5, 0], [-5, 0], [0, 5], [0, -5]]) queue.push([ix + dx!, iz + dz!]);
+      queue.push([ix + step, iz], [ix - step, iz], [ix, iz + step], [ix, iz - step]);
     }
-    for (const [x, z] of [[-1.5, -1.4], [1.05, -1.25], [0.1, -1.45], [2.35 + HOME_EAST, -1.45]]) {
-      expect(reached.has(`${Math.round(x! * 100)},${Math.round(z! * 100)}`), `房間落點 ${x},${z} 可達`).toBe(true);
+    const destinations = [
+      { room: '書房椅', x: home.studyChairSpot.x - home.center.x, z: home.studyChairSpot.z - home.center.z },
+      { room: '床邊', x: 1.05, z: -1.25 },
+      { room: '更衣室', x: 0.1, z: -1.45 },
+      { room: '主浴', x: 2.35 + HOME_EAST, z: -1.45 }
+    ];
+    for (const { room, x, z } of destinations) {
+      expect(reached.has(`${grid(x)},${grid(z)}`), `${room}可從樓梯平台走到`).toBe(true);
     }
   });
 });
