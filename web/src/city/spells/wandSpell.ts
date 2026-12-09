@@ -41,7 +41,7 @@ export const FIRE_SECONDS = 5; // 火焰：地上留火幾秒
 export const FIRE_TICK = 1; // 火焰：每幾秒燒一次
 export const TORNADO_RANGE = 14; // 旋風：沿準心方向走多遠
 export const HEAL_AMOUNT = 35; // 治癒：範圍內每個玩家回多少血（MAX_HP 100）
-export const SHIELD_SECONDS = [3, 6] as const; // 護盾：維持幾秒（照威力）
+export const SHIELD_SECONDS = 60; // 護盾（絕對防禦）：維持幾秒，不分威力（2026-12-09 使用者：持續一分鐘；原本照威力 3～6 秒）
 export const OWL_SECONDS = 8; // 召喚：貓頭鷹留幾秒
 export const OWL_FIRE_EVERY = 1.2; // 召喚：每隻幾秒攻擊一次
 export const OWL_RANGE = 10; // 召喚：攻擊多遠內的敵人
@@ -98,8 +98,6 @@ export function spellRadius(kind: SpellKind, power: number): number {
   const r = RADIUS[kind];
   return r ? lerp(r[0], r[1], Math.min(1, Math.max(0, power))) : 0;
 }
-/** 絕對防禦維持幾秒：照威力在 SHIELD_SECONDS 兩端之間。 */
-export const shieldSeconds = (power: number) => lerp(SHIELD_SECONDS[0], SHIELD_SECONDS[1], Math.min(1, Math.max(0, power)));
 /** 直線推多遠：威力 0～1 對應 1.4～3。 */
 export const pushDist = (power: number) => lerp(1.4, 3, Math.min(1, Math.max(0, power)));
 

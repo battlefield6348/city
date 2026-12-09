@@ -1,7 +1,7 @@
 import { onHome } from './costco';
 import { HEAT_COOL, OVERHEAT_SECONDS, PLASMA_BLAST, heatUp, seekStep, smartAim } from './cyberArms';
 import { SpellFx, SpellInk } from './spellView'; // S229 魔杖
-import { castOf, COOLDOWN, HEAL_AMOUNT, SHIELD_CENTER_Y, shieldEntry, shieldSeconds, inkStep, inReach, isSelfSpell, MAX_SPELLS, packSpell, PUSH_SECONDS as SPELL_PUSH, pushDist, pushVector, spellRadius, SPELLS, spellSize, STUN_SECONDS as SPELL_STUN, type SpellKind, type SpellShot } from './spells/wandSpell';
+import { castOf, COOLDOWN, HEAL_AMOUNT, SHIELD_CENTER_Y, SHIELD_SECONDS, shieldEntry, inkStep, inReach, isSelfSpell, MAX_SPELLS, packSpell, PUSH_SECONDS as SPELL_PUSH, pushDist, pushVector, spellRadius, SPELLS, spellSize, STUN_SECONDS as SPELL_STUN, type SpellKind, type SpellShot } from './spells/wandSpell';
 import { GUARD_BOLT, GUARD_PORTAL_SECONDS, GUARD_SPAWN_EVERY, guardsFor, guardSpawnSpot } from './magicGuards'; // S229 魔法衛兵
 import type { Point as InkPoint } from './spells/recognizer';
 import {IncidentOcclusion} from './hop/incidentOcclusion';
@@ -11779,8 +11779,8 @@ export class CityScene {
       this.selfFx(kind, at);
       const follow = () => new THREE.Vector3(this.eye.x, this.feet(), this.eye.z);
       if (this.shield) fx.endAura(this.shield.follow);
-      this.shield = { until: now + shieldSeconds(power), r: spellRadius('shield', power), follow };
-      fx.aura(follow, shieldSeconds(power), this.shield.r);
+      this.shield = { until: now + SHIELD_SECONDS, r: spellRadius('shield', power), follow };
+      fx.aura(follow, SHIELD_SECONDS, this.shield.r);
     } else this.selfFx(kind, at);
     this.events.spell?.(kind, 0);
   }
@@ -11962,9 +11962,8 @@ export class CityScene {
         const follow = () => { const p = this.peers.get(from); return p ? new THREE.Vector3(p.shown.x, this.world.groundAt(p.shown, p.state.level ?? undefined) + p.lift, p.shown.z) : null; };
         const old = this.peerShields.get(from);
         if (old) fx.endAura(old.follow);
-        const life = shieldSeconds(s.power);
-        this.peerShields.set(from, { until: performance.now() / 1000 + life, r, follow });
-        fx.aura(follow, life, r);
+        this.peerShields.set(from, { until: performance.now() / 1000 + SHIELD_SECONDS, r, follow });
+        fx.aura(follow, SHIELD_SECONDS, r);
       }
       if (s.kind !== 'heart') return this.selfFx(s.kind, at);
       this.healFx(at, r);
