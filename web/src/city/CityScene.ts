@@ -11801,8 +11801,9 @@ export class CityScene {
     for (const b of bubbles) {
       const e = shieldEntry(from, to, { x: b.c.x, y: b.c.y + SHIELD_CENTER_Y, z: b.c.z }, b.r);
       if (!e) continue;
-      const d = from.distanceTo(e as THREE.Vector3);
-      if (!best || d < best.d) best = { at: new THREE.Vector3(e.x, e.y, e.z), d };
+      const at = new THREE.Vector3(e.x, e.y, e.z);
+      const d = from.distanceTo(at);
+      if (!best || d < best.d) best = { at, d };
     }
     return best && { at: best.at, dir: to.clone().sub(from).normalize() };
   }
@@ -11814,7 +11815,7 @@ export class CityScene {
     const dir = from ? new THREE.Vector3(c.x - from.x, 0, c.z - from.z) : new THREE.Vector3(Math.random() - 0.5, 0, Math.random() - 0.5);
     if (dir.lengthSq() < 1e-6) dir.set(0, 0, 1);
     dir.normalize();
-    this.spellFx?.ward(c.clone().addScaledVector(dir, -this.shield.r), dir, 0.16);
+    this.spellFx?.ward(c.addScaledVector(dir, -this.shield.r), dir, 0.16);
   }
 
   // 傳送、護盾、召喚還沒做效果時的光效（自己與別人的）：腳下一圈擴散環加粒子
@@ -11950,8 +11951,9 @@ export class CityScene {
         const follow = () => { const p = this.peers.get(from); return p ? new THREE.Vector3(p.shown.x, this.world.groundAt(p.shown, p.state.level ?? undefined) + p.lift, p.shown.z) : null; };
         const old = this.peerShields.get(from);
         if (old) fx.endAura(old.follow);
-        this.peerShields.set(from, { until: performance.now() / 1000 + shieldSeconds(s.power), r: spellRadius('shield', s.power), follow });
-        fx.aura(follow, shieldSeconds(s.power), spellRadius('shield', s.power));
+        const life = shieldSeconds(s.power);
+        this.peerShields.set(from, { until: performance.now() / 1000 + life, r, follow });
+        fx.aura(follow, life, r);
       }
       if (s.kind !== 'heart') return this.selfFx(s.kind, at);
       this.healFx(at, r);
