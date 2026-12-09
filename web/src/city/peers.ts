@@ -41,6 +41,7 @@ export interface PeerState {
   variant: number; // 開哪款車
   avatar: Avatar | null; // null：用帳號 id 輪流的那個
   scout?: boolean; // 一直穿調查兵團衣服（S197，選了調查兵團角色的人送 sc: 1）
+  barrage?: { n: number; pts: [number, number, number][] }; // 星光轟炸這一輪真的射向哪幾點（bt：[輪號, x,y,z…]，最多 4 點）
   magic?: number; // 魔法城（S229）：位元 1 絕對防禦開著、2 星光轟炸中（mg）
   combiner?: { role: Role; go: number | null }; // 合體機器人報到（S207，cb）：站哪座出擊平台、出擊時間
   pig?: PigFormKind; // /pig 變身大豬（S199，走路時送 pg: 1~13）
@@ -106,6 +107,7 @@ export interface PeerWire {
   v?: number;
   a?: Avatar;
   sc?: 1; // 一直穿調查兵團衣服（S197）
+  bt?: unknown;
   mg?: number; // 魔法：位元 1 護盾、2 轟炸（S229）
   cb?: number[]; // 合體機器人報到（S207）：[角色 0 頭胸／1 手／2 腳, 出擊時間毫秒]
   pg?: PigWireCode; // /pig 變身大豬（1~13 種款式）
@@ -210,6 +212,7 @@ export function parsePeer(data: unknown, variants: number): PeerState | null {
     variant: typeof v === 'number' && Number.isInteger(v) && v >= 0 && v < (d.m === 'boat' ? BOAT_FLEET.length : variants) ? v : 0, // 開船時是泊位船號
     avatar,
     ...(d.sc === 1 ? { scout: true } : {}),
+    ...parseBarrage(d.bt),
     ...(Number.isInteger(d.mg) && (d.mg as number) > 0 && (d.mg as number) < 4 ? { magic: d.mg as number } : {}),
     ...(d.m === 'walk' && parsePigKind(d.pg) ? { pig: parsePigKind(d.pg) } : {}),
     ...(d.m === 'walk' && typeof d.pp === 'number' && d.pp >= 1 && d.pp <= 8 && Number.isInteger(d.pp)
@@ -299,4 +302,12 @@ export function packNpcKaiju(k: NpcKaiju): number[] {
   const out = [r2(k.x), r2(k.z), r2(k.heading), Math.ceil(k.left), Math.round(k.hp)];
   const all = k.breath ? [...out, r2(k.breath.x), r2(k.breath.y), r2(k.breath.z)] : out;
   return k.titan ? [...all, 1] : all;
+}
+
+/** 別人轟炸這一輪的目標點（S229）：壞掉就當沒有。 */
+export function parseBarrage(bt: unknown): { barrage?: { n: number; pts: [number, number, number][] } } {
+  if (!Array.isArray(bt) || bt.length < 4 || bt.length > 13 || (bt.length - 1) % 3 !== 0 || !bt.every((v) => typeof v === 'number' && Number.isFinite(v) && Math.abs(v) <= MAX_COORD)) return {};
+  const pts: [number, number, number][] = [];
+  for (let i = 1; i < bt.length; i += 3) pts.push([bt[i], bt[i + 1], bt[i + 2]]);
+  return { barrage: { n: bt[0], pts } };
 }

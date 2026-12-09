@@ -240,3 +240,13 @@ describe('UFO 駕駛同步 uf 與異世界蟲洞漂浮同步 vd', () => {
   });
 });
 
+
+describe('轟炸目標點 bt', () => {
+  it('收好的、丟壞的', async () => {
+    const { parseBarrage } = await import('./peers');
+    expect(parseBarrage([3, 1, 0, 2, 4, 0.5, 5])).toEqual({ barrage: { n: 3, pts: [[1, 0, 2], [4, 0.5, 5]] } });
+    expect(parseBarrage([3, 1, 0])).toEqual({});
+    expect(parseBarrage([3, 1, 0, NaN])).toEqual({});
+    expect(parseBarrage('x')).toEqual({});
+  });
+});

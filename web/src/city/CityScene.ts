@@ -2967,6 +2967,7 @@ export class CityScene {
     if (this.npc) w.nk = packNpcKaiju(this.npcWire());
     if (w.m === 'walk' && this.claw && this.claw.until > Date.now()) w.kc = [Math.round(this.claw.x * 100) / 100, Math.round(this.claw.y * 100) / 100, Math.round(this.claw.z * 100) / 100, this.claw.seq]; // 怪獸近身攻擊（S207）
     if (w.m === 'walk' && this.cbRole) w.cb = packCombiner(this.cbRole, this.cbGo); // 合體出擊報到（S207）
+    if (this.barrageSent && this.barrage) w.bt = [this.barrageSent.n, ...this.barrageSent.pts.flat().map((v) => Math.round(v * 100) / 100)]; // 這輪真的射向哪：別人照它畫（2026-12-09 使用者：別人看到在打他、其實在打魔法兵）
     if ((w.m === 'walk' || this.onBroom) && this.magicBits()) w.mg = this.magicBits(); // 騎掃帚也送（2026-12-09 使用者：騎上掃帚別人就看不到轟炸） // 魔法城：護盾、轟炸開著（S229）
     if (this.scoutUniform) w.sc = 1; // 選了調查兵團角色：別人也畫成一直穿制服（S197）
     if (w.m === 'walk' && this.pigForm) {
@@ -11905,6 +11906,7 @@ export class CityScene {
   private manaUsedAt = -Infinity;
   private manaShown = '';
   private barrage: { next: number } | null = null;
+  private barrageSent: { n: number; pts: [number, number, number][] } | null = null; // 上一輪射向哪（送給別人畫）
   private barrageDue = new Map<number, number>(); // 別人：累積還沒送的傷害（每 BARRAGE_FLUSH 合成一下）
   private barrageRes = new Map<number, number>(); // 居民：累積到 BARRAGE_DOWN 倒地
   private barrageFlushAt = 0;
@@ -11934,6 +11936,20 @@ export class CityScene {
   private magicFeet() {
     const h = this.onBroom ? this.heli?.state : null;
     return h ? new THREE.Vector3(h.x, h.y, h.z) : new THREE.Vector3(this.eye.x, this.feet(), this.eye.z);
+  }
+  // 別人轟炸的目標點：旁邊 1.2 內最近的自己、別人、居民、魔法兵（誰的都算）就追著它，沒有就打那一點
+  private trackNear(x: number, y: number, z: number, shooter: number) {
+    type P = { x: number; y: number; z: number };
+    const cands: (() => P | null)[] = [];
+    if (this.mode === 'walk' && this.dead === null) cands.push(() => (this.dead === null ? this.magicFeet() : null));
+    for (const [oid] of this.peers) if (oid !== shooter) cands.push(() => { const o = this.peers.get(oid); return o ? { x: o.shown.x, y: this.world.groundAt(o.shown, o.state.level ?? undefined) + o.lift, z: o.shown.z } : null; });
+    for (const r of this.residentTargets()) cands.push(() => this.residentTargets().find((q) => q.id === r.id) ?? null);
+    for (const c of this.copTargets()) cands.push(() => this.copTargets().find((q) => q.id === c.id) ?? null);
+    for (const c of this.peerCopTargets()) cands.push(() => this.peerCopTargets().find((q) => q.owner === c.owner && q.cop === c.cop) ?? null);
+    let best: (() => P | null) | null = null;
+    let bestD = 1.2;
+    for (const f of cands) { const q = f(); const d = q ? Math.hypot(q.x - x, q.z - z) : Infinity; if (d < bestD) (bestD = d, best = f); }
+    return best ?? (() => ({ x, y, z }));
   }
   /** 線上的魔法位元（S229）：1 護盾、2 轟炸。 */
   private magicBits() {
@@ -11970,31 +11986,31 @@ export class CityScene {
           if (d >= WEAPONS.pistol.damage) (this.barragePeerCop.delete(key), this.hitPeerPolice(c.owner, 'cop', c.cop, 'pistol')); else this.barragePeerCop.set(key, d);
         } });
       }
+      const pts: [number, number, number][] = [];
       let left = BARRAGE_PER_TICK; // 一輪最多幾發：目標多時不會一下就把魔力射光（2026-12-09 使用者）
       for (const t of targets) {
         if (Math.hypot(t.x - me.x, t.z - me.z) > BARRAGE_RANGE) continue;
         for (let i = barrageBeams(Math.random()); i > 0 && left > 0 && this.mana >= 1; i--, left--) {
           this.spendMana(1);
           this.barrageBeam(me, t.pos, t.hit);
+          pts.push([t.x, t.y, t.z]);
         }
         if (this.mana < 1) break;
       }
+      if (pts.length) this.barrageSent = { n: ((this.barrageSent?.n ?? 0) + 1) % 1000, pts };
     }
     if (now >= this.barrageFlushAt) {
       this.barrageFlushAt = now + BARRAGE_FLUSH;
       for (const [to, d] of this.barrageDue) this.hits.push({ to, w: 'grenade', k: 'spell-barrage', d });
       this.barrageDue.clear();
     }
-    // 別人的轟炸：照他的位置每輪往附近的人（含自己）、居民畫光束；傷害由他送
+    // 別人的轟炸：照他送的這一輪目標點（bt）畫，目標點旁 1.2 內有人、居民、魔法兵就追著它；傷害由他送
     for (const [id, p] of peerBarrage) {
-      if ((this.peerBarrageAt.get(id) ?? 0) > now) continue;
-      this.peerBarrageAt.set(id, now + BARRAGE_TICK);
+      const bt = p.state.barrage;
+      if (!bt || this.peerBarrageAt.get(id) === bt.n) continue;
+      this.peerBarrageAt.set(id, bt.n);
       const from = new THREE.Vector3(p.shown.x, this.world.groundAt(p.shown, p.state.level ?? undefined) + p.lift, p.shown.z);
-      type P = { x: number; y: number; z: number };
-      const near: (() => P | null)[] = this.residentTargets().map((r) => () => this.residentTargets().find((q) => q.id === r.id) ?? null);
-      if (this.mode === 'walk' && this.dead === null) near.push(() => (this.dead === null ? this.magicFeet() : null));
-      for (const [oid] of this.fighters()) if (oid !== id) near.push(() => { const o = this.peers.get(oid); return o ? { x: o.shown.x, y: this.world.groundAt(o.shown, o.state.level ?? undefined) + o.lift, z: o.shown.z } : null; });
-      for (const pos of near) { const t = pos(); if (t && Math.hypot(t.x - from.x, t.z - from.z) <= BARRAGE_RANGE) for (let i = barrageBeams(Math.random()); i > 0; i--) this.barrageBeam(from, pos, null); }
+      for (const [x, y, z] of bt.pts) this.barrageBeam(from, this.trackNear(x, y, z, id), null);
     }
     for (const id of this.peerBarrageAt.keys()) if (!peerBarrage.some(([pid]) => pid === id)) this.peerBarrageAt.delete(id);
     this.emitMana();
