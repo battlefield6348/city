@@ -689,6 +689,7 @@ const spellCast = ref<{ n: number; text: string; cool: boolean } | null>(null);
 const healUntil = ref(0);
 const healLeft = ref(0);
 let healTimer: ReturnType<typeof setInterval> | null = null;
+const mana = ref({ pct: 100, shield: false, barrage: false }); // 魔法城魔力（S229）
 function onSpell(kind: SpellKind, left: number) {
   const label = kind === 'tap' ? '' : left > 0 ? `${SPELLS[kind].label}冷卻中 ${left} 秒` : SPELLS[kind].label;
   if (label) spellCast.value = { n: (spellCast.value?.n ?? 0) + 1, text: label, cool: left > 0 };
@@ -901,6 +902,7 @@ onMounted(async () => {
     scope: (on) => (scoped.value = on),
     hitMarker: (kill) => (hitMark.value = { n: hitMark.value.n + 1, kill }),
     spell: onSpell,
+    mana: (pct: number, shield: boolean, barrage: boolean) => (mana.value = { pct, shield, barrage }),
     charge: power => { grenadeCharge.value = power; },
     weapon: (w, a, re) => {
       weapon.value = w;
@@ -2205,7 +2207,7 @@ onBeforeUnmount(offChange);
             <template v-if="cookView" /><!-- 料理中按鍵說明在料理 HUD 右側，頂端這條會被訂單票蓋住 -->
             <span v-else-if="!cityTheme.broom && (view2d || viewRetro || retroLabOn)" class="walk-hint">WASD／方向鍵移動 · Shift 跑步 · 滾輪 縮放 · F 上下車 · 按住 C 叫車輪盤 · R 電梯／換彈 · T 手機 · M 地圖 · 左鍵 朝滑鼠攻擊 · 按住 Tab 換武器 · E 開滑鼠指的工單 · Enter 聊天 · 按住 Alt 標記（G 問號 · B 前往這裡）</span>
             <!-- S229 魔法城：只有魔杖，右鍵是畫符 -->
-            <span v-else-if="cityTheme.wand" class="walk-hint">WASD／方向鍵移動 · Shift 跑步 · 空白鍵 跳 · 按住 C 召喚掃把 · V 切換視角 · 左鍵 光彈 · 按住右鍵畫符、放開施法（直線推飛 · 菱形冰凍 · 閃電落雷 · 三角爆炸 · 愛心治癒 · 盾牌絕對防禦） · T 手機 · M 地圖 · E 開對到的工單 · Enter 聊天 · Esc 放開滑鼠</span>
+            <span v-else-if="cityTheme.wand" class="walk-hint">WASD／方向鍵移動 · Shift 跑步 · 空白鍵 跳 · 按住 C 召喚掃把 · V 切換視角 · 左鍵 光彈 · 按住右鍵畫符、放開施法（直線推飛 · 菱形冰凍 · 閃電落雷 · 三角爆炸 · 愛心治癒 · 盾牌絕對防禦 · 星星轟炸，再畫一次停） · T 手機 · M 地圖 · E 開對到的工單 · Enter 聊天 · Esc 放開滑鼠</span>
             <span v-else class="walk-hint">WASD／方向鍵移動 · Shift 跑步 · 空白鍵 跳 · V 切換視角 · F 上下車 · 按住 C 叫車輪盤 · R 電梯／換彈 · T 手機 · M 地圖 · 左鍵 攻擊 · 按住 Tab 換武器 · 右鍵 狙擊鏡 · E 開對到的工單 · Enter 聊天 · 按住 Alt 標記（G 問號 · B 前往這裡） · Esc 放開滑鼠</span>
             <n-button v-if="!cookView" :theme-overrides="cityButtonTheme" size="small" data-testid="walk-exit" @click="exitWalk">回到俯瞰（Q）</n-button>
           </template>
@@ -2425,7 +2427,7 @@ onBeforeUnmount(offChange);
         <div v-if="cityMode === 'walk' && !rebuildHud && !kaiju?.mine && !dead && !cookView && (!piloting || inCar || broomActive) && weapon !== 'punch'" class="weapon-label" data-testid="city-weapon">
           <template v-if="sanctuary">聖地裡武器收起來了</template>
           <template v-else-if="inOffice">OFFICE 裡武器收起來了</template>
-          <template v-else>{{ weaponLabels[weapon] }}<template v-if="cityTheme.wand"> · {{ healLeft ? `治療 ${healLeft} 秒` : '治療可用' }}</template><template v-if="isGun(weapon) && !cityTheme.wand"> · {{ reloading ? (cityTheme.neon ? '散熱中…' : '換彈匣中…') : ammoText(weapon) }}</template></template>
+          <template v-else>{{ weaponLabels[weapon] }}<template v-if="cityTheme.wand"> · {{ healLeft ? `治療 ${healLeft} 秒` : '治療可用' }} · 魔力 {{ mana.pct.toFixed(1) }}%<template v-if="mana.shield"> · 🛡 防禦中</template><template v-if="mana.barrage"> · ✦ 轟炸中</template></template><template v-if="isGun(weapon) && !cityTheme.wand"> · {{ reloading ? (cityTheme.neon ? '散熱中…' : '換彈匣中…') : ammoText(weapon) }}</template></template>
         </div>
         <div v-if="cityMode === 'walk' && locked && !dead && !sanctuary && (!piloting || inCar) && weapon === 'grenade' && !reloading && wheel === undefined" class="grenade-aim" :class="{ 'grenade-aim--car': inCar, 'grenade-aim--full': grenadeCharge !== null && grenadeCharge >= 1 }">
           <svg v-if="grenadeCharge !== null" viewBox="0 0 48 48" class="charge-ring" data-testid="grenade-charge" role="progressbar" aria-label="手榴彈投擲蓄力" :aria-valuenow="Math.round(grenadeCharge * 100)" :aria-valuemin="0" :aria-valuemax="100">

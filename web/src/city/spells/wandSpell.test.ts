@@ -145,3 +145,14 @@ describe('魔法傷害（畫越大越久越痛）', () => {
     expect(spellDamage(0.8, 1)).toBeGreaterThan(spellDamage(0.4, 1));
   });
 });
+
+describe('魔力與星光轟炸', () => {
+  it('每輪一個目標 1～3 道、擋下照傷害扣', async () => {
+    const { barrageBeams, BARRAGE_MAX_BEAMS, shieldCost } = await import('./wandSpell');
+    expect(barrageBeams(0)).toBe(1);
+    expect(barrageBeams(0.999)).toBe(BARRAGE_MAX_BEAMS);
+    expect(barrageBeams(5)).toBe(BARRAGE_MAX_BEAMS);
+    expect(shieldCost(25)).toBe(25);
+    expect(shieldCost(0)).toBe(1);
+  });
+});

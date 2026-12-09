@@ -113,6 +113,8 @@ interface Shock { obj: THREE.Mesh; age: number; r: number }
 interface Sparks { obj: THREE.Points; vel: Float32Array; age: number; life: number; gravity: number }
 interface Pillar { obj: THREE.Mesh; age: number }
 interface Ward { obj: THREE.Group; age: number; size: number }
+interface Beam { obj: THREE.Mesh; age: number }
+const BEAM_SECONDS = 0.22; // 轟炸光束留多久
 interface Aura { obj: THREE.Group; bubble: THREE.Mesh; glyphs: THREE.Group; start: number; age: number; life: number; follow: () => V3 | null }
 const PILLAR_SECONDS = 1.6; // 治療光柱
 
@@ -127,6 +129,9 @@ export class SpellFx {
   private pillars: Pillar[] = [];
   private wards: Ward[] = [];
   private auras: Aura[] = [];
+  private beams: Beam[] = [];
+  private beamGeo = new THREE.BoxGeometry(1, 1, 1).translate(0, 0, 0.5);
+  private beamMat = new THREE.MeshBasicMaterial({ color: '#e9b8ff', transparent: true, opacity: 0.9, depthWrite: false, blending: THREE.AdditiveBlending });
   private bubbleGeo = new THREE.SphereGeometry(1, 32, 20);
   private pillarGeo = new THREE.CylinderGeometry(1, 1, 1, 32, 1, true).translate(0, 0.5, 0);
   private mats = new Map<string, THREE.PointsMaterial>();
@@ -286,6 +291,18 @@ export class SpellFx {
     for (const a of this.auras) if (a.follow === follow) a.life = Math.min(a.life, a.age + AURA_FADE);
   }
 
+  /** 轟炸的一道光束（S229 星星）：從 from 直直連到 to，閃一下變細消失；共用幾何材質（每秒幾十道）。 */
+  beam(from: V3, to: V3) {
+    const len = Math.hypot(to.x - from.x, to.y - from.y, to.z - from.z);
+    if (len < 0.05) return;
+    const obj = new THREE.Mesh(this.beamGeo, this.beamMat);
+    obj.position.set(from.x, from.y, from.z);
+    obj.lookAt(to.x, to.y, to.z);
+    obj.scale.set(0.03, 0.03, len);
+    this.scene.add(obj);
+    this.beams.push({ obj, age: 0 });
+  }
+
   /** 擋下一發：在 at 彈出一面小盾、盾面朝攻擊來的方向（dir 是子彈飛的方向），噴一點火花。 */
   ward(at: V3, dir: V3, size = 0.09) {
     const obj = this.shape('shield', SHIELD_SHAPE, size, true, undefined, true);
@@ -358,6 +375,14 @@ export class SpellFx {
       if (at) r.obj.position.set(at.x, at.y + 0.04, at.z);
       if (r.age < r.life) return true;
       this.drop(r.obj);
+      return false;
+    });
+    this.beams = this.beams.filter((b) => {
+      b.age += dt;
+      const w = 0.03 * Math.max(0, 1 - b.age / BEAM_SECONDS);
+      b.obj.scale.x = b.obj.scale.y = Math.max(0.001, w);
+      if (b.age < BEAM_SECONDS) return true;
+      b.obj.removeFromParent();
       return false;
     });
     this.wards = this.wards.filter((w) => {
@@ -444,6 +469,10 @@ export class SpellFx {
 
   dispose() {
     for (const w of this.wards) this.drop(w.obj);
+    for (const b of this.beams) b.obj.removeFromParent();
+    this.beams = [];
+    this.beamGeo.dispose();
+    this.beamMat.dispose();
     for (const a of this.auras) this.dropAura(a);
     this.wards = [];
     this.auras = [];

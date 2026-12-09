@@ -14,7 +14,7 @@ S229 畫符施法的純函式核心（不碰 Three.js 物件、不碰 DOM），�
   - `toLinePositions(points, size)` 給 `THREE.Line`（連續折線）；`toSegmentPositions` 給 `THREE.LineSegments`。都是 z=0、y 翻成往上，呼叫端再把這個平面轉到朝準心。
   - 同步：`encodeStroke` 把**正規化後**的點 ×1000 取整數攤平成 `[x0, y0, x1, y1, …]`（誤差 ≤ 0.0005）；`decodeStroke` 丟掉非數字、奇數尾巴，最多收 256 點（別人的封包不可信）。
 - `testStrokes.ts`：只給測試用的假軌跡產生器（頂點抖動、逐點雜訊、旋轉、0.5～2 倍縮放、平移、亂畫）；`shapeMakers` 每種圖形一個產生器，`recognizer.test.ts` 直接用它。
-- `wandSpell.ts`：九格招式表 `SPELLS`（2026-12-08 使用者圖）、`isSelfSpell`（傳送、護盾、治癒、召喚：不發射、在自己身上生效）、冷卻 `COOLDOWN`、範圍 `RADIUS`、同步 `packSpell`／`parseSpells`（`SPELL_KINDS` 是線上索引，只往後加）。場景目前只接了推飛、冰霜、雷電、火焰爆炸、治癒、護盾，其他先只有光效（見主設計文件 S229 第 4 項收尾）。護盾（絕對防禦）：`SHIELD_SECONDS` 維持幾秒（60，不分威力）、`SHIELD_CENTER_Y` 泡泡中心離腳多高、`shieldEntry(from, to, center, r)` 一發攻擊第一次碰到泡泡的點（起點已在泡泡裡回 null），場景照它把每一發截在泡泡上。
+- `wandSpell.ts`：九格招式表 `SPELLS`（2026-12-08 使用者圖）、`isSelfSpell`（傳送、護盾、治癒、召喚：不發射、在自己身上生效）、冷卻 `COOLDOWN`、範圍 `RADIUS`、同步 `packSpell`／`parseSpells`（`SPELL_KINDS` 是線上索引，只往後加）。場景目前只接了推飛、冰霜、雷電、火焰爆炸、治癒、護盾，其他先只有光效（見主設計文件 S229 第 4 項收尾）。護盾（絕對防禦）：一直開著到魔力歸零（見下面魔力）、`SHIELD_CENTER_Y` 泡泡中心離腳多高、`shieldEntry(from, to, center, r)` 一發攻擊第一次碰到泡泡的點（起點已在泡泡裡回 null），場景照它把每一發截在泡泡上。
 
 ## 門檻怎麼調（都在 `recognizer.ts` 開頭）
 
@@ -29,3 +29,5 @@ S229 畫符施法的純函式核心（不碰 Three.js 物件、不碰 DOM），�
 一般雜訊：直線、圓、三角 100%，星 99.7%，閃電 99.5%（失敗都是 `null`、沒有互相認錯）。重雜訊（頂點抖 10%、旋轉 ±45°）：星 95.2%、閃電 96.1%，其他 100%。亂畫 96.4% 回 `null`（誤認多是閃電 2.1%）。
 
 - 魔法傷害（2026-12-09 使用者：畫越大越久傷害越高）：`spellDamage(power, seconds)` 大小與畫的秒數各佔一半，`SPELL_DMG_MIN` 20～`SPELL_DMG_MAX` 100，畫到 `DRAW_FULL_SECONDS` 3 秒算滿。只用在閃電、三角爆炸：場景 `endInk` 記按下到放開的秒數，`explode(…, how, damage)` 打給別人的 `Hit` 多帶 `d`（`combat.ts` 的 `parseHits` 只收 `spell-*` 爆炸的、夾在 1～武器傷害），自己炸到自己也照它扣。推飛、冰凍、光彈照舊。
+
+- 魔力與星光轟炸（2026-12-09 使用者）：`MANA_MAX` 1000 格（一格 0.1%）；護盾擋下一下扣 `shieldCost(傷害)`（傷害 1 點 1 格）、轟炸每道光束扣 1 格，歸零兩個都關；沒在轟炸、`MANA_IDLE` 秒沒用就回，`MANA_REFILL` 秒回滿。星星改成轟炸（`SPELLS.star.label`，沒有冷卻；護盾也拿掉冷卻）：每 `BARRAGE_TICK` 對 `BARRAGE_RANGE` 內每個目標射 `barrageBeams` 道（1～`BARRAGE_MAX_BEAMS`）、每道 `BARRAGE_DAMAGE`；打給別人的傷害每 `BARRAGE_FLUSH` 合成一下送（`k: 'spell-barrage'`、`d`，不然被收的人照手榴彈冷卻擋掉）。

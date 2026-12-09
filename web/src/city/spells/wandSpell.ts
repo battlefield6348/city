@@ -24,7 +24,7 @@ export const SPELLS: Record<SpellKind, { color: string; speed: number; size: num
   spiral: { color: '#34d399', speed: 7, size: 0.45, spin: 0, label: '旋風' },
   shield: { color: '#60a5fa', speed: 0, size: 0.45, spin: 0, label: '護盾' },
   heart: { color: '#f472b6', speed: 0, size: 0.45, spin: 0, label: '治癒' },
-  star: { color: '#c084fc', speed: 0, size: 0.45, spin: 0, label: '召喚' },
+  star: { color: '#c084fc', speed: 0, size: 0.45, spin: 0, label: '轟炸' },
   none: { color: '#e8e2ff', speed: 45, size: 0.4, spin: 2, label: '光痕' }
 };
 
@@ -41,14 +41,27 @@ export const FIRE_SECONDS = 5; // 火焰：地上留火幾秒
 export const FIRE_TICK = 1; // 火焰：每幾秒燒一次
 export const TORNADO_RANGE = 14; // 旋風：沿準心方向走多遠
 export const HEAL_AMOUNT = 35; // 治癒：範圍內每個玩家回多少血（MAX_HP 100）
-export const SHIELD_SECONDS = 60; // 護盾（絕對防禦）：維持幾秒，不分威力（2026-12-09 使用者：持續一分鐘；原本照威力 3～6 秒）
+// 魔力（2026-12-09 使用者）：一格是 0.1%，滿 MANA_MAX。護盾一直開著，擋下一下照那下的傷害扣（傷害 25 扣 2.5%）；
+// 星星轟炸每一道光束扣 1 格；歸零兩個都關。沒在轟炸、MANA_IDLE 秒沒擋東西就慢慢回，MANA_REFILL 秒回滿
+export const MANA_MAX = 1000;
+export const MANA_IDLE = 2;
+export const MANA_REFILL = 60;
+export const BARRAGE_TICK = 0.15; // 轟炸：幾秒射一輪
+export const BARRAGE_RANGE = 12; // 轟炸：打多遠內的目標
+export const BARRAGE_DAMAGE = 3; // 轟炸：一道光束的傷害（低）
+export const BARRAGE_MAX_BEAMS = 3; // 轟炸：每一輪一個目標最多被幾道同時打
+export const BARRAGE_FLUSH = 0.7; // 打給別人的傷害幾秒合成一下送（不然收的人照武器冷卻擋掉）
+/** 這一輪打 to 這個目標幾道光束（1～BARRAGE_MAX_BEAMS），rand 是 0～1。 */
+export const barrageBeams = (rand: number) => 1 + Math.min(BARRAGE_MAX_BEAMS - 1, Math.floor(Math.max(0, rand) * BARRAGE_MAX_BEAMS));
+/** 擋下 damage 的傷害扣多少魔力：傷害 1 點扣 1 格（0.1%）。 */
+export const shieldCost = (damage: number) => Math.max(1, Math.round(damage));
 export const OWL_SECONDS = 8; // 召喚：貓頭鷹留幾秒
 export const OWL_FIRE_EVERY = 1.2; // 召喚：每隻幾秒攻擊一次
 export const OWL_RANGE = 10; // 召喚：攻擊多遠內的敵人
 export const STAR_SPEED = 14; // 貓頭鷹放的追蹤小光球每秒飛多遠
 export const STAR_LIFE = 2.5; // 小光球最多飛幾秒
 /** 冷卻（秒）：沒列的沒有冷卻。冷卻中畫照樣冒小光、不生效。 */
-export const COOLDOWN: Partial<Record<SpellKind, number>> = { heart: 10, infinity: 6, shield: 12, star: 15 };
+export const COOLDOWN: Partial<Record<SpellKind, number>> = { heart: 10, infinity: 6 };
 
 // 畫筆（按住右鍵時累加滑鼠位移）
 export const INK_MIN_STEP = 2; // 位移累積到這麼多像素才記一點

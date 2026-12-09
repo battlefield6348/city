@@ -41,6 +41,7 @@ export interface PeerState {
   variant: number; // 開哪款車
   avatar: Avatar | null; // null：用帳號 id 輪流的那個
   scout?: boolean; // 一直穿調查兵團衣服（S197，選了調查兵團角色的人送 sc: 1）
+  magic?: number; // 魔法城（S229）：位元 1 絕對防禦開著、2 星光轟炸中（mg）
   combiner?: { role: Role; go: number | null }; // 合體機器人報到（S207，cb）：站哪座出擊平台、出擊時間
   pig?: PigFormKind; // /pig 變身大豬（S199，走路時送 pg: 1~13）
   pigPose?: PigPostureKind; // 水豬水窪（1）／木頭豬坐下長葉（2）
@@ -105,6 +106,7 @@ export interface PeerWire {
   v?: number;
   a?: Avatar;
   sc?: 1; // 一直穿調查兵團衣服（S197）
+  mg?: number; // 魔法：位元 1 護盾、2 轟炸（S229）
   cb?: number[]; // 合體機器人報到（S207）：[角色 0 頭胸／1 手／2 腳, 出擊時間毫秒]
   pg?: PigWireCode; // /pig 變身大豬（1~13 種款式）
   ih?: number[]; // 病毒豬感染的居民編號（最多 MAX_HORDE）
@@ -208,6 +210,7 @@ export function parsePeer(data: unknown, variants: number): PeerState | null {
     variant: typeof v === 'number' && Number.isInteger(v) && v >= 0 && v < (d.m === 'boat' ? BOAT_FLEET.length : variants) ? v : 0, // 開船時是泊位船號
     avatar,
     ...(d.sc === 1 ? { scout: true } : {}),
+    ...(Number.isInteger(d.mg) && (d.mg as number) > 0 && (d.mg as number) < 4 ? { magic: d.mg as number } : {}),
     ...(d.m === 'walk' && parsePigKind(d.pg) ? { pig: parsePigKind(d.pg) } : {}),
     ...(d.m === 'walk' && typeof d.pp === 'number' && d.pp >= 1 && d.pp <= 8 && Number.isInteger(d.pp)
       ? { pigPose: (['puddle', 'woodsit', 'lazysleep', 'chant', 'rage', 'swear', 'stand', 'mist'] as const)[d.pp - 1] }
