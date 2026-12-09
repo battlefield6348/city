@@ -1,7 +1,7 @@
 import { onHome } from './costco';
 import { HEAT_COOL, OVERHEAT_SECONDS, PLASMA_BLAST, heatUp, seekStep, smartAim } from './cyberArms';
 import { SpellFx, SpellInk } from './spellView'; // S229 魔杖
-import { castOf, COOLDOWN, HEAL_AMOUNT, SHIELD_CENTER_Y, SHIELD_SECONDS, shieldEntry, inkStep, inReach, isSelfSpell, MAX_SPELLS, packSpell, PUSH_SECONDS as SPELL_PUSH, pushDist, pushVector, spellRadius, SPELLS, spellSize, STUN_SECONDS as SPELL_STUN, type SpellKind, type SpellShot } from './spells/wandSpell';
+import { castOf, COOLDOWN, HEAL_AMOUNT, SHIELD_CENTER_Y, SHIELD_SECONDS, shieldEntry, spellDamage, inkStep, inReach, isSelfSpell, MAX_SPELLS, packSpell, PUSH_SECONDS as SPELL_PUSH, pushDist, pushVector, spellRadius, SPELLS, spellSize, STUN_SECONDS as SPELL_STUN, type SpellKind, type SpellShot } from './spells/wandSpell';
 import { GUARD_BOLT, GUARD_CAST_INTERVAL, GUARD_HIT_RADIUS, GUARD_PORTAL_SECONDS, GUARD_SPAWN_EVERY, guardHitChance, guardsFor, guardSpawnSpot } from './magicGuards'; // S229 魔法衛兵
 import type { Point as InkPoint } from './spells/recognizer';
 import {IncidentOcclusion} from './hop/incidentOcclusion';
@@ -2269,7 +2269,7 @@ export class CityScene {
   private pointerAt: { x: number; y: number } | null = null;
   private held: Held | null = null;
   // S229 魔杖：畫符中（按住右鍵，累加滑鼠位移當畫筆）、2D 光痕、飛出去的魔法、自己剛放的（送給別人）、被定身／推飛的 NPC、自己被定身到幾點（performance 秒）
-  private ink: { pts: InkPoint[]; pen: InkPoint; quat: THREE.Quaternion } | null = null;
+  private ink: { pts: InkPoint[]; pen: InkPoint; quat: THREE.Quaternion; at: number } | null = null;
   private spellReadyAt: Partial<Record<SpellKind, number>> = {}; // 有冷卻的招式（COOLDOWN）可以再放的時間（performance 秒）
   private shield: { until: number; r: number; follow: () => THREE.Vector3 } | null = null; // 自己的絕對防禦（盾牌，S229）
   private peerShields = new Map<number, { until: number; r: number; follow: () => THREE.Vector3 | null }>(); // 別人開著的絕對防禦（照他的 sp）
@@ -11475,7 +11475,7 @@ export class CityScene {
   }
 
   // 開槍（S35-3）：沿準心（鏡頭中央）射，被建築擋住就打不到；打中記進 hits（扣血由對方算）；彈匣、備彈都打完那把就沒了
-  private shoot(gun: Gun, power = 0, spell?: { kind: SpellKind; stroke: InkPoint[]; power: number; start: THREE.Vector3 | null }) {
+  private shoot(gun: Gun, power = 0, spell?: { kind: SpellKind; stroke: InkPoint[]; power: number; start: THREE.Vector3 | null; seconds?: number }) {
     const now = performance.now() / 1000;
     const left = this.ammo[gun] ?? 0;
     const wand = cityRuntime.theme.wand && gun === 'pistol'; // S229 魔杖：不用子彈、判定照手槍，飛出去的是魔法
@@ -11815,7 +11815,7 @@ export class CityScene {
   private startInk() {
     const ink = (this.spellInk ??= new SpellInk(this.container));
     const { w, h } = ink.size();
-    this.ink = { pts: [{ x: w / 2, y: h / 2 }], pen: { x: w / 2, y: h / 2 }, quat: this.camera.quaternion.clone() }; // 按下當下的準心方向（命中、飛行都照它）
+    this.ink = { pts: [{ x: w / 2, y: h / 2 }], pen: { x: w / 2, y: h / 2 }, quat: this.camera.quaternion.clone(), at: performance.now() }; // 按下當下的準心方向（命中、飛行都照它）
     this.look.enabled = false;
     ink.show(true);
     ink.draw(this.ink.pts);
@@ -11830,7 +11830,7 @@ export class CityScene {
     if (!this.wheel && !this.summonWheel && !this.pingWheel) this.look.enabled = true;
     if (!cast || !this.wandReady()) return;
     const { w, h } = this.spellInk!.size();
-    const c = castOf(ink.pts, h);
+    const c = { ...castOf(ink.pts, h), seconds: (performance.now() - ink.at) / 1000 };
     if (isSelfSpell(c.kind)) return this.castSelf(c.kind, c.power); // 治癒、傳送、護盾、召喚：不發射，在自己身上生效
     // 掃把可在畫符時轉向，放開時以當下準心瞄準，從魔杖發射。
     let start: THREE.Vector3 | null = null;
@@ -11969,7 +11969,7 @@ export class CityScene {
   }
 
   // 放出一發：判定在 shoot 已做好（land），飛到才扣血並做招式效果；送給別人照畫同一個形狀與大小
-  private castSpell(spell: { kind: SpellKind; stroke: InkPoint[]; power: number; start: THREE.Vector3 | null }, muzzle: THREE.Vector3, end: THREE.Vector3, dir: THREE.Vector3, land: () => void) {
+  private castSpell(spell: { kind: SpellKind; stroke: InkPoint[]; power: number; start: THREE.Vector3 | null; seconds?: number }, muzzle: THREE.Vector3, end: THREE.Vector3, dir: THREE.Vector3, land: () => void) {
     const fx = (this.spellFx ??= new SpellFx(this.scene, this.glowMap));
     const from = spell.start ?? muzzle;
     this.mySpells.push(packSpell(spell.kind, from, end, spell.stroke, spell.power));
@@ -11979,7 +11979,7 @@ export class CityScene {
     if (block) return fx.cast(spell.kind, spell.stroke, from, block.at, () => fx.ward(block.at, block.dir, 0.16), SPELLS[spell.kind].color, spell.kind === 'tap' ? SPELLS.tap.size : spellSize(spell.kind, spell.power) / 2);
     fx.cast(spell.kind, spell.stroke, from, end, () => {
       land();
-      this.spellEffect(spell.kind, end, d.lengthSq() ? d : dir, spell.power);
+      this.spellEffect(spell.kind, end, d.lengthSq() ? d : dir, spell.power, spellDamage(spell.power, spell.seconds ?? 0));
     }, SPELLS[spell.kind].color, spell.kind === 'tap' ? SPELLS.tap.size : spellSize(spell.kind, spell.power) / 2);
   }
 
@@ -12010,7 +12010,7 @@ export class CityScene {
   }
 
   // 自己的魔法打中：照形狀做效果，範圍照畫的大小（spellRadius）。NPC（居民、警察）在本機推、定身；別人（玩家）由他自己收到 sp 時判定（ghostSpell）
-  private spellEffect(kind: SpellKind, at: THREE.Vector3, dir: THREE.Vector3, power: number) {
+  private spellEffect(kind: SpellKind, at: THREE.Vector3, dir: THREE.Vector3, power: number, damage = WEAPONS.grenade.damage) {
     this.spellVisual(kind, at, power);
     const r = spellRadius(kind, power);
     const now = performance.now() / 1000;
@@ -12046,7 +12046,7 @@ export class CityScene {
         if (inReach(at, q, r)) this.spellFx!.ring(q, SPELL_STUN, 0.35, () => { const o = this.peers.get(id); return o ? { x: o.shown.x, y: this.world.groundAt(o.shown, o.state.level ?? undefined), z: o.shown.z } : null; });
       }
     } else if (kind === 'zigzag' || kind === 'triangle') {
-      this.explode(at, 'grenade', false, r, kind === 'zigzag' ? 'spell-lightning' : 'spell-fire');
+      this.explode(at, 'grenade', false, r, kind === 'zigzag' ? 'spell-lightning' : 'spell-fire', damage);
       for (const b of this.layout?.buildings ?? []) {
         if (!b.builtFloors || this.collapses.has(b.key)) continue;
         const half = b.size / 2;
@@ -12380,14 +12380,14 @@ export class CityScene {
 
   // police（S73，使用者要求警用直升機的飛彈什麼都炸得到）：警察的火箭——炸到的不算自己犯罪、不算自己打中（命中標記、擊殺），
   // 別人收到的打擊帶 cop（擊殺通知沒有兇手）；不炸警用直升機自己、不炸別人的警察（他的警察追他、跟這架無關）
-  private explode(at: THREE.Vector3, w: 'rocket' | 'grenade' = 'rocket', police = false, r = BLAST_RADIUS, how?: BlastCause) {
+  private explode(at: THREE.Vector3, w: 'rocket' | 'grenade' = 'rocket', police = false, r = BLAST_RADIUS, how?: BlastCause, damage?: number) {
     const spell = how === 'spell-lightning' || how === 'spell-fire';
     if (!spell) this.boom(at);
     if (!police) this.rushZapBlast(at); // PS5 搶購賽（S180）生存模式：炸 NPC
     if (!police && this.inWarship(at, r)) this.hurtWarship(SHIP_BLAST[w]); // 炸到軍艦（2026-11-17）
     this.seaLife?.hit(at,WEAPONS[w].damage,r);
     if (!spell) this.myBooms.push([Math.round(at.x * 100) / 100, Math.round(at.y * 100) / 100, Math.round(at.z * 100) / 100]);
-    const k = how ? { k: how } : {}; // 擊殺通知寫什麼炸的（光束、砲彈、巨人爆炸…）
+    const k = { ...(how ? { k: how } : {}), ...(spell && damage !== undefined ? { d: damage } : {}) }; // 擊殺通知寫什麼炸的（光束、砲彈、巨人爆炸…）；魔法帶傷害（畫越大越久越痛）
     const hit = (to: number) => {
       this.hits.push(police ? { to, w, cop: 1, ...k } : { to, w, ...k });
       if (!police) this.markHit(to);
@@ -12440,9 +12440,10 @@ export class CityScene {
     // 在車上開火箭、丟手榴彈炸到自己的車：跟別人炸的一樣，人陣亡（車上能開槍後才有，2026-11-05）
     if (this.inCar && near(this.eye)) return this.driving ? this.dieInCar({ by: null, how: how ?? w }) : this.dieRiding({ by: null, how: how ?? w });
     if (this.canFight() && !this.shielded() && (spell ? inReach(at, { x: this.eye.x, y: this.feet(), z: this.eye.z }, r) : Math.hypot(this.eye.x - at.x, this.eye.z - at.z) < r)) {
-      this.hp = 0;
-      this.events.hp(0, true);
-      this.die('hit', { by: null, how: how ?? w }); // 自己的火箭、手榴彈炸到自己
+      this.hp = spell && damage !== undefined ? Math.max(0, this.hp - damage) : 0; // 魔法照傷害扣，火箭手榴彈直接倒
+      this.hurtAt = performance.now() / 1000;
+      this.events.hp(this.hp, true);
+      if (!this.hp) this.die('hit', { by: null, how: how ?? w }); // 自己的火箭、手榴彈炸到自己
     }
   }
 

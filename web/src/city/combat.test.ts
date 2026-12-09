@@ -288,3 +288,15 @@ describe('爆炸的死法（2026-11-25）', () => {
     for (const [dx, dy] of [[0, -50], [50, 0], [0, 50], [-50, 0]] as const) expect(wheelSlot(dx, dy, one)).toBe('pistol');
   });
 });
+
+describe('parseHits 魔法傷害 d', () => {
+  it('只收魔法爆炸帶的、夾在 1～武器傷害', () => {
+    const one = (h: object) => parseHits({ hit: [{ to: 1, w: 'grenade', ...h }] }, 1)[0];
+    expect(one({ k: 'spell-fire', d: 42 })?.damage).toBe(42);
+    expect(one({ k: 'spell-lightning', d: 9999 })?.damage).toBe(WEAPONS.grenade.damage);
+    expect(one({ k: 'spell-fire', d: -5 })?.damage).toBe(1);
+    expect(one({ k: 'spell-fire', d: 'x' })?.damage).toBeUndefined();
+    expect(one({ k: 'shell', d: 10 })?.damage).toBeUndefined();
+    expect(one({ d: 10 })?.damage).toBeUndefined();
+  });
+});

@@ -81,6 +81,16 @@ export function powerOf(points: Point[], screenH: number): number {
 
 const lerp = (a: number, b: number, t: number) => a + (b - a) * t;
 
+// 傷害照畫的大小與畫了多久（2026-12-09 使用者：畫越大越久傷害越高）：大小（power）與時間各佔一半，
+// 從 SPELL_DMG_MIN 到 SPELL_DMG_MAX（MAX_HP 100 一下倒地）；畫到 DRAW_FULL_SECONDS 秒就算滿
+export const SPELL_DMG_MIN = 20;
+export const SPELL_DMG_MAX = 100;
+export const DRAW_FULL_SECONDS = 3;
+export function spellDamage(power: number, seconds: number): number {
+  const clamp = (v: number) => Math.min(1, Math.max(0, v));
+  return Math.round(lerp(SPELL_DMG_MIN, SPELL_DMG_MAX, (clamp(power) + clamp(seconds / DRAW_FULL_SECONDS)) / 2));
+}
+
 /** 飛出去的形狀多大（世界單位，外框較長邊）：光彈固定；其他照威力 0.35～1.5（畫小的不會縮成一點、畫滿畫面也不會蓋住整條街）。 */
 export const spellSize = (kind: SpellKind, power: number) => (kind === 'tap' ? SPELLS.tap.size : lerp(0.35, 1.5, power));
 

@@ -133,3 +133,15 @@ describe('護盾攔截點', () => {
     expect(p.x).toBeLessThan(0);
   });
 });
+
+describe('魔法傷害（畫越大越久越痛）', () => {
+  it('大小與時間各佔一半，兩端夾住', async () => {
+    const { spellDamage, SPELL_DMG_MIN, SPELL_DMG_MAX, DRAW_FULL_SECONDS } = await import('./wandSpell');
+    expect(spellDamage(0, 0)).toBe(SPELL_DMG_MIN);
+    expect(spellDamage(1, DRAW_FULL_SECONDS)).toBe(SPELL_DMG_MAX);
+    expect(spellDamage(5, 99)).toBe(SPELL_DMG_MAX);
+    expect(spellDamage(1, 0)).toBe(spellDamage(0, DRAW_FULL_SECONDS));
+    expect(spellDamage(0.5, 1)).toBeGreaterThan(spellDamage(0.5, 0.5));
+    expect(spellDamage(0.8, 1)).toBeGreaterThan(spellDamage(0.4, 1));
+  });
+});
