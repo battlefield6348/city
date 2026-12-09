@@ -2385,6 +2385,9 @@ onBeforeUnmount(offChange);
         <div v-if="cityMode === 'walk' && !dead && (!piloting || broomActive) && !rebuildHud" class="hp" role="meter" aria-label="血量" :aria-valuenow="Math.round(hp)" aria-valuemin="0" :aria-valuemax="MAX_HP" data-testid="city-hp">
           <div class="hp-bar" :class="{ 'hp-bar--low': hp <= 40 }" :style="{ width: `${(hp / MAX_HP) * 100}%` }" />
         </div>
+        <div v-if="cityTheme.wand && cityMode === 'walk' && !dead && (!piloting || broomActive) && !rebuildHud" class="hp mana" role="meter" aria-label="魔力" :aria-valuenow="Math.round(mana.pct)" aria-valuemin="0" aria-valuemax="100" data-testid="city-mana">
+          <div class="mana-bar" :style="{ width: `${mana.pct}%` }" />
+        </div>
         <div v-if="hurtFlash" :key="hurtFlash" class="hurt-flash" :class="{ 'hurt-flash--crash': hurtByCrash }" aria-hidden="true" data-testid="city-hurt" />
         <div v-if="spellCast && cityMode === 'walk'" :key="'sp' + spellCast.n" class="spell-cast" :class="{ 'spell-cast--cool': spellCast.cool }" data-testid="city-spell-cast">{{ spellCast.text }}</div>
         <div v-if="hitMark.n && cityMode === 'walk'" :key="hitMark.n" class="hit-mark" :class="{ 'hit-mark--kill': hitMark.kill }" data-testid="city-hit" />
@@ -2424,10 +2427,10 @@ onBeforeUnmount(offChange);
             <div class="wheel-name">📍 前往這裡</div>
           </div>
         </div>
-        <div v-if="cityMode === 'walk' && !rebuildHud && !kaiju?.mine && !dead && !cookView && (!piloting || inCar || broomActive) && weapon !== 'punch'" class="weapon-label" data-testid="city-weapon">
+        <div v-if="cityMode === 'walk' && !rebuildHud && !kaiju?.mine && !dead && !cookView && (!piloting || inCar || broomActive) && weapon !== 'punch'" class="weapon-label" :class="{ 'weapon-label--wand': cityTheme.wand }" data-testid="city-weapon">
           <template v-if="sanctuary">聖地裡武器收起來了</template>
           <template v-else-if="inOffice">OFFICE 裡武器收起來了</template>
-          <template v-else>{{ weaponLabels[weapon] }}<template v-if="cityTheme.wand"> · {{ healLeft ? `治療 ${healLeft} 秒` : '治療可用' }} · 魔力 {{ mana.pct.toFixed(1) }}%<template v-if="mana.shield"> · 🛡 防禦中</template><template v-if="mana.barrage"> · ✦ 轟炸中</template></template><template v-if="isGun(weapon) && !cityTheme.wand"> · {{ reloading ? (cityTheme.neon ? '散熱中…' : '換彈匣中…') : ammoText(weapon) }}</template></template>
+          <template v-else>{{ weaponLabels[weapon] }}<template v-if="cityTheme.wand"> · {{ healLeft ? `治療 ${healLeft} 秒` : '治療可用' }}<template v-if="mana.shield"> · 🛡 防禦中</template><template v-if="mana.barrage"> · ✦ 轟炸中</template></template><template v-if="isGun(weapon) && !cityTheme.wand"> · {{ reloading ? (cityTheme.neon ? '散熱中…' : '換彈匣中…') : ammoText(weapon) }}</template></template>
         </div>
         <div v-if="cityMode === 'walk' && locked && !dead && !sanctuary && (!piloting || inCar) && weapon === 'grenade' && !reloading && wheel === undefined" class="grenade-aim" :class="{ 'grenade-aim--car': inCar, 'grenade-aim--full': grenadeCharge !== null && grenadeCharge >= 1 }">
           <svg v-if="grenadeCharge !== null" viewBox="0 0 48 48" class="charge-ring" data-testid="grenade-charge" role="progressbar" aria-label="手榴彈投擲蓄力" :aria-valuenow="Math.round(grenadeCharge * 100)" :aria-valuemin="0" :aria-valuemax="100">
@@ -3198,6 +3201,18 @@ onBeforeUnmount(offChange);
 }
 .hp-bar--low {
   background: #e0473a;
+}
+/* 魔法城魔力（S229）：血條正上方，武器標籤再往上讓 */
+.hp.mana {
+  bottom: 32px;
+}
+.mana-bar {
+  height: 100%;
+  background: #8a6cff;
+  transition: width 0.15s;
+}
+.weapon-label--wand {
+  bottom: 48px;
 }
 /* 手上的槍與子彈：血條上方 */
 .weapon-label {
