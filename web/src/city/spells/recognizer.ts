@@ -316,10 +316,13 @@ export function diamondStroke(start: number, dir: 1 | -1): Point[] {
   return closedPolygon([{ x: 100, y: 0 }, { x: 200, y: 100 }, { x: 100, y: 200 }, { x: 0, y: 100 }], start, dir);
 }
 
-/** 盾牌（S229）：上緣寬平邊、兩側直下再往中間收、尖朝下的五邊形；頂點依序左上、右上、右腰、下尖、左腰。 */
+/**
+ * 盾牌（S229）：上緣寬平邊、兩側直下再往中間收、尖朝下的五邊形；頂點依序左上、上緣中間、右上、右腰、下尖、左腰。
+ * 上緣中間不是轉角，列進來是因為很多人從那裡起筆（2026-12-09 使用者畫不出來：從上緣中間起筆的五邊形 95% 被認成圓）。
+ */
 export function shieldStroke(start: number, dir: 1 | -1): Point[] {
   return closedPolygon(
-    [{ x: 0, y: 0 }, { x: 200, y: 0 }, { x: 200, y: 110 }, { x: 100, y: 220 }, { x: 0, y: 110 }],
+    [{ x: 0, y: 0 }, { x: 100, y: 0 }, { x: 200, y: 0 }, { x: 200, y: 110 }, { x: 100, y: 220 }, { x: 0, y: 110 }],
     start, dir,
   );
 }
@@ -365,7 +368,7 @@ function buildTemplates(): Template[] {
     for (let start = 0; start < 360; start += 45) raw.push({ shape: 'circle', points: circleStroke(start, dir) });
     for (const start of [0, 1, 2]) raw.push({ shape: 'triangle', points: triangleStroke(start, dir) });
     for (const start of [0, 1, 2, 3]) raw.push({ shape: 'diamond', points: diamondStroke(start, dir) });
-    for (const start of [0, 1, 2, 3, 4]) raw.push({ shape: 'shield', points: shieldStroke(start, dir) });
+    for (const start of [0, 1, 2, 3, 4, 5]) raw.push({ shape: 'shield', points: shieldStroke(start, dir) });
     for (const start of [0, 1, 2, 3, 4]) raw.push({ shape: 'star', points: starStroke(start, dir) });
     for (const fromTip of [false, true]) raw.push({ shape: 'heart', points: heartStroke(fromTip, dir) });
     for (const start of ['center', 'right', 'left'] as const) {

@@ -82,7 +82,7 @@ export const shapeMakers: Record<SpellShape, (r: () => number) => Point[]> = {
   },
   triangle: (r) => triangleStroke(Math.floor(r() * 3), sign(r)),
   diamond: (r) => diamondStroke(Math.floor(r() * 4), sign(r)),
-  shield: (r) => shieldStroke(Math.floor(r() * 5), sign(r)),
+  shield: (r) => shieldStroke(Math.floor(r() * 6), sign(r)),
   star: (r) => starStroke(Math.floor(r() * 5), sign(r)),
   heart: (r) => heartStroke(r() < 0.5, sign(r), 24),
   infinity: (r) => infinityStroke(pick(r, ['center', 'right', 'left'] as const), sign(r), r() < 0.5, 32),

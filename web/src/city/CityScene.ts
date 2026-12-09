@@ -3069,6 +3069,7 @@ export class CityScene {
     p.name.textContent = state.ufo ? `🛸 ${name}` : name;
     // 自己剛打中的人倒地了：命中標記換成大的
     const at = this.recentHits.get(id);
+    if (state.pose === 'die') this.dropPeerShield(id); // 開著絕對防禦死了（溺水、火車）：復活後不能還被舊泡泡護著
     if (state.pose === 'die' && p.state.pose !== 'die' && at !== undefined && performance.now() / 1000 - at < KILL_WINDOW) {
       this.events.hitMarker(true);
       this.crime('player'); // 打倒別的玩家（S56）
@@ -3252,6 +3253,7 @@ export class CityScene {
   }
 
   removePeer(id: number, npc = true) {
+    this.dropPeerShield(id);
     this.warshipPeers.delete(id);
     if(npc)this.seaLife?.forget(id);
     if (npc && id >= 0 && this.peers.has(npcKaijuId(id))) this.removePeer(npcKaijuId(id)); // 他召喚的電腦怪獸（S129）跟著收掉
@@ -7902,6 +7904,8 @@ export class CityScene {
 
   // 自己被倒下來的樓砸到：在那棟的頂樓、電梯裡一定死；走路時照離牆多遠（開車、載具上、聖地裡不算）
   private crushSelf(b: Building, by: number | null) {
+    const tw = this.tower;
+    if (this.shielded() && tw && tw.phase !== 'air' && tw.b.key === b.key) return this.leaveTower(b); // 絕對防禦：樓倒了不死，但不能停在原本屋頂的高度上
     if (this.mode !== 'walk' || this.dead !== null || this.kaiju || this.shielded()) return; // 變身中、絕對防禦不算：巨人爆炸、怪獸踩倒身邊的樓會把人形的血扣光，變回人就死（S188 使用者回報）
     const kill: Kill = { by, how: 'collapse' };
     const t = this.tower;
@@ -11808,6 +11812,13 @@ export class CityScene {
     return best && { at: best.at, dir: to.clone().sub(from).normalize() };
   }
 
+  private dropPeerShield(id: number) {
+    const s = this.peerShields.get(id);
+    if (!s) return;
+    this.spellFx?.endAura(s.follow);
+    this.peerShields.delete(id);
+  }
+
   // 被擋下的攻擊沒有飛行路線（近戰、爆炸）：在護盾上朝攻擊者那一側彈一面小盾
   private wardToward(from: { x: number; z: number } | null) {
     if (!this.shield) return;
@@ -12508,6 +12519,7 @@ export class CityScene {
     this.flash.visible = this.flashAge < FLASH_SECONDS;
     this.rockets = this.rockets.filter((r) => {
       if (r.lock) return this.flyLocked(r, dt);
+      const prev = r.obj.position.clone(); // 這格飛過的那段，護盾攔截用（追蹤的火箭下面就會先動）
       r.t += (r.shell ? SHELL_SPEED : ROCKET_SPEED) * dt;
       const copters = r.police || r.ghost ? [] : this.copterCenters();
       const nearest = copters.length ? copters.reduce((a, b) => (a.distanceTo(r.obj.position) < b.distanceTo(r.obj.position) ? a : b)) : null;
@@ -12529,16 +12541,14 @@ export class CityScene {
       }
       // 沿路留煙：每 PUFF_GAP 一團（照距離，不照幀數，慢的機器煙一樣密）
       if (!r.homing) for (; r.puffAt + PUFF_GAP <= Math.min(r.t, r.len); r.puffAt += PUFF_GAP) this.addPuff(new THREE.Vector3().lerpVectors(r.from, r.to, r.puffAt / r.len));
-      if (r.t < r.len) {
-        const prev = r.obj.position.clone();
-        if (!r.homing) r.obj.position.lerpVectors(r.from, r.to, r.t / r.len);
-        const block = this.shieldHit(prev, r.obj.position); // 飛進絕對防禦（S229）：在護盾上炸掉（炸不到開護盾的人）
-        if (block) {
-          this.spellFx?.ward(block.at, block.dir, 0.2);
-          r.homing = false;
-          r.to.copy(block.at);
-          r.t = r.len;
-        }
+      if (r.t < r.len && !r.homing) r.obj.position.lerpVectors(r.from, r.to, r.t / r.len);
+      // 飛進絕對防禦（S229）：在護盾上炸掉（炸不到開護盾的人）；最後一格照到終點那段查，不然一步跨進泡泡會在腳下炸
+      const block = this.shieldHit(prev, r.t < r.len ? r.obj.position : r.to);
+      if (block) {
+        this.spellFx?.ward(block.at, block.dir, 0.2);
+        r.homing = false;
+        r.to.copy(block.at);
+        r.t = r.len;
       }
       if (r.t < r.len) {
         // 飛行途中碰到警用直升機就在那裡爆炸：終點是開火時照準心算的、射線不算直升機，只看終點的話火箭從旁邊飛過去、在遠處落地才炸

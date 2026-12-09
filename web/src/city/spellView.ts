@@ -267,7 +267,7 @@ export class SpellFx {
     bubble.renderOrder = 2;
     const glyphs = new THREE.Group();
     for (let i = 0; i < 3; i++) {
-      const g = this.shape('shield', SHIELD_SHAPE, r * 0.12, true, undefined, true);
+      const g = this.shape('shield', SHIELD_SHAPE, Math.round(r * 12) / 100, true, undefined, true); // 取到 0.01：光點材質照大小快取，不取整每次開盾都多兩個材質
       const a = (i / 3) * Math.PI * 2;
       g.position.set(Math.sin(a) * r, 0, Math.cos(a) * r);
       g.rotation.y = a; // 盾面朝外
