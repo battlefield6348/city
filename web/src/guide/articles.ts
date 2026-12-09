@@ -257,7 +257,11 @@ Sub-task 不會因為父工單設為完成就自動完成；父子點數也不�
 在 Backlog 把工單拖到另一個 Sprint，是改這張工單排在哪個 Sprint，大家都看得到。自己接的工單拖進進行中的 Sprint 不用問；替別人排、排到之後的 Sprint，或移出進行中的 Sprint，才先和團隊領導者確認。
 
 [怎麼排進 Sprint？（用拖的）](/guide/sprint-move) · [怎麼排進 Sprint？（用選的）](/guide/sprint-assignment)` },
-  { id: 'sprint-assignment', category: '安排和追蹤', title: '怎麼排進 Sprint？（用選的）', summary: '用那一列的 Sprint 欄位選；接單時排進進行中的 Sprint，自己排進去就好，不用另外問。', keywords: ['安排工作', 'Sprint 欄位', '排程'], body: `## 兩種做法擇一
+  { id: 'sprint-assignment', category: '安排和追蹤', title: '怎麼排進 Sprint？（用選的）', summary: '用那一列的 Sprint 欄位選；接單時排進進行中的 Sprint，自己排進去就好，不用另外問。', keywords: ['安排工作', 'Sprint 欄位', '排程'], body: `要一次選取多張，可點 Sprint 或 Backlog 區塊的表頭勾選框，全選該區塊目前顯示且可勾選的工單。
+
+勾選 Backlog 工單後，畫面底部會出現批次操作列，捲動清單時仍可使用，可隨時移到 Sprint 或取消勾選。
+
+## 兩種做法擇一
 這篇用 Sprint 欄位選；也可以用拖的，見[怎麼排進 Sprint？（用拖的）](/guide/sprint-move)。
 
 ## 什麼時候要先和團隊確認？
@@ -265,7 +269,7 @@ Sub-task 不會因為父工單設為完成就自動完成；父子點數也不�
 
 ## 用欄位排進 Sprint
 1. 到 Backlog 找到工單，點開該列的 Sprint 欄位。
-2. 選要排進的 Sprint（接單時選進行中的那個）；要移回還沒排的狀態，選 Backlog。
+2. 接單時選名稱後標有「（進行中）」的 Sprint，底部批次操作列也有相同標示；要移回還沒排的狀態，選 Backlog。
 3. 工單會移到對應區塊，確認標題和 Sprint 名稱都正確。
 
 Story、Task、Bug、Feature 可以排進 Sprint；Epic 和 Sub-task 不能直接排進去。只有進行中的 Sprint 會出現在目前看板，還沒開始或已結束的，要到 Backlog 或「工單」查。

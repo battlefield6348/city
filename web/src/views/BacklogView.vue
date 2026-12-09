@@ -224,7 +224,7 @@ const sections = computed(() =>
 subs.track(() => sections.value.flatMap((s) => s.shown));
 
 const moveOptions = computed(() => [
-  ...sprints.value.map((s) => ({ label: s.name, value: s.id as number | typeof BACKLOG })),
+  ...sprints.value.map((s) => ({ label: s.state === 'active' ? `${s.name}（進行中）` : s.name, value: s.id as number | typeof BACKLOG })),
   { label: 'Backlog', value: BACKLOG as number | typeof BACKLOG }
 ]);
 
@@ -235,6 +235,24 @@ function move(issue: IssueSummary, sprintId: number | null) {
 // 拖列到別的區塊＝「移到」那個 Sprint／Backlog（跟下拉同一條路；檢視者由 patchRow 擋）
 // 拖的是勾選中的列就整批移，否則只移那一列；放下後清掉勾選
 const selected = reactive(new Set<string>());
+const sectionSelection = computed(() => new Map(sections.value.map(sec => {
+  const id = sec.sprint?.id ?? BACKLOG;
+  const keys = new Set<string>();
+  for (const person of sec.groups) {
+    if (groupAssignee.value && collapsedPeople.has(`${id}:${person.id}`)) continue;
+    for (const { issue } of person.rows) {
+      if (issue.type !== 'subtask' && !savingRows.has(issue.key)) keys.add(issue.key);
+    }
+  }
+  const count = [...keys].filter(key => selected.has(key)).length;
+  return [id, { keys, all: keys.size > 0 && count === keys.size, partial: count > 0 && count < keys.size }] as const;
+})));
+function selectSection(id: number | typeof BACKLOG, checked: boolean) {
+  for (const key of sectionSelection.value.get(id)!.keys) {
+    if (checked) selected.add(key);
+    else selected.delete(key);
+  }
+}
 // 計數與拖曳搬移只算現在看得到的勾選（收合、篩選隱藏的留在 selected，展開後還在，但不會被誤搬）
 const visibleSelected = computed(() =>
   visibleSelection(selected, sections.value.map((s) => ({ id: s.sprint?.id ?? 'backlog', shown: s.shown })), collapsedSections)
@@ -416,25 +434,27 @@ onBeforeUnmount(offChange);
           <template v-if="filtering">符合 {{ summary.shown }} 張<template v-if="summary.viaChildren">（其中 {{ summary.viaChildren }} 張是 Sub-task 符合）</template> · </template>共 {{ summary.total }} 張<template v-if="!filtering && summary.subtasks">（另有 {{ summary.subtasks }} 個 Sub-task）</template>
         </span>
       <template v-if="auth.canEdit" #actions>
-        <template v-if="selected.size">
-          <span class="muted" data-testid="selected-count">已勾選 {{ visibleSelected.size }} 張，可批次修改或拖到其他區塊一起移<template v-if="hiddenSelectedCount">（另有 {{ hiddenSelectedCount }} 張被收合或篩選隱藏，不會一起改）</template></span>
-          <span class="batch-edit" data-testid="batch-edit">
-            <n-select :value="null" :options="statusOptions" size="small" placeholder="改狀態" aria-label="批次改狀態" :disabled="!visibleSelected.size || batchSaving" data-testid="batch-status"
-              @update:value="(v: IssueStatus) => batchPatch({ status: v })" />
-            <n-select :value="null" :options="batchPriorityOptions" size="small" placeholder="改優先度" aria-label="批次改優先度" :disabled="!visibleSelected.size || batchSaving" data-testid="batch-priority"
-              @update:value="(v: IssuePriority) => batchPatch({ priority: v })" />
-            <n-select :value="null" :options="batchAssigneeOptions" :render-label="renderPersonLabel" size="small" filterable placeholder="改負責人" aria-label="批次改負責人" :disabled="!visibleSelected.size || batchSaving" data-testid="batch-assignee"
-              @update:value="(v: number | 'none') => batchPatch({ assignee_id: v === 'none' ? null : v })" />
-            <n-select :value="null" :options="moveOptions" size="small" placeholder="移到 Sprint" aria-label="批次移到 Sprint" :disabled="!visibleSelected.size || batchSaving" data-testid="batch-sprint"
-              @update:value="(v: number | 'backlog') => batchPatch({ sprint_id: toSprintId(v) })" />
-          </span>
-          <n-button size="small" data-testid="copy-selected" :disabled="!visibleSelected.size" @click="copySelected">複製單號與標題</n-button>
-          <n-button size="small" @click="selected.clear()">取消勾選</n-button>
-        </template>
         <n-button type="primary" @click="showCreate = true">新增工單</n-button>
         <n-button v-if="auth.isAdmin" @click="createSprint">建立 Sprint</n-button>
       </template>
     </page-heading>
+    <teleport to="body">
+      <div v-if="auth.canEdit && selected.size" class="backlog-selection-bar" role="group" aria-label="已選工單批次操作">
+        <span class="muted" data-testid="selected-count">已勾選 {{ visibleSelected.size }} 張，可批次修改或拖到其他區塊一起移<template v-if="hiddenSelectedCount">（另有 {{ hiddenSelectedCount }} 張被收合或篩選隱藏，不會一起改）</template></span>
+        <span class="batch-edit" data-testid="batch-edit">
+          <n-select :value="null" :options="statusOptions" size="small" placeholder="改狀態" aria-label="批次改狀態" :disabled="!visibleSelected.size || batchSaving" data-testid="batch-status"
+            @update:value="(v: IssueStatus) => batchPatch({ status: v })" />
+          <n-select :value="null" :options="batchPriorityOptions" size="small" placeholder="改優先度" aria-label="批次改優先度" :disabled="!visibleSelected.size || batchSaving" data-testid="batch-priority"
+            @update:value="(v: IssuePriority) => batchPatch({ priority: v })" />
+          <n-select :value="null" :options="batchAssigneeOptions" :render-label="renderPersonLabel" size="small" filterable placeholder="改負責人" aria-label="批次改負責人" :disabled="!visibleSelected.size || batchSaving" data-testid="batch-assignee"
+            @update:value="(v: number | 'none') => batchPatch({ assignee_id: v === 'none' ? null : v })" />
+          <n-select class="batch-sprint" :value="null" :options="moveOptions" size="small" placeholder="移到 Sprint" aria-label="批次移到 Sprint" :disabled="!visibleSelected.size || batchSaving" data-testid="batch-sprint"
+            @update:value="(v: number | 'backlog') => batchPatch({ sprint_id: toSprintId(v) })" />
+        </span>
+        <n-button size="small" data-testid="copy-selected" :disabled="!visibleSelected.size" @click="copySelected">複製單號與標題</n-button>
+        <n-button size="small" @click="selected.clear()">取消勾選</n-button>
+      </div>
+    </teleport>
     <filter-bar data-tour="backlog" data-testid="backlog-filters">
       <template #fields>
         <n-input v-model:value="filter.q" class="filter-search" placeholder="搜尋標題或單號" aria-label="搜尋 Backlog 的工單" clearable />
@@ -547,7 +567,13 @@ onBeforeUnmount(offChange);
       <!-- 分區塊依子任務負責人重新歸組後一個區塊都沒有（例如篩「未指派」，符合的父單底下子任務都有人）：不要留白（S100） -->
       <n-empty v-else-if="groupAssignee && !sec.groups.length" size="small" description="符合的工單分區塊後沒有工作項：Sub-task 都不是篩選的負責人" data-testid="group-empty" />
       <div v-if="sec.shown.length" class="row backlog-table-head work-table-row work-table-head">
-        <span class="expander-slot" /><span v-if="auth.canEdit" class="checkbox-slot" />
+        <span class="expander-slot" />
+        <n-checkbox v-if="auth.canEdit" class="checkbox-slot" data-testid="section-select"
+          :aria-label="`全選 ${sec.sprint?.name ?? 'Backlog'} 可見工單`"
+          :checked="sectionSelection.get(sec.sprint?.id ?? BACKLOG)?.all"
+          :indeterminate="sectionSelection.get(sec.sprint?.id ?? BACKLOG)?.partial"
+          :disabled="!sectionSelection.get(sec.sprint?.id ?? BACKLOG)?.keys.size"
+          @update:checked="(v: boolean) => selectSection(sec.sprint?.id ?? 'backlog', v)" />
         <sort-header v-for="col in sortColumns" :key="col.field" :class="col.cls" :label="col.label" :field="col.field" :active="sortField" :descending="descending" @sort="sortBy" />
       </div>
       <template v-for="person in sec.groups" :key="person.id">
@@ -617,7 +643,7 @@ onBeforeUnmount(offChange);
         <n-select
           v-if="i.type !== 'subtask'"
           :value="inBacklog(i) ? BACKLOG : i.sprint_id!"
-          :options="moveOptions"
+          :consistent-menu-width="false" :options="moveOptions"
           :bordered="false"
           size="small"
           class="row-sprint"
@@ -673,6 +699,7 @@ onBeforeUnmount(offChange);
       :unfinished="unfinishedOf(completing)"
       @completed="() => load()"
     />
+    <div v-if="auth.canEdit && selected.size" class="batch-scroll-space" aria-hidden="true" />
     <start-sprint-modal v-if="starting" v-model:show="showStart" :sprint="starting" @started="() => load()" />
     <issue-create-modal v-model:show="showCreate" @created="() => load()" />
   </n-spin>
@@ -692,8 +719,31 @@ onBeforeUnmount(offChange);
 .priority-head { flex: 0 0 var(--iini-col-priority); }
 .assignee-head { flex: 0 0 140px; }
 .checkbox-slot { flex: 0 0 16px; }
-.batch-edit { display: inline-flex; gap: 6px; }
+.batch-scroll-space { height: min(40dvh + 24px, 190px); }
+.backlog-selection-bar {
+  position: fixed;
+  bottom: max(12px, env(safe-area-inset-bottom));
+  left: 50%;
+  transform: translateX(-50%);
+  z-index: 20;
+  box-sizing: border-box;
+  width: max-content;
+  max-width: calc(100vw - 24px);
+  max-height: 40dvh;
+  overflow: auto;
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+  padding: 10px 14px;
+  border: 1px solid var(--iini-border);
+  border-radius: 8px;
+  background: var(--iini-page);
+  box-shadow: 0 4px 16px var(--iini-shadow);
+}
+.batch-edit { display: inline-flex; flex-wrap: wrap; gap: 6px; }
 .batch-edit .n-select { width: 120px; }
+.batch-edit .batch-sprint { width: 220px; max-width: 100%; }
 .row.row--drop-target { border-top: 2px solid var(--iini-accent); }
 
 /* 展開鈕：每列最左邊固定留一欄（沒有子任務的列放空位），各列的欄位才會對齊 */
