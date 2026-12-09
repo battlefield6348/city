@@ -2967,7 +2967,7 @@ export class CityScene {
     if (this.npc) w.nk = packNpcKaiju(this.npcWire());
     if (w.m === 'walk' && this.claw && this.claw.until > Date.now()) w.kc = [Math.round(this.claw.x * 100) / 100, Math.round(this.claw.y * 100) / 100, Math.round(this.claw.z * 100) / 100, this.claw.seq]; // 怪獸近身攻擊（S207）
     if (w.m === 'walk' && this.cbRole) w.cb = packCombiner(this.cbRole, this.cbGo); // 合體出擊報到（S207）
-    if (w.m === 'walk' && this.magicBits()) w.mg = this.magicBits(); // 魔法城：護盾、轟炸開著（S229）
+    if ((w.m === 'walk' || this.onBroom) && this.magicBits()) w.mg = this.magicBits(); // 騎掃帚也送（2026-12-09 使用者：騎上掃帚別人就看不到轟炸） // 魔法城：護盾、轟炸開著（S229）
     if (this.scoutUniform) w.sc = 1; // 選了調查兵團角色：別人也畫成一直穿制服（S197）
     if (w.m === 'walk' && this.pigForm) {
       w.pg = packPigKind(this.pigFormKind);
@@ -11930,6 +11930,11 @@ export class CityScene {
     this.manaShown = key;
     this.events.mana?.(this.mana / 10, !!this.shield, !!this.barrage);
   }
+  // 轟炸從哪裡射、別人的轟炸打向哪：騎掃帚時是掃帚的位置（eye 是追著掃帚的鏡頭）
+  private magicFeet() {
+    const h = this.onBroom ? this.heli?.state : null;
+    return h ? new THREE.Vector3(h.x, h.y, h.z) : new THREE.Vector3(this.eye.x, this.feet(), this.eye.z);
+  }
   /** 線上的魔法位元（S229）：1 護盾、2 轟炸。 */
   private magicBits() {
     return (this.shielded() ? 1 : 0) | (this.barrage && this.dead === null ? 2 : 0);
@@ -11945,7 +11950,7 @@ export class CityScene {
     const fx = this.barrage || peerBarrage.length ? (this.spellFx ??= new SpellFx(this.scene, this.glowMap)) : null;
     if (this.barrage && fx && now >= this.barrage.next) {
       this.barrage.next = now + BARRAGE_TICK;
-      const me = new THREE.Vector3(this.eye.x, this.feet(), this.eye.z);
+      const me = this.magicFeet();
       // pos 每格重問（飛彈追著跑），人倒了、不見了回 null 飛彈就散掉
       const targets: { x: number; y: number; z: number; pos: () => { x: number; y: number; z: number } | null; hit: () => void }[] = [];
       for (const [id, p] of this.fighters()) {
@@ -11987,7 +11992,7 @@ export class CityScene {
       const from = new THREE.Vector3(p.shown.x, this.world.groundAt(p.shown, p.state.level ?? undefined) + p.lift, p.shown.z);
       type P = { x: number; y: number; z: number };
       const near: (() => P | null)[] = this.residentTargets().map((r) => () => this.residentTargets().find((q) => q.id === r.id) ?? null);
-      if (this.mode === 'walk' && this.dead === null) near.push(() => (this.dead === null ? { x: this.eye.x, y: this.feet(), z: this.eye.z } : null));
+      if (this.mode === 'walk' && this.dead === null) near.push(() => (this.dead === null ? this.magicFeet() : null));
       for (const [oid] of this.fighters()) if (oid !== id) near.push(() => { const o = this.peers.get(oid); return o ? { x: o.shown.x, y: this.world.groundAt(o.shown, o.state.level ?? undefined) + o.lift, z: o.shown.z } : null; });
       for (const pos of near) { const t = pos(); if (t && Math.hypot(t.x - from.x, t.z - from.z) <= BARRAGE_RANGE) for (let i = barrageBeams(Math.random()); i > 0; i--) this.barrageBeam(from, pos, null); }
     }
