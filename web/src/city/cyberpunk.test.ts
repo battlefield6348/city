@@ -7,6 +7,7 @@ import { walkBounds } from './walk';
 import { CELL, layoutCity, type CityLayout } from './layout';
 import { doorSide, FLOOR_HEIGHT, setUrbanOnly } from './model';
 import { CityScene } from './CityScene';
+import { WorldGeometry } from './world/cityWorld';
 import { setCityTheme } from './cityRuntime';
 import { CITY_THEMES } from './cityThemes';
 import type { CyberCity } from './cyberpunkModel';
@@ -151,7 +152,7 @@ describe('cyberWires 大樓之間的纜線管線', () => {
       buildCityBuildings(layout: CityLayout): void;
       cyber: CyberCity | null;
     }, {
-      scene, rebuildHide: new Set<string>(), rebuilds: new Map(), cyberKit: null, cyber: null as CyberCity | null,
+      scene, worldGeometry: new WorldGeometry(layout), rebuildHide: new Set<string>(), rebuilds: new Map(), cyberKit: null, cyber: null as CyberCity | null,
       // 略過工單模型及選取上色，纜線與管線仍走實際的 Three.js 幾何生成。
       addBuildings: vi.fn(), paint: vi.fn()
     });

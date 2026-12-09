@@ -1,5 +1,5 @@
 import type { Box,Point } from '../walk';
-function clear(a:Point,b:Point,boxes:Box[]) {
+function clear(a:Point,b:Point,boxes:readonly Box[]) {
   return !boxes.some(box=>{
     let enter=0,exit=1;
     for(const [v,d,min,max] of [[a.x,b.x-a.x,box.minX,box.maxX],[a.z,b.z-a.z,box.minZ,box.maxZ]] as const){
@@ -10,7 +10,7 @@ function clear(a:Point,b:Point,boxes:Box[]) {
   });
 }
 /** Bounded sidewalk search; swept edges cannot jump across narrow fences. */
-function searchWalk(from:Point,to:Point,boxes:Box[],limit:number,path?:Point[],bounds?:Box):boolean {
+function searchWalk(from:Point,to:Point,boxes:readonly Box[],limit:number,path?:Point[],bounds?:Box):boolean {
   if(Math.hypot(to.x-from.x,to.z-from.z)>limit)return false;
   const margin=3,step=.4,minX=Math.min(from.x,to.x)-margin,minZ=Math.min(from.z,to.z)-margin;
   const cols=Math.ceil((Math.abs(from.x-to.x)+margin*2)/step)+1,rows=Math.ceil((Math.abs(from.z-to.z)+margin*2)/step)+1;
@@ -43,11 +43,11 @@ function searchWalk(from:Point,to:Point,boxes:Box[],limit:number,path?:Point[],b
 }
 
 
-export function walkReachable(from: Point, to: Point, boxes: Box[], limit = 40): boolean {
+export function walkReachable(from: Point, to: Point, boxes: readonly Box[], limit = 40): boolean {
   return searchWalk(from, to, boxes, limit);
 }
 
-export function walkingPath(from: Point, to: Point, boxes: Box[], bounds: Box): Point[] | null {
+export function walkingPath(from: Point, to: Point, boxes: readonly Box[], bounds: Box): Point[] | null {
   const path: Point[] = [];
   if (!searchWalk(from, to, boxes, 40, path, bounds)) return null;
   return path;

@@ -6,9 +6,11 @@ import { setCityTheme } from './cityRuntime';
 import { CitySkyUfo } from './citySkyUfo';
 import { CITY_THEMES } from './cityThemes';
 import { createWildlifeWorld } from './cityWildlife';
+import { CityWorld, WorldGeometry } from './world/cityWorld';
 
 function fixture() {
   const eye = new THREE.Vector3(3, 0.43, 5);
+  const worldGeometry = new WorldGeometry();
   return Object.assign(Object.create(CityScene.prototype) as Pick<CityScene, 'wildlifeSnapshot' | 'applyWildlife'> & {
     updateSkyUfo(dt: number): void;
     updateWildlife(dt: number): void;
@@ -17,7 +19,8 @@ function fixture() {
     skyUfo: new CitySkyUfo(),
     eye,
     feet: () => eye.y - 0.43,
-    groundAt: () => 0,
+    worldGeometry,
+    world: new CityWorld(worldGeometry, new Set()),
     mode: 'walk',
     dead: null,
     jumpY: 1,

@@ -184,7 +184,7 @@ function bodyHitsBox(p: Point, heading: number, body: Body, b: Box): boolean {
  * 轉向讓車身轉進方框（起點就碰到）時照舊推到最近那一面外，不然會一路穿牆。
  */
 // 回傳的 t 是碰到前走了幾成（沒碰到是 1）：撞擊力道照它換算回撞上去那一刻的速度
-export function moveCar(p: Point, dx: number, dz: number, heading: number, body: Body | undefined, boxes: Box[], bounds: Box): Point & { t: number } {
+export function moveCar(p: Point, dx: number, dz: number, heading: number, body: Body | undefined, boxes: readonly Box[], bounds: Box): Point & { t: number } {
   const b = body ?? CAR_BODY;
   const inBounds = (q: Point) => ({ x: clamp(q.x, bounds.minX + PLAYER_RADIUS, bounds.maxX - PLAYER_RADIUS), z: clamp(q.z, bounds.minZ + PLAYER_RADIUS, bounds.maxZ - PLAYER_RADIUS) });
   // 這一步車身中心只會在起點、終點（夾進邊界前後）圍起來的範圍裡；離那範圍超過車身半長＋半寬的方框怎樣都碰不到，先濾掉
@@ -236,7 +236,7 @@ export function drive(
   s: DriveState,
   input: DriveInput,
   dt: number,
-  boxes: Box[],
+  boxes: readonly Box[],
   bounds: Box,
   others: Pose[],
   h: Handling = CAR
@@ -373,7 +373,7 @@ export function slide(
   p: Pose,
   v: Slide,
   dt: number,
-  boxes: Box[],
+  boxes: readonly Box[],
   bounds: Box,
   others: Pose[]
 ): { pose: Pose; v: Slide } {

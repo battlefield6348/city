@@ -210,7 +210,7 @@ export function laneAim(car: Point, p: Point, along: Point, offset: number): Poi
  * 從 a 到 b 這條線（兩側各留 pad）有沒有碰到任何方框：警車看得到這條路是空的就直接開過去（S56，使用者要求追捕時跟玩家一樣能離開路面）。
  * 每個方框長大 pad 後用 slab 法判斷線段有沒有穿過。
  */
-export function lineClear(a: Point, b: Point, boxes: { minX: number; maxX: number; minZ: number; maxZ: number }[], pad: number): boolean {
+export function lineClear(a: Point, b: Point, boxes: readonly { minX: number; maxX: number; minZ: number; maxZ: number }[], pad: number): boolean {
   const dx = b.x - a.x;
   const dz = b.z - a.z;
   const [lx, hx, lz, hz] = [Math.min(a.x, b.x) - pad, Math.max(a.x, b.x) + pad, Math.min(a.z, b.z) - pad, Math.max(a.z, b.z) + pad];

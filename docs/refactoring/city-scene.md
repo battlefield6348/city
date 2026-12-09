@@ -88,12 +88,15 @@ CityScene（組裝、模式切換、生命週期、每幀順序、清理）
 | --- | --- | --- |
 | 盤點與本計畫 | 完成 | `6fe1672e` |
 | A1 類別外程式碼與渲染設定 | 已實作並驗證。以 `13bf08d6` 為基準，`CityScene.ts` 由 27,702 行降至約 26,600 行。 | `refactor/city-scene` 的 A1 提交 |
+| A2 世界查詢（S242） | 已驗證。一般城與 AI 城的分層高度、碰撞及佈局重建已比對。 | `02b82f03` 起 |
 
 A1 由 `cityHeldModel`、`cityPoliceRig`、`cityResidentRig`、`cityVehicleModel`、`cityCockpit` 和 `cityBuildingMaterial` 各自提供模型或材質。共用素材載入和釋放在 `cityModelAssets`。HUD 型別在 `cityEvents`，版圖和圖例共用 `cityMapPalette`。城市頁進入時透過 `cityRuntime.setCityTheme` 配置當頁渲染，執行中降畫質由 `applyLiveQuality` 更新。槍械素材和窗光 uniform 由場景各自持有。
 
 完整 Vitest 與前端建置已通過，涵蓋素材晚到後替換手持模型、場景各自持有素材、即時降畫質保留兩套光影物件。Chromium 經 `/city` 載入一般城和 AI 城，使用測試 API 資料及本機素材，驗證資產載入、步行、2D／3D、手持槍、駕駛艙、居民／警察／士兵骨架和夜間窗光。雙分頁轉送原城市封包，驗證玩家換成手槍及收回時，另一頁同步顯示及移除模型。回滾以 A1 提交為單位，涵蓋匯入改線與新增模組。
 
 指南影響無需更新。A1 的程式變更集中在城市模組與城市頁匯入，網站工作流程及指南入口沿用。
+
+S242 的世界幾何與查詢介面分別由 `WorldGeometry` 和 `CityWorld` 提供。佈局重建時一併更換兩者與屋頂快取。場景保留停車、開門等動態狀態和渲染組裝。驗收結果及基準缺口見[主設計文件 S242](../designs/2026-10-06-iini-city-design.md#s242-cityscene-a2-世界查詢拆分2026-12-08起點-02b82f03)。回滾以 S242 提交為單位。
 
 ## 分析腳本
 

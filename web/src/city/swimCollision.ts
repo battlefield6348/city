@@ -1,7 +1,7 @@
 import type { Point } from './walk';
 export interface SeaBody extends Point { radius: number }
 /** Small swept steps prevent crossing a narrow tentacle between rendered frames. */
-export function slideSeaBodies(from: Point, to: Point, bodies: SeaBody[], radius: number): Point {
+export function slideSeaBodies(from: Point, to: Point, bodies: readonly SeaBody[], radius: number): Point {
   if (!bodies.length) return to;
   const steps=Math.max(1,Math.ceil(Math.hypot(to.x-from.x,to.z-from.z)/0.15));
   const dx=(to.x-from.x)/steps, dz=(to.z-from.z)/steps;

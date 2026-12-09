@@ -51,14 +51,14 @@ export function propBlockers(layout: CityLayout, radius = PLAYER_RADIUS): Box[] 
 }
 
 /** 方框往外加 e（沿兩個軸的半寬），開車用車身的外框。 */
-export function grow(boxes: Box[], e: Point): Box[] {
+export function grow(boxes: readonly Box[], e: Point): Box[] {
   return boxes.map((b) => ({ minX: b.minX - e.x, maxX: b.maxX + e.x, minZ: b.minZ - e.z, maxZ: b.maxZ + e.z }));
 }
 
 const SIDEWALK = 0.3; // 復活點離街區邊緣多遠（人行道緣寬 0.6 的中間）
 
 /** 復活點（S33）：離 p 最近的街區人行道（街區邊緣往內 SIDEWALK 那一圈），被東西擋著就推出去；沒有街區就在原地推出去。 */
-export function sidewalkSpot(p: Point, layout: CityLayout, boxes: Box[], bounds: Box): Point {
+export function sidewalkSpot(p: Point, layout: CityLayout, boxes: readonly Box[], bounds: Box): Point {
   let best: Point | null = null;
   let bestDist = Infinity;
   for (const d of layout.districts) {
@@ -121,7 +121,7 @@ export function moveWithin(pos: Point, dx: number, dz: number, boxes: readonly B
 }
 
 /** 落地點：先拉回城裡，落在建築上就推到最近的那一面牆外。 */
-export function landingSpot(point: Point, boxes: Box[], bounds: Box): Point {
+export function landingSpot(point: Point, boxes: readonly Box[], bounds: Box): Point {
   let p = clampToBounds(point, bounds);
   // 建築彼此不相碰（占地加地基小於一格），推出一棟不會落進另一棟；保險起見多推幾次
   for (let i = 0; i < 4; i++) {
@@ -140,7 +140,7 @@ export function landingSpot(point: Point, boxes: Box[], bounds: Box): Point {
 }
 
 /** 從 from 往 to 能走多遠才碰到方框（slab 法求線段進入方框的位置），第三人稱鏡頭用來拉近；起點在方框裡回 0。 */
-export function clearDistance(from: Point, to: Point, boxes: Box[]): number {
+export function clearDistance(from: Point, to: Point, boxes: readonly Box[]): number {
   const dx = to.x - from.x;
   const dz = to.z - from.z;
   const len = Math.hypot(dx, dz);
