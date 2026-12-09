@@ -248,3 +248,4 @@ CityView 載入時 `loadRebuilds`（`GET /api/city/rebuilds`，`parseRebuilds`�
 - S229 盾牌絕對防禦：`CityView` 收到別人的 `sp` 時 `ghostSpell(s, e.from)` 多帶送的人（護盾泡泡跟著他）；魔法城的操作提示列改成目前真的有效果的招式。
 
 - S244 魔法學院城的 C 輪盤只留掃把，手機不顯示叫車與車庫入口。進入傳送門選單仍沿用其他城市的換城網址。
+- 展示版（`VITE_STATIC=on`）：`CityView` 右上角多一個「城市風格」下拉（`DEMO_CITIES`，見 `src/api/CLAUDE.md`），選了改網址 `?team=` 觸發整頁重載換主題。

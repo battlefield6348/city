@@ -19,10 +19,20 @@ const people = NAMES.map((name, i) => ({
   assignable: true,
   removed: false,
   assigned_count: 0,
-  color: null as string | null,
-  team_id: i >= 7 ? 2 : null // 後三位在 AI 城（?team=2）
+  color: null as string | null
 }));
-const teams: Team[] = [{ id: 2, name: 'AI Team', theme: 'cyberpunk' }];
+const teams: Team[] = [
+  { id: 2, name: 'AI Team', theme: 'cyberpunk' },
+  { id: 3, name: '巨人城', theme: 'titan' },
+  { id: 4, name: '魔法學院城', theme: 'magic' }
+];
+/** 城市右上角「城市風格」選單（CityView）：key 是網址 ?team=，0＝預設城市 */
+export const DEMO_CITIES = [{ key: 0, label: '一般城市' }, ...teams.map((t) => ({ key: t.id, label: t.name }))];
+// 展示版沒有資料庫分隊：大家都算在目前網址那座城（?team=），換風格時整批工單跟著過去，每座城都蓋滿
+const withCityTeam = <T>(p: T) => {
+  const id = Number(new URLSearchParams(location.search).get('team'));
+  return { ...p, team_id: Number.isSafeInteger(id) && id > 0 ? id : null };
+};
 
 let me: User = { id: 1, username: 'demo', display_name: '訪客', email: null, role: 'admin', active: true, avatar: null, color: null, team_id: null, created_at: now, updated_at: now };
 
@@ -70,8 +80,8 @@ export function demoApi(method: string, rawPath: string, body: unknown): unknown
   const key = /^\/issues\/([^/]+)$/.exec(path)?.[1];
   if (method === 'GET') {
     if (path === '/me') return me;
-    if (path === '/people') return people;
-    if (path === '/users') return people.map((p) => ({ ...me, ...p, email: null, role: 'member' }));
+    if (path === '/people') return people.map(withCityTeam);
+    if (path === '/users') return people.map((p) => withCityTeam({ ...me, ...p, email: null, role: 'member' }));
     if (path === '/teams') return teams;
     if (path === '/issues') return issues;
     if (path === '/sprints') return sprints;

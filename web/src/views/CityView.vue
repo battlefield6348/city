@@ -5,6 +5,7 @@ import CityLoadingTips from '@/components/CityLoadingTips.vue';
 import { countdownText, LAUNCH_AT, launchPhase } from '@/city/launchEvent';
 import { computed, defineAsyncComponent, reactive, nextTick, onBeforeUnmount, onMounted, ref, shallowRef, watch } from 'vue';
 import { useRoute, useRouter } from 'vue-router';
+import { DEMO_CITIES, STATIC } from '@/api/demo';
 import { NButton, NDrawer, NDrawerContent, NDropdown, NModal, NSelect, NSpin, useMessage, type GlobalThemeOverrides } from 'naive-ui';
 import { loadQuality, QUALITIES, QUALITY_LABELS, saveQuality, type Quality } from '@/city/futureLook';
 
@@ -2219,6 +2220,9 @@ onBeforeUnmount(offChange);
           <n-button :theme-overrides="cityButtonTheme" v-if="pipSupported" size="small" :aria-pressed="pipOn" data-testid="city-pip" @click="togglePip">{{ pipOn ? '子母畫面：開' : '子母畫面' }}</n-button>
           <n-button :theme-overrides="cityButtonTheme" v-if="PLAY" size="small" :aria-pressed="soundMuted" data-testid="city-sound" @click="toggleSound">{{ soundMuted ? '聲音：關' : '聲音：開' }}</n-button>
           <n-button v-if="PLAY" :theme-overrides="cityButtonTheme" size="small" @click="cityHelpOpen=true">城市玩法</n-button>
+          <n-dropdown v-if="STATIC" trigger="click" :options="DEMO_CITIES" @select="(team: number) => router.replace({ query: { ...route.query, team } })">
+            <n-button :theme-overrides="cityButtonTheme" size="small" data-testid="city-style">城市風格：{{ DEMO_CITIES.find((c) => c.key === (cityTeam ?? 0))?.label }}</n-button>
+          </n-dropdown>
         </div>
         <city-help v-if="PLAY" v-model:show="cityHelpOpen" />
         <!-- 2D（S125）用游標當準心，不畫畫面中央的準心 -->
