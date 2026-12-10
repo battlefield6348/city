@@ -1,3 +1,4 @@
+import { parseWraiths, type WraithWire } from './shadowWraith';
 import { parseShove, type ShoveWire } from './bouncer';
 import { parseSwimDisplay, type SwimDisplay } from './swimming';
 import type { RestPose } from './leisure';
@@ -43,6 +44,7 @@ export interface PeerState {
   scout?: boolean; // 一直穿調查兵團衣服（S197，選了調查兵團角色的人送 sc: 1）
   disguise?: string; // 變身（S229 C）冒用的名字，'' 是變成居民（不畫名牌）
   barrage?: { n: number; pts: [number, number, number][] }; // 星光轟炸這一輪真的射向哪幾點（bt：[輪號, x,y,z…]，最多 4 點）
+  wraiths?: WraithWire; // 噬光幽影（S229，wh）：他身邊的幽影在哪、哪一種
   magic?: number; // 魔法城（S229）：位元 1 絕對防禦開著、2 星光轟炸中（mg）
   combiner?: { role: Role; go: number | null }; // 合體機器人報到（S207，cb）：站哪座出擊平台、出擊時間
   pig?: PigFormKind; // /pig 變身大豬（S199，走路時送 pg: 1~13）
@@ -109,6 +111,7 @@ export interface PeerWire {
   a?: Avatar;
   sc?: 1; // 一直穿調查兵團衣服（S197）
   bt?: unknown;
+  wh?: unknown; // 噬光幽影（S229）：[[x, y, z, 種類]…]
   dg?: unknown;
   mg?: number; // 魔法：位元 1 護盾、2 轟炸（S229）
   cb?: number[]; // 合體機器人報到（S207）：[角色 0 頭胸／1 手／2 腳, 出擊時間毫秒]
@@ -215,6 +218,7 @@ export function parsePeer(data: unknown, variants: number): PeerState | null {
     avatar,
     ...(d.sc === 1 ? { scout: true } : {}),
     ...parseBarrage(d.bt),
+    ...((wh) => (wh ? { wraiths: wh } : {}))(parseWraiths(d.wh)),
     ...(typeof d.dg === 'string' && d.dg.length <= 40 ? { disguise: d.dg } : {}),
     ...(Number.isInteger(d.mg) && (d.mg as number) > 0 && (d.mg as number) < 4 ? { magic: d.mg as number } : {}),
     ...(d.m === 'walk' && parsePigKind(d.pg) ? { pig: parsePigKind(d.pg) } : {}),

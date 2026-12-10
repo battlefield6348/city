@@ -3013,6 +3013,8 @@ export class CityScene {
     if (w.m === 'walk' && this.claw && this.claw.until > Date.now()) w.kc = [Math.round(this.claw.x * 100) / 100, Math.round(this.claw.y * 100) / 100, Math.round(this.claw.z * 100) / 100, this.claw.seq]; // 怪獸近身攻擊（S207）
     if (w.m === 'walk' && this.cbRole) w.cb = packCombiner(this.cbRole, this.cbGo); // 合體出擊報到（S207）
     if (this.barrageSent && this.barrage) w.bt = [this.barrageSent.n, ...this.barrageSent.pts.flat().map((v) => Math.round(v * 100) / 100)]; // 這輪真的射向哪：別人照它畫（2026-12-09 使用者：別人看到在打他、其實在打魔法兵）
+    const wh = this.wraiths?.wire(); // 噬光幽影：別人也看得到（2026-12-10 使用者）
+    if (wh) w.wh = wh;
     if ((w.m === 'walk' || this.onBroom) && this.magicBits()) w.mg = this.magicBits(); // 騎掃帚也送（2026-12-09 使用者：騎上掃帚別人就看不到轟炸） // 魔法城：護盾、轟炸開著（S229）
     if (this.disguise) w.dg = this.disguise.name; // 變身（S229 C）：別人照這個名字畫，'' 是居民（不畫名牌）
     if (this.disguise ? this.disguise.scout : this.scoutUniform) w.sc = 1; // 選了調查兵團角色：別人也畫成一直穿制服（S197）
@@ -3322,6 +3324,7 @@ export class CityScene {
   }
 
   removePeer(id: number, npc = true) {
+    this.wraiths?.syncPeer(id, undefined, { x: 0, z: 0 }); // 他的噬光幽影散掉
     this.dropPeerShield(id);
     this.warshipPeers.delete(id);
     if(npc)this.seaLife?.forget(id);
@@ -22170,8 +22173,11 @@ export class CityScene {
     const red = this.guardKills >= WRAITH_KILLS ? RED_STARS : 0;
     if (red !== this.redStars) this.events.redStars?.((this.redStars = red));
     const active = !!red && this.mode === 'walk' && this.dead === null && !this.paused && !this.inHome();
-    if (!active && !this.wraiths) return;
+    const peerWraiths = [...this.peers.values()].some((p) => p.state.wraiths);
+    if (!active && !peerWraiths && !this.wraiths?.busy) return;
     this.wraiths ??= new WraithSwarm(this.scene, (this.spellFx ??= new SpellFx(this.scene, this.glowMap)));
+    for (const [id, p] of this.peers) if (p.state.wraiths || this.wraiths.hasPeer(id)) this.wraiths.syncPeer(id, p.state.wraiths, p.shown);
+    this.wraiths.updatePeers(dt);
     const feet = this.magicFeet();
     const { drain, chill } = this.wraiths.update(dt, active ? { x: feet.x, y: feet.y + 0.3, z: feet.z } : null, active);
     if (Math.abs(chill - this.chillShown) >= 0.05 || (chill === 0) !== (this.chillShown === 0)) this.events.chill?.((this.chillShown = chill));
