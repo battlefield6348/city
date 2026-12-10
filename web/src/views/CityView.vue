@@ -1208,11 +1208,13 @@ function stayInText(t: Training | null) {
   return `還沒結業，出不了城${left.length ? `，還差：${left.join('、')}` : ''}（北門旁的訓練所按 E 上課）`;
 }
 function updateStayIn() {
-  scene.value?.setStayIn(canLeave(auth.user) ? null : stayInText(training.value));
+  // 只在新人村擋（沒有新人村時新人留在原本的城市，不擋）
+  scene.value?.setStayIn(canLeave(auth.user) || !cityTheme.value.walled ? null : stayInText(training.value));
 }
 watch([scene, () => auth.user?.role], async ([sc]) => {
   if (!sc) return;
   if (!canLeave(auth.user) && !training.value) training.value = await getMyTraining().catch(() => null);
+  if (training.value?.graduated && !canLeave(auth.user)) return auth.refreshUser(); // 剛結業：角色變了會再跑一次
   updateStayIn();
 }, { immediate: true });
 const guildOpen = ref(false);

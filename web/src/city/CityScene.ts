@@ -21305,13 +21305,12 @@ export class CityScene {
     return i >= 0 && this.gateShut.includes(tw.gates[i]!.box) ? i : null;
   }
 
-  // 門口按 E 開城門（S236）：主機直接開，不是主機送 gate 事件請主機開（攻城巨人在門外時主機不開，提示一下）
   /** 新人村（S247，CityView 照 /me 給）：text 是擋下時講的話，null 放行 */
   setStayIn(text: string | null) { this.stayIn = text; }
 
   /** 還沒結業的新人跑到牆上、門洞或牆外（鉤索翻牆、跟著別人穿過開著的門、騎馬）：牆頂瞭望兵把人拉回城裡 */
   private keepNewcomerIn() {
-    if (!this.stayIn || !this.titanWall || this.mode !== 'walk' || this.dead !== null || this.inVehicle) return;
+    if (!this.stayIn || !this.titanWall || this.mode !== 'walk' || this.dead !== null || this.inVehicle || this.inHall || this.inOfficeRoom || this.lift || this.interior || this.kaiju) return;
     const p = pullBack(this.titanWall, this.eye);
     if (!p) return;
     if (this.odm) this.dropOdm();
@@ -21326,6 +21325,7 @@ export class CityScene {
     }
   }
 
+  // 門口按 E 開城門（S236）：主機直接開，不是主機送 gate 事件請主機開（攻城巨人在門外時主機不開，提示一下）
   private openCityGate() {
     const i = this.nearCityGate();
     if (this.paused || i === null) return false;
