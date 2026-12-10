@@ -2,12 +2,14 @@
 import { MAX_STARS } from './wanted';
 
 // 通緝星星（S56）：右上角、行走按鈕下面；警察看不到你時閃（躲過一陣子就消）
-defineProps<{ stars: number; evading: boolean }>();
+// red：魔法城擊破滿 50 名多出的紅星（噬光幽影），接在後面、不跟著閃
+defineProps<{ stars: number; evading: boolean; red?: number }>();
 </script>
 
 <template>
-  <div v-if="stars" class="wanted" :class="{ 'wanted--evading': evading }" role="status" :aria-label="`通緝 ${stars} 星${evading ? '，躲藏中' : ''}`" data-testid="city-wanted">
+  <div v-if="stars || red" class="wanted" :class="{ 'wanted--evading': evading }" role="status" :aria-label="`通緝 ${stars} 星${red ? `，紅星 ${red} 顆` : ''}${evading ? '，躲藏中' : ''}`" data-testid="city-wanted">
     <span v-for="i in MAX_STARS" :key="i" class="wanted-star" :class="{ 'wanted-star--on': i <= stars }" aria-hidden="true">★</span>
+    <span v-for="i in red ?? 0" :key="`r${i}`" class="wanted-star wanted-star--red" aria-hidden="true">★</span>
   </div>
 </template>
 
@@ -28,6 +30,10 @@ defineProps<{ stars: number; evading: boolean }>();
 }
 .wanted-star {
   color: rgba(255, 255, 255, 0.25);
+}
+.wanted-star--red {
+  color: #ff3b4e;
+  text-shadow: 0 0 8px rgba(255, 59, 78, 0.85);
 }
 .wanted-star--on {
   color: #ffd23f;

@@ -691,6 +691,8 @@ const healUntil = ref(0);
 const healLeft = ref(0);
 const musou = ref({ charge: 0, seconds: 0 });
 const guardKills = ref(0);
+const redStars = ref(0); // 魔法城擊破滿 50 名的紅星（噬光幽影出現）
+const chill = ref(0); // 噬光幽影靠近時畫面變冷
 const killMilestone = ref(0);
 let killMilestoneTimer: ReturnType<typeof setTimeout> | undefined;
 function onGuardKills(total: number) {
@@ -922,6 +924,8 @@ onMounted(async () => {
     spell: onSpell,
     mana: (pct: number, shield: boolean, barrage: boolean) => (mana.value = { pct, shield, barrage }),
     guardKills: onGuardKills,
+    redStars: (n) => (redStars.value = n),
+    chill: (level) => (chill.value = level),
     musou: (charge, seconds) => (musou.value = { charge, seconds }),
     charge: power => { grenadeCharge.value = power; },
     weapon: (w, a, re) => {
@@ -2408,6 +2412,7 @@ onBeforeUnmount(offChange);
         <div v-if="cityTheme.wand && cityMode === 'walk' && !dead && (!piloting || broomActive) && !rebuildHud" class="hp mana" role="meter" aria-label="魔力" :aria-valuenow="Math.round(mana.pct)" aria-valuemin="0" aria-valuemax="100" data-testid="city-mana">
           <div class="mana-bar" :style="{ width: `${mana.pct}%` }" />
         </div>
+        <div v-if="chill > 0 && cityMode === 'walk'" class="wraith-chill" :style="{ opacity: chill }" aria-hidden="true" data-testid="city-chill" />
         <div v-if="hurtFlash" :key="hurtFlash" class="hurt-flash" :class="{ 'hurt-flash--crash': hurtByCrash }" aria-hidden="true" data-testid="city-hurt" />
         <div v-if="spellCast && cityMode === 'walk'" :key="'sp' + spellCast.n" class="spell-cast" :class="{ 'spell-cast--cool': spellCast.cool }" data-testid="city-spell-cast">{{ spellCast.text }}</div>
         <div v-if="hitMark.n && cityMode === 'walk'" :key="hitMark.n" class="hit-mark" :class="{ 'hit-mark--kill': hitMark.kill }" data-testid="city-hit" />
@@ -2726,7 +2731,7 @@ onBeforeUnmount(offChange);
 
         <city-speedometer v-if="PLAY" :scene="scene" @visible="(v: boolean) => (speedoShown = v)" />
         <city-chat v-if="PLAY" :bottom="chatBottom" :lines="chatLines" :open="chatOpen" @send="sendChat" @close="chatOpen = false" />
-        <city-wanted v-if="PLAY" :stars="wanted.stars" :evading="wanted.evading" />
+        <city-wanted v-if="PLAY" :stars="wanted.stars" :evading="wanted.evading" :red="redStars" />
         <city-kill-feed v-if="PLAY" :lines="killLines" :neon="cityTheme.neon" :wand="cityTheme.wand" />
 
         <!-- 左上角（S75 城市填滿視窗，標題列拿掉）：俯瞰時篩選與統計，下面接在線名單 -->
@@ -3369,6 +3374,16 @@ onBeforeUnmount(offChange);
   }
 }
 /* 被打：畫面邊緣閃一下紅 */
+/* 噬光幽影靠近：四周結霜變暗，越近越濃（透明度由 chill 給） */
+.wraith-chill {
+  position: absolute;
+  inset: 0;
+  z-index: 1;
+  pointer-events: none;
+  background: radial-gradient(ellipse at center, transparent 35%, rgba(70, 40, 120, 0.35) 70%, rgba(20, 10, 40, 0.85) 100%);
+  box-shadow: inset 0 0 120px 40px rgba(170, 200, 255, 0.35);
+  transition: opacity 0.3s linear;
+}
 .hurt-flash {
   position: absolute;
   inset: 0;

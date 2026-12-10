@@ -110,7 +110,7 @@ interface Star { obj: THREE.Group; pos: V3; vel: V3; age: number; target: (() =>
 interface Ring { obj: THREE.Group; age: number; life: number; follow: (() => V3 | null) | null }
 interface Flash { obj: THREE.Sprite; age: number; scale: number }
 interface Shock { obj: THREE.Mesh; age: number; r: number }
-interface Sparks { obj: THREE.Points; vel: Float32Array; age: number; life: number; gravity: number }
+interface Sparks { obj: THREE.Points; vel: Float32Array; age: number; life: number; gravity: number; size: number; grow: number; alpha: number }
 interface Pillar { obj: THREE.Mesh; age: number }
 interface Ward { obj: THREE.Group; age: number; size: number }
 interface Beam { obj: THREE.Mesh; age: number }
@@ -223,10 +223,11 @@ export class SpellFx {
   }
 
   /** 命中粒子：n 顆往四周噴、受重力、淡掉。 */
-  spark(at: V3, color: string, n = 40, speed = 3, opts: { life?: number; gravity?: number; rise?: number; spread?: number; size?: number } = {}) {
+  /** `dark`：一般混色（疊加的深色看不見，煙霧用）；`grow`：粒子大小活到最後變幾倍；`alpha`：一開始多不透明。 */
+  spark(at: V3, color: string, n = 40, speed = 3, opts: { life?: number; gravity?: number; rise?: number; spread?: number; size?: number; dark?: boolean; grow?: number; alpha?: number } = {}) {
     const pos = new Float32Array(n * 3);
     const vel = new Float32Array(n * 3);
-    const { life = SPARK_SECONDS, gravity = 5, rise = 0, spread = 0, size = 0.12 } = opts;
+    const { life = SPARK_SECONDS, gravity = 5, rise = 0, spread = 0, size = 0.12, dark = false, grow = 1, alpha = 1 } = opts;
     for (let i = 0; i < n; i++) {
       const sa = Math.random() * Math.PI * 2, sr = spread * Math.sqrt(Math.random());
       pos.set([at.x + Math.cos(sa) * sr, at.y, at.z + Math.sin(sa) * sr], i * 3);
@@ -236,10 +237,10 @@ export class SpellFx {
       vel.set([Math.cos(a) * v * Math.sqrt(1 - up * up), up * v + 1 + rise * (0.5 + Math.random()), Math.sin(a) * v * Math.sqrt(1 - up * up)], i * 3);
     }
     const geo = new THREE.BufferGeometry().setAttribute('position', new THREE.BufferAttribute(pos, 3));
-    const obj = new THREE.Points(geo, new THREE.PointsMaterial({ map: this.glow, color, size, transparent: true, depthWrite: false, blending: THREE.AdditiveBlending }));
+    const obj = new THREE.Points(geo, new THREE.PointsMaterial({ map: this.glow, color, size, transparent: true, opacity: alpha, depthWrite: false, blending: dark ? THREE.NormalBlending : THREE.AdditiveBlending }));
     obj.frustumCulled = false;
     this.scene.add(obj);
-    this.sparks.push({ obj, vel, age: 0, life, gravity });
+    this.sparks.push({ obj, vel, age: 0, life, gravity, size, grow, alpha });
   }
 
   /** 治療光環（螺旋回血）：腳下綠色擴散環照範圍 r、綠光柱、上飄的綠光粒子。 */
@@ -476,7 +477,10 @@ export class SpellFx {
         a[i + 2]! += s.vel[i + 2]! * dt;
       }
       pos.needsUpdate = true;
-      (s.obj.material as THREE.PointsMaterial).opacity = Math.max(0, 1 - s.age / s.life);
+      const m = s.obj.material as THREE.PointsMaterial;
+      const k = Math.min(1, s.age / s.life);
+      m.opacity = s.alpha * Math.max(0, 1 - k);
+      if (s.grow !== 1) m.size = s.size * (1 + (s.grow - 1) * k);
       if (s.age < s.life) return true;
       s.obj.removeFromParent();
       s.obj.geometry.dispose();

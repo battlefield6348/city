@@ -2,6 +2,7 @@ import { onHome } from './costco';
 import { HEAT_COOL, OVERHEAT_SECONDS, PLASMA_BLAST, heatUp, seekStep, smartAim } from './cyberArms';
 import { SpellFx, SpellInk } from './spellView'; // S229 魔杖
 import { GuardianCharge } from './guardianCharge'; // 召喚守護靈的衝鋒
+import { isWraith, RED_STARS, WRAITH_DRAIN, WRAITH_DRAIN_R, WRAITH_HURT, WRAITH_KILLS, WRAITH_SOFT, WraithSwarm } from './shadowWraith'; // 擊破 50 名後的噬光幽影
 import { castOf, COOLDOWN, HEAL_AMOUNT, SHIELD_CENTER_Y, shieldEntry, spellDamage, MANA_MAX, MANA_IDLE, MANA_REFILL, BARRAGE_TICK, BARRAGE_RANGE, BARRAGE_DAMAGE, BARRAGE_FLUSH, BARRAGE_PER_TICK, barrageBeams, shieldCost, inkStep, inReach, isSelfSpell, MAX_SPELLS, packSpell, PUSH_SECONDS as SPELL_PUSH, pushDist, pushVector, spellRadius, SPELLS, spellSize, STUN_SECONDS as SPELL_STUN, type SpellKind, type SpellShot } from './spells/wandSpell';
 import { GUARD_BOLT, GUARD_CAST_INTERVAL, GUARD_HIT_RADIUS, GUARD_PORTAL_SECONDS, GUARD_SPAWN_EVERY, MUSOU_CHARGE, MUSOU_OWL_DAMAGE, MUSOU_OWL_INTERVAL, MUSOU_OWL_RANGE, MUSOU_SECONDS, guardHitChance, guardsFor, guardSpawnSpot } from './magicGuards'; // S229 魔法衛兵
 import type { Point as InkPoint } from './spells/recognizer';
@@ -2275,6 +2276,10 @@ export class CityScene {
   // S229 魔杖：畫符中（按住右鍵，累加滑鼠位移當畫筆）、2D 光痕、飛出去的魔法、自己剛放的（送給別人）、被定身／推飛的 NPC、自己被定身到幾點（performance 秒）
   private guardKills = 0;
   private guardian: GuardianCharge | null = null; // 召喚出去的守護靈（第一次放才建）
+  private wraiths: WraithSwarm | null = null; // 噬光幽影（紅星時才建）
+  private wraithHurt = 0; // 魔力吸乾後累積還沒扣的血（滿 1 才扣）
+  private redStars = 0;
+  private chillShown = 0;
   private nextMusouOwlAt = 0;
   private musouCharge = 0;
   private musouUntil = 0;
@@ -22113,9 +22118,9 @@ export class CityScene {
   }
 
   // 被警察（S56）、基地衛兵（S128）打中：扣到 0 就死
-  private copHurt(damage = COP_DAMAGE, how: 'pistol' | 'rifle' | 'guard-magic' = 'pistol') {
+  private copHurt(damage = COP_DAMAGE, how: 'pistol' | 'rifle' | 'guard-magic' | 'wraith' = 'pistol') {
     // 開車、騎車、開直升機、飛機、當乘客時手槍打不到（同 takeHit；死在載具上不會復活，審查抓到）；看面板、手機時也不算（同 canFight）
-    if (this.isPigInvincible() || this.kaiju || this.dead !== null || this.tower || this.inSanctuary() || this.flight || (this.aboard && !(how === 'guard-magic' && this.onBroom)) || this.driving || this.paused || this.inHome() || this.absorb(damage)) return; // 幽靈豬／黃金豬／絕對防禦／住家裡打不到
+    if (this.isPigInvincible() || this.kaiju || this.dead !== null || this.tower || this.inSanctuary() || this.flight || (this.aboard && !((how === 'guard-magic' || how === 'wraith') && this.onBroom)) || this.driving || this.paused || this.inHome() || this.absorb(damage)) return; // 幽靈豬／黃金豬／絕對防禦／住家裡打不到
     this.hp = Math.max(0, this.hp - damage);
     this.hurtAt = performance.now() / 1000;
     this.events.hp(this.hp, true);
@@ -22129,7 +22134,7 @@ export class CityScene {
     const cops = this.police.cops.filter((c) => c.state !== 'aboard' && c.state !== 'down').map((c) => ({ id: c.id, x: c.x, y: this.world.groundAt(c, 0) + (c.drop ?? 0), z: c.z }));
     // 軍事基地的衛兵（S128 使用者要求殺得掉）：編號 GUARD_ID − i，打法同警察（子彈、近戰、爆炸、車撞），hitCop 轉給 hitGuard
     const guards = (this.worldGeometry.suburbs?.base?.guards ?? []).flatMap((g, i) => (this.guards[i]?.down != null ? [] : [{ id: GUARD_ID - i, x: g.x, y: this.world.groundAt(g, 0) + g.y, z: g.z }]));
-    return [...cops, ...guards];
+    return [...cops, ...guards, ...(this.wraiths?.targets() ?? [])];
   }
 
   private activateMusou(): boolean {
@@ -22146,15 +22151,41 @@ export class CityScene {
     return true;
   }
 
-  /** 召喚守護靈時間結束：血補滿，腳下放一次治療光環。 */
+  /** 召喚守護靈時間結束：血與魔力補滿，腳下放一次治療光環。 */
   private musouHealAll() {
     if (this.dead !== null) return;
     const before = this.hp;
     this.hp = MAX_HP;
     if (this.hp !== before) this.events.hp(this.hp, false);
+    this.mana = MANA_MAX; // 魔力也補滿（2026-12-10 使用者）
+    this.emitMana(true);
     const at = new THREE.Vector3(this.eye.x, this.feet(), this.eye.z);
     this.healFx(at, 1.2);
     if (this.hp !== before) this.healNumber(at, this.hp - before);
+  }
+
+  /** 噬光幽影：魔法城擊破滿 WRAITH_KILLS 名就多紅星、幽影飄過來吸魔力，吸乾才扣血；死掉擊破數歸零就散掉。 */
+  private updateWraiths(dt: number) {
+    if (!cityRuntime.theme.wand) return;
+    const red = this.guardKills >= WRAITH_KILLS ? RED_STARS : 0;
+    if (red !== this.redStars) this.events.redStars?.((this.redStars = red));
+    const active = !!red && this.mode === 'walk' && this.dead === null && !this.paused && !this.inHome();
+    if (!active && !this.wraiths) return;
+    this.wraiths ??= new WraithSwarm(this.scene, (this.spellFx ??= new SpellFx(this.scene, this.glowMap)));
+    const feet = this.magicFeet();
+    const { drain, chill } = this.wraiths.update(dt, active ? { x: feet.x, y: feet.y + 0.3, z: feet.z } : null, active);
+    if (Math.abs(chill - this.chillShown) >= 0.05 || (chill === 0) !== (this.chillShown === 0)) this.events.chill?.((this.chillShown = chill));
+    if (!drain) return void (this.wraithHurt = 0);
+    if (this.mana > 0) {
+      this.spendMana(WRAITH_DRAIN * drain * dt);
+      this.emitMana();
+      return;
+    }
+    this.wraithHurt += WRAITH_HURT * drain * dt;
+    if (this.wraithHurt < 1) return;
+    const n = Math.floor(this.wraithHurt);
+    this.wraithHurt -= n;
+    this.copHurt(n, 'wraith');
   }
 
   private resetMusou() {
@@ -22182,7 +22213,7 @@ export class CityScene {
       this.nextMusouOwlAt = now + MUSOU_OWL_INTERVAL;
       playSpellSound('cast', 0.7);
     }
-    this.guardian?.update(dt, this.copTargets(), (id) => this.hitCop(id, MUSOU_OWL_DAMAGE), (p) => this.world.groundAt(p, p.y), (from, d, far) => this.wallAlong(from, d, far));
+    this.guardian?.update(dt, this.copTargets(), (id) => (isWraith(id) ? void this.wraiths?.hit(id, Infinity) : this.hitCop(id, MUSOU_OWL_DAMAGE)), (p) => this.world.groundAt(p, p.y), (from, d, far) => this.wallAlong(from, d, far));
   }
 
   /** 從 from 沿 dir 走 far 內最先碰到的建築距離，沒碰到回 null。 */
@@ -22197,6 +22228,7 @@ export class CityScene {
   // 打到警察：扣血、倒地；每次都算攻擊警察（加星）
   // mine：自己打的（算犯罪）；別人打的照扣，不算自己犯罪
   private hitCop(id: number, damage: number, mine = true) {
+    if (isWraith(id)) return void (mine && this.wraiths?.hit(id, damage * WRAITH_SOFT)); // 噬光幽影：守護靈以外打折
     if (id <= GUARD_ID) return this.hitGuard(GUARD_ID - id, damage, mine);
     const cop = this.police.cops.find((c) => c.id === id);
     if (!cop || cop.state === 'down') return;
@@ -23234,6 +23266,7 @@ export class CityScene {
     for (const b of this.bolts) disposeBolt(b.group);
     this.bolts = [];
     this.guardian?.dispose();
+    this.wraiths?.dispose();
     this.spellFx?.dispose(); // S229
     this.spellInk?.dispose();
     for (const r of this.rockets) dropModel(this.scene, r.obj);
@@ -27654,6 +27687,7 @@ export class CityScene {
     this.placeSelfBubble();
     this.updateHp(dt);
     this.updateMagic(dt);
+    this.updateWraiths(dt);
     this.updateReload();
     this.slideCars(world);
     this.fadeSkids(dt);

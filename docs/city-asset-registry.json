@@ -601,6 +601,21 @@
       "notes": "程式庫與模型，不是美術素材；只在開鏡頭時下載（約 23 MB）"
     },
     {
+      "id": "wraith",
+      "name": "魔法城的噬光幽影",
+      "author": "Google Data Arts Team（Rising Shadow Man，CC-BY 3.0）、Mint（Ghost Character，AI 生成，CC0）（逐檔記在授權檔）",
+      "source": "https://poly.pizza/m/oI4lR4mby5、https://mint.gg/free-3d-models/ghost-character",
+      "license": "CC0 與 CC-BY 3.0 混雜",
+      "version": "逐檔（2026-12-10 下載）",
+      "path": "models/wraith",
+      "licenseFile": "models/wraith/License.txt",
+      "use": "S229 魔法城擊破 50 名後出現的噬光幽影：shadow-man（切掉腿、光霧拖尾）、ghost，都壓成暗紫半透明",
+      "classic": "使用中",
+      "retro": "沿用",
+      "check": "需標示作者",
+      "notes": "shadow-man.glb 是 CC-BY 3.0，要標示 Google Data Arts Team；ghost.glb 是 Mint 的 AI 生成模型，頁面宣告 CC0"
+    },
+    {
       "id": "magic-town",
       "name": "魔法學院城的魔法樹與貓頭鷹",
       "author": "Quaternius（Tree Light，CC0）、Google Data Arts Team（Flying Owl，CC-BY 3.0）（逐檔記在授權檔）",

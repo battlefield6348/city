@@ -1,0 +1,4 @@
+這個資料夾是 S229 魔法城噬光幽影（2026-12-10）用的模型，原始 GLB 未修改（載入後才切掉腿、縮放、換成暗紫半透明材質）。
+
+- shadow-man.glb：「Rising Shadow Man」by Google Data Arts Team — https://poly.pizza/m/oI4lR4mby5（CC-BY 3.0，https://creativecommons.org/licenses/by/3.0/，須標示作者；內建 shdw5_riseWalkA_walk 頂點變形動畫，原出自 https://github.com/dataarts/3-dreams-of-black）
+- ghost.glb：「Ghost Character」— https://mint.gg/free-3d-models/ghost-character（Mint 用 AI 生成，頁面宣告 CC0 1.0 Universal，https://creativecommons.org/publicdomain/zero/1.0/，可商用、可修改再散布、不用標示作者）
