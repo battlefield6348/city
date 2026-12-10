@@ -21,11 +21,16 @@ const (
 	RoleMember Role = "member"
 	// RoleViewer 只能看、不能改（開給團隊外的人）
 	RoleViewer Role = "viewer"
+	// RoleNewcomer 新人（S246）：權限同 member；城市裡結業前只能待在新人村，必修課完成或管理員改回 member 就結業
+	RoleNewcomer Role = "newcomer"
 )
 
 func (r Role) valid() bool {
-	return r == RoleAdmin || r == RoleMember || r == RoleViewer
+	return r == RoleAdmin || r == RoleMember || r == RoleViewer || r == RoleNewcomer
 }
+
+// roleError 是角色不合法時給使用者看的訊息。
+const roleError = "角色只能是 admin、member、viewer 或 newcomer"
 
 const (
 	// MinPasswordLength 是密碼最短長度（字元數）。
@@ -78,6 +83,10 @@ type User struct {
 	ScoutUniform bool `json:"scout_uniform"`
 	// 所屬團隊（S225，一人一隊）；nil＝沒有團隊，他的工單蓋在預設城市
 	TeamID *int64 `json:"team_id"`
+	// 新人職類（S246，Tracks 之一）；nil＝沒設。結業後保留
+	Track *string `json:"track"`
+	// 結業時間（S246）：新人完成必修或被管理員改回 member 時記下；nil＝不是從新人結業的
+	GraduatedAt *time.Time `json:"graduated_at"`
 	// 移除時間；移除的帳號不出現在成員管理，但單、留言仍指向它（不用 gorm.DeletedAt，查詢要自己過濾）
 	DeletedAt *time.Time `json:"-"`
 }

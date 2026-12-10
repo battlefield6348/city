@@ -1,0 +1,15 @@
+{
+  "common": ["scrum", "git-rebase", "http"],
+  "tracks": {
+    "frontend": ["nginx"],
+    "backend": ["sql", "load-balance"],
+    "app": [],
+    "ops": ["load-balance", "nginx"],
+    "uiux": [],
+    "ai": ["ai-0", "ai-1", "ai-2", "ai-3", "ai-4", "ai-5", "ai-6", "ai-7", "ai-8", "ai-9", "ai-10", "ai-11", "ai-12", "ai-13", "ai-14", "ai-15", "ai-16", "ai-17", "ai-18", "ai-19", "ai-20", "ai-21", "ai-22", "ai-23", "ai-24", "ai-25", "ai-26", "ai-27", "ai-28", "ai-29"]
+  },
+  "practice": {
+    "http": ["q0", "q1", "q2", "q3", "q4", "q5", "c0:0", "c0:1", "c0:2", "c1:0", "c1:1", "c1:2", "c1:3", "c2:0", "c2:1", "c2:2", "c3:0", "c3:1", "c3:2", "c4:0", "c4:1"],
+    "load-balance": ["q0", "q1", "q2", "q3", "q4", "q5", "q6"]
+  }
+}
