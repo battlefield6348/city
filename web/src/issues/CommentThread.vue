@@ -1,8 +1,10 @@
 <script setup lang="ts">
-import { computed, ref, watch } from 'vue';
+import { computed, nextTick, ref, watch } from 'vue';
+import { useRoute, useRouter } from 'vue-router';
 import { NButton, NPopconfirm, NSpace, useMessage } from 'naive-ui';
 
 import { api } from '@/api/client';
+import { copyText } from '@/clipboard';
 import MentionInput from '@/issues/MentionInput.vue';
 import { keepFocus, leftEditor } from '@/issues/blurSave';
 import { renderMarkdown } from '@/issues/markdown';
@@ -39,7 +41,10 @@ async function load() {
   const key = props.issueKey;
   try {
     const list = await api<Comment[]>('GET', `/issues/${key}/comments`);
-    if (key === props.issueKey) comments.value = list;
+    if (key === props.issueKey) {
+      comments.value = list;
+      focusLinked();
+    }
   } catch (e) {
     message.error((e as Error).message);
   }
@@ -137,8 +142,29 @@ watch(uploading, (n) => {
 });
 useAttachmentImages(root, () => `${editingId.value}|${comments.value.map((c) => c.body).join('\u0000')}`);
 const html = computed(() => new Map(comments.value.map((c) => [c.id, renderMarkdown(c.body)])));
-function onBodyClick(e: MouseEvent) {
-  handleAttachmentClick(e, (id) => emit('preview', id), (err) => message.error(err.message));
+// 自己的留言像描述一樣點了就編輯；點附件、連結、選取文字（要複製）時不進
+function onBodyClick(e: MouseEvent, c: Comment) {
+  if (handleAttachmentClick(e, (id) => emit('preview', id), (err) => message.error(err.message))) return;
+  if (!auth.canEdit || !isMine(c) || (e.target as HTMLElement).closest('a') || window.getSelection()?.toString()) return;
+  startEdit(c);
+}
+
+// 留言連結（S245）：?comment=<id> 開工單後捲到那則並標亮
+const route = useRoute();
+const router = useRouter();
+const linkedId = ref<number | null>(null);
+function focusLinked() {
+  const id = Number(route.query.comment);
+  if (!id || !comments.value.some((c) => c.id === id)) return;
+  linkedId.value = id;
+  void nextTick(() => root.value?.querySelector(`[data-comment="${id}"]`)?.scrollIntoView({ block: 'center' }));
+}
+watch(() => route.query.comment, focusLinked);
+async function copyCommentLink(c: Comment) {
+  const href = router.resolve({ name: 'issue-full', params: { key: props.issueKey }, query: { comment: c.id } }).href;
+  const url = new URL(href, window.location.origin).href;
+  if (await copyText(url)) message.success('已複製留言連結');
+  else window.prompt('請複製留言連結', url);
 }
 
 // 只有作者能改；本人或 admin 能刪（使用者決定）
@@ -149,15 +175,16 @@ const fmt = (s: string) => new Date(s).toLocaleString('zh-TW', { hour12: false }
 <template>
   <section ref="root" class="comments">
     <h4>留言（{{ comments.length }}）</h4>
-    <div v-for="c in comments" :key="c.id" class="comment" :data-comment="c.id">
+    <div v-for="c in comments" :key="c.id" class="comment" :class="{ linked: linkedId === c.id }" :data-comment="c.id">
       <n-space justify="space-between" align="center">
         <span>
           <strong>{{ people.nameOf(c.author_id) }}</strong>
           <span class="muted">{{ fmt(c.created_at) }}<template v-if="c.updated_at !== c.created_at">（已編輯）</template></span>
         </span>
-        <n-space v-if="editingId !== c.id && auth.canEdit" size="small">
-          <n-button v-if="isMine(c)" size="tiny" quaternary @click="startEdit(c)">編輯</n-button>
-          <n-popconfirm v-if="isMine(c) || auth.isAdmin" @positive-click="remove(c)">
+        <n-space v-if="editingId !== c.id" size="small">
+          <n-button size="tiny" quaternary @click="copyCommentLink(c)">複製連結</n-button>
+          <n-button v-if="auth.canEdit && isMine(c)" size="tiny" quaternary @click="startEdit(c)">編輯</n-button>
+          <n-popconfirm v-if="auth.canEdit && (isMine(c) || auth.isAdmin)" @positive-click="remove(c)">
             <template #trigger>
               <n-button size="tiny" quaternary type="error">刪除</n-button>
             </template>
@@ -174,7 +201,7 @@ const fmt = (s: string) => new Date(s).toLocaleString('zh-TW', { hour12: false }
         </n-space>
       </div>
       <!-- renderMarkdown 已跳脫原始 HTML -->
-      <div v-else class="markdown" @click="onBodyClick" v-html="html.get(c.id)" />
+      <div v-else class="markdown" :class="{ editable: auth.canEdit && isMine(c) }" @click="onBodyClick($event, c)" v-html="html.get(c.id)" />
     </div>
     <template v-if="auth.canEdit">
       <mention-input
@@ -196,6 +223,12 @@ const fmt = (s: string) => new Date(s).toLocaleString('zh-TW', { hour12: false }
   border-radius: 6px;
   padding: 10px 12px;
   margin-bottom: 10px;
+}
+.comment.linked {
+  outline: 2px solid var(--iini-accent);
+}
+.markdown.editable {
+  cursor: text;
 }
 .muted {
   color: var(--iini-text-muted);
