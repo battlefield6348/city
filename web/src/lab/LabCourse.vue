@@ -217,6 +217,7 @@ button { font: inherit; color: inherit; }
 .dots-head { display: flex; justify-content: space-between; font-size: 12px; letter-spacing: 0.06em; margin-bottom: 8px; }
 .dots-row { display: flex; align-items: center; }
 .dot, .dot-nav { flex: none; width: 30px; height: 30px; border-radius: 50%; border: 1.5px solid var(--lab-line); background: var(--lab-card); cursor: pointer; font-size: 13px; font-weight: 600; }
+.dot { flex: 0 1 30px; min-width: 22px; width: auto; height: auto; aspect-ratio: 1; padding: 0; } /* 步數多（Docker 18 步）時縮小，不把「下一步」擠出卡片 */
 .dot-nav { border-radius: 8px; color: var(--lab-muted); }
 .dot-nav:disabled { opacity: 0.4; cursor: default; }
 .dot.past { border-color: var(--lab-accent); color: var(--lab-accent); }

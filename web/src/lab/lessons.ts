@@ -1054,6 +1054,269 @@ const largeScale: Lesson = {
   ],
 };
 
+// ---------------------------------------------------------------- 分享 04 Docker
+// 內容照工單 IINI-1187（Summary／驗收條件，2026-12-10 讀自 IINI City），另加使用者同日要的「部署後查 log、進 container」。
+// 範例取自 employee-health-smart-manager：web-admin／admin-api-service 的 Dockerfile 照抄（admin-api 節錄），部署的 compose 照 pd-config develop；
+// 工單提的 docker-compose-local.yml 在 repo 裡沒有（2026-12-10 查 c22067cc 全分支），教材給一份學員自己新增的。
+// 數字與輸出都是 2026-12-10 本機 docker 28.4 實跑：web-admin build-stage 4.58GB → 115MB、admin-api build-env 2.03GB → 152MB；
+// ARG 的 token 在 build-env 的 docker history 與 /root/.gitconfig 看得到、最終 image 沒有；BuildKit secret 兩邊都沒有；
+// depends_on 不加條件時 API 比 postgres 早 2 秒開始聽，那段時間打 /v1/login 的 log 是 connection refused。ECR 位址、正式主機路徑不寫進教材。
+
+const dfile = (more: Partial<Block> = {}) => blk('df', 0, 0, { label: 'DF', tone: 'plain', name: 'Dockerfile', ...more });
+const image = (more: Partial<Block> = {}) => blk('img', 3, 0, { label: 'IMG', tone: 'hatch', name: 'image', ...more });
+const box = (id: string, x: number, y: number, more: Partial<Block> = {}) => blk(id, x, y, { label: '容器', tone: 'accent', name: 'container', from: 'img', ...more });
+const registry = (more: Partial<Block> = {}) => blk('reg', 3, -3, { label: 'ECR', tone: 'dark', name: 'registry（映像檔倉庫）', ...more });
+const host = (more: Partial<Block> = {}) => blk('br', 9, 0, { label: '瀏覽器', tone: 'plain', name: 'localhost:8080', ...more });
+const term = (more: Partial<Block> = {}) => blk('tty', 6, 3, { label: '終端', tone: 'dark', name: '你的終端機', ...more });
+const S1: Zone = { id: 'z-s1', x: -0.6, y: -1.4, w: 4.6, d: 2.8, label: '第一段（用完就丟）' };
+const S2: Zone = { id: 'z-s2', x: 5.4, y: -1.4, w: 3.2, d: 2.8, label: '第二段＝最後的 image' };
+/** 兩段式建置：第一段 base／原料／產物，第二段 base；out 在哪一段由 x 決定（同一個 id，移過去才看得出「只帶走這個」）。 */
+const stages = (b1: [string, string], raw: [string, string], out: [string, string], b2: [string, string], outX: number, extra: Block[] = []) => [
+  blk('b1', 0, 0, { label: b1[0], tone: 'dark', name: b1[1] }),
+  blk('raw', 1.5, -0.6, { small: true, tone: 'plain', label: raw[0], name: raw[1] }),
+  blk('out', outX, 0.6, { small: true, tone: 'accent', label: out[0], name: out[1], from: 'b1' }),
+  blk('b2', 6, 0, { label: b2[0], tone: 'dark', name: b2[1] }),
+  ...extra,
+];
+const webStages = (outX: number) => stages(['node', 'node:lts-alpine'], ['套件', 'node_modules'], ['dist', 'dist（打包好）'], ['NG', 'nginx:stable-alpine'], outX);
+const apiStages = (outX: number, extra: Block[] = []) => stages(['Go', 'golang:1.26.10-alpine'], ['src', '原始碼＋套件'], ['main', '執行檔 main'], ['alp', 'alpine:3.21＋時區'], outX, extra);
+const tok = (more: Partial<Block> = {}) => blk('tok', 2.6, 0.7, { small: true, tone: 'accent', label: 'TOK', name: '.gitconfig 裡的 token', ...more });
+const DC: Zone = { id: 'z-dc', x: 2.3, y: -2.4, w: 5.4, d: 4.8, label: 'docker compose（你的電腦）' };
+const dcApi = (more: Partial<Block> = {}) => blk('dapi', 3, 0, { label: 'API', tone: 'accent', name: 'api :62003', ...more });
+const dcPg = (more: Partial<Block> = {}) => blk('pg', 6, -1.3, { label: 'PG', tone: 'dark', name: 'postgres:18', ...more });
+const dcRedis = (more: Partial<Block> = {}) => blk('rds', 6, 1.3, { label: 'RDS', tone: 'dark', name: 'redis:8', ...more });
+const dcAll = () => [blk('br', 0, 0, { label: 'curl', tone: 'plain', name: '你的終端機' }), dcApi(), dcPg(), dcRedis()];
+
+const docker: Lesson = {
+  id: 'docker',
+  no: 4,
+  side: '後端+前端',
+  title: '應用程式容器：Docker 基礎、建置 image 與容器部署',
+  summary: '用 web-admin（Node → Nginx）與 admin-api（Go → alpine）兩份 Dockerfile 學會寫、建、跑，部署後會查 log、進容器',
+  codeTitle: '兩份 Dockerfile、compose 與終端機',
+  code: [
+    '# web-admin/Dockerfile',
+    'FROM node:lts-alpine AS build-stage',
+    'WORKDIR /app',
+    'COPY package*.json ./',
+    'RUN npm install',
+    'COPY . .',
+    'RUN npm run build',
+    '',
+    'FROM nginx:stable-alpine AS production-stage',
+    'COPY --from=build-stage /app/dist /usr/share/nginx/html',
+    'COPY nginx.conf /etc/nginx/conf.d/default.conf',
+    'EXPOSE 80',
+    'CMD ["nginx", "-g", "daemon off;"]',
+    '',
+    '# admin-api-service/Dockerfile（節錄）',
+    'FROM golang:1.26.10-alpine AS build-env',
+    'ARG GITLAB_TOKEN',
+    'RUN if [ -n "$GITLAB_TOKEN" ]; then \\',
+    '    git config --global url."https://gitlab-ci-token:${GITLAB_TOKEN}@git.efaipd.com/".insteadOf "https://git.efaipd.com/"; \\',
+    '    fi',
+    'ADD . /src',
+    'WORKDIR /src',
+    'RUN chmod +x ./build.sh && ./build.sh      # go build 出執行檔 main',
+    '',
+    'FROM alpine:3.21',
+    'RUN apk add --no-cache tzdata ca-certificates shared-mime-info \\',
+    '    && cp /usr/share/zoneinfo/Asia/Taipei /etc/localtime',
+    'WORKDIR /app',
+    'COPY --from=build-env /src/main /app/',
+    '# 對應 config.toml 中的 8888 埠號',
+    'EXPOSE 62003',
+    'ENTRYPOINT ["./main"]',
+    '',
+    '# 改用 BuildKit secret：token 只在這一行 RUN 裡看得到',
+    'RUN --mount=type=secret,id=gitlab_token,env=GITLAB_TOKEN \\',
+    '    GIT_CONFIG_COUNT=1 \\',
+    '    GIT_CONFIG_KEY_0="url.https://gitlab-ci-token:${GITLAB_TOKEN}@git.efaipd.com/.insteadOf" \\',
+    '    GIT_CONFIG_VALUE_0="https://git.efaipd.com/" \\',
+    '    sh -c "chmod +x ./build.sh && ./build.sh"',
+    '$ GITLAB_TOKEN=<你的 token> docker build --secret id=gitlab_token,env=GITLAB_TOKEN .',
+    '',
+    '$ docker build -t web-admin:lab .',
+    '$ docker run -d --name web -p 8080:80 web-admin:lab',
+    '$ docker ps',
+    '$ docker logs -f --tail 50 web',
+    '$ docker exec -it web sh',
+    '$ docker stop web && docker rm web',
+    '$ docker history --no-trunc <image>     # 每一層是哪個指令做的',
+    '',
+    '# admin-api-service/docker-compose-local.yml（自己新增）',
+    'services:',
+    '  api:',
+    '    build: .',
+    '    ports:',
+    '      - 62003:62003',
+    '    volumes:',
+    '      - ./config.local.toml:/app/manifest/config/config.toml',
+    '    depends_on:',
+    '      postgres:',
+    '        condition: service_healthy',
+    '      redis:',
+    '        condition: service_started',
+    '  postgres:',
+    '    image: postgres:18',
+    '    environment: { POSTGRES_USER: test, POSTGRES_PASSWORD: test, POSTGRES_DB: test }',
+    '    healthcheck:',
+    '      test: ["CMD-SHELL", "pg_isready -U test -d test"]',
+    '      interval: 2s',
+    '      retries: 15',
+    '  redis:',
+    '    image: redis:8',
+    '',
+    '$ docker compose -f docker-compose-local.yml up -d --build',
+    '$ docker compose -f docker-compose-local.yml logs -f api',
+  ],
+  statsTitle: '這一段',
+  steps: [
+    {
+      title: 'image 和 container',
+      kind: 'concept',
+      text: ['**image** 像一個 **模具**：程式、執行它需要的環境（作業系統的檔案、時區、套件）全部打包在一起，做好就不會再變。', '**container**（容器）是用模具 **做出來、正在跑的那一個**。同一個 image 可以跑好幾個 container，彼此互不干擾；「我電腦可以跑、主機不行」的問題就是這樣解決的。'],
+      scene: { blocks: [image(), box('c1', 6, -1.3), box('c2', 6, 1.3, { name: '再跑一個' })], links: [lnk('img', 'c1'), lnk('img', 'c2')], tags: [tag('img', '做好就不變')] },
+      stats: [['image', '模具（不會變）'], ['container', '跑起來的那一個']],
+    },
+    {
+      title: 'Dockerfile → build → run',
+      kind: 'concept',
+      text: ['**Dockerfile** 是做模具的食譜，一行一個步驟。`docker build` 照食譜做出 image，`docker run` 用 image 開一個 container。', '`-t web-admin:lab` 是幫 image 取名字：冒號前是名稱、後面是 **tag**（版本），沒寫就是 `latest`。'],
+      scene: { blocks: [dfile(), image({ from: 'df' }), box('c1', 6, 0)], links: [lnk('df', 'img', { flow: true }), lnk('img', 'c1', { flow: true })], tags: [tag('df', 'docker build'), tag('c1', 'docker run')] },
+      hl: [42, 43],
+      stats: [['build', 'Dockerfile → image'], ['run', 'image → container']],
+    },
+    {
+      title: 'registry：image 放哪裡給主機拿',
+      kind: 'concept',
+      text: ['image 做在 CI 或你的電腦上，主機要怎麼拿到？先 `docker push` 推到 **registry**（映像檔倉庫，我們用 AWS 的 ECR），主機再 `docker pull` 拉下來跑。', '所以部署主機上的 compose 寫的是 `image: <ECR 位址>/…:dev`，不是 `build: .`：**主機只拉現成的 image，不在主機上建**。'],
+      scene: { blocks: [dfile(), image(), registry({ from: 'img' }), box('c1', 6, 0, { name: '主機上的 container', from: 'reg' })], links: [lnk('df', 'img'), lnk('img', 'reg', { flow: true }), lnk('reg', 'c1', { flow: true })], tags: [tag('img', 'docker push', { up: 1.4 }), tag('c1', 'docker pull → run')] },
+      stats: [['推上去', 'docker push'], ['拉下來', 'docker pull']],
+    },
+    {
+      title: 'port mapping：-p 8080:80',
+      kind: 'concept',
+      text: ['container 有自己的網路，裡面的 Nginx 在 **容器的 80** 等，外面直接連不到。`-p 8080:80` 是「**主機的 8080 轉到容器的 80**」，左邊主機、右邊容器。', '所以瀏覽器打 `localhost:8080`。主機的 8080 被別的程式佔了就換左邊（例如 `-p 18080:80`），右邊不用動。'],
+      scene: { blocks: [image(), box('c1', 6, 0, { name: '容器 :80' }), host()], links: [lnk('img', 'c1'), lnk('br', 'c1', { flow: true })], tags: [tag('br', '主機 :8080'), tag('c1', '→ 容器 :80')] },
+      hl: [43],
+      stats: [['左邊', '主機的埠'], ['右邊', '容器裡的埠']],
+    },
+    {
+      title: 'volume：container 刪掉，資料還在',
+      kind: 'concept',
+      text: ['container 裡寫的檔案，**container 一刪就不見**。要留下來的（資料庫、上傳的檔、log）或要從外面改的（設定檔），用 **volume** 把主機的資料夾或檔案掛進去。', '部署的 admin-api 就是這樣：主機上的 `config.toml` 掛到 `/app/manifest/config/config.toml`，`logs/`、匯入資料夾也掛出來，換新版 image 設定和紀錄都不會丟。'],
+      scene: { blocks: [image(), box('c1', 6, 0), blk('vol', 6, 3, { label: 'VOL', tone: 'plain', name: 'config.toml、logs（主機）' })], links: [lnk('img', 'c1'), lnk('vol', 'c1', { dashed: true })], tags: [tag('vol', '掛進容器')] },
+      hl: [56, 57],
+      stats: [['container 裡寫的', '刪掉就沒了'], ['volume', '留在主機']],
+    },
+    {
+      title: 'web-admin 第一段：用 node 打包',
+      kind: 'step',
+      text: ['第一段從 `node:lts-alpine` 開始，`npm install` 裝套件、`npm run build` 打包出 `dist/`（`index.html` 和 js、css）。', '先 COPY `package*.json` 再 install、最後才 COPY 原始碼：只改程式碼沒改套件時，Docker 會 **沿用上次 install 的結果**（快取），不用每次重裝。'],
+      scene: { zones: [S1, S2], blocks: webStages(3) },
+      hl: [2, 3, 4, 5, 6, 7],
+      stats: [['base', 'node:lts-alpine'], ['做出', 'dist/']],
+    },
+    {
+      title: 'web-admin 第二段：只帶走 dist',
+      kind: 'step',
+      text: ['第二個 `FROM nginx:stable-alpine` 是 **全新的一段**，前面裝的東西都不在。`COPY --from=build-stage` 只把 `dist` 搬進 Nginx 的網站資料夾，再放進第 03 課看過的 `nginx.conf`。', '`CMD` 是 container 啟動時跑的指令；`daemon off` 讓 Nginx 待在前景，container 才不會一開就結束。'],
+      scene: { zones: [S1, S2], blocks: webStages(7.2) },
+      hl: [9, 10, 11, 12, 13],
+      stats: [['base', 'nginx:stable-alpine'], ['只拿', 'dist']],
+    },
+    {
+      title: '為什麼兩段式 image 比較小',
+      kind: 'concept',
+      text: ['**最後的 image 只有最後一個 `FROM` 那段的東西**。node、node_modules、Go 編譯器都留在第一段，用完就丟，不會跟著上主機。', '實測：web-admin 第一段 **4.58GB**、最後 **115MB**；admin-api 第一段 **2.03GB**、最後 **152MB**。image 小，push、pull、部署都快，裡面能被攻擊的東西也少。'],
+      scene: { zones: [S1, S2], blocks: [...webStages(7.2).map((b) => (b.id === 'b1' || b.id === 'raw' ? { ...b, tone: 'ghost' as const } : b))], tags: [tag('b2', '115MB')] },
+      hl: [10, 29],
+      stats: [['web-admin', '4.58GB → 115MB'], ['admin-api', '2.03GB → 152MB']],
+    },
+    {
+      title: 'admin-api：Go 編譯，alpine 執行',
+      kind: 'step',
+      text: ['一樣兩段：`golang` 那段跑 `build.sh` 編出 **一個執行檔 `main`**；第二段從乾淨的 `alpine:3.21` 開始，裝時區資料、把時間設成 **Asia/Taipei**（不然 log 時間差 8 小時），只複製 `main` 和設定、資源資料夾。', '`ENTRYPOINT ["./main"]` 是啟動時跑的程式。`EXPOSE 62003` 是 **說明**「這個程式會聽 62003」，它不會幫你開埠，真正對外還是要 `-p`。'],
+      scene: { zones: [S1, S2], blocks: apiStages(7.2) },
+      hl: [16, 23, 25, 26, 27, 29, 31, 32],
+      stats: [['執行檔', 'main（約 76MB）'], ['時區', 'Asia/Taipei']],
+    },
+    {
+      title: '註解寫 8888，實際是 62003',
+      kind: 'tip',
+      text: ['Dockerfile 的註解寫「對應 config.toml 中的 **8888**」，下一行卻是 `EXPOSE 62003`。repo 裡的 `config.example.toml` 寫 `:8888`，主機上真正用的 `config.toml` 是 `:62003`。', '程式到底聽哪個埠，**只看設定檔** `[server] address`；註解、EXPOSE 都可能過期。要確認就看 log：`http server started listening on [:62003]`。'],
+      scene: { blocks: [box('c1', 3, 0, { name: 'admin-api', from: undefined }), blk('cfg', 0, 0, { small: true, tone: 'accent', label: 'cfg', name: 'config.toml :62003' }), blk('note', 0, 2.6, { small: true, tone: 'plain', label: '註解', name: '註解寫 8888（過期）' })], links: [lnk('cfg', 'c1', { flow: true }), lnk('note', 'c1', { dashed: true })], tags: [tag('cfg', '以這個為準')] },
+      hl: [30, 31],
+      stats: [['註解', '8888（不準）'], ['config.toml', ':62003（準）']],
+    },
+    {
+      title: 'ARG 傳 token：會留在 image 歷史',
+      kind: 'tip',
+      text: ['`--build-arg GITLAB_TOKEN=…` 傳進來的值，`docker history --no-trunc` 一看就有：`RUN |1 GITLAB_TOKEN=glpat-… /bin/sh -c …`；`git config` 還把 token **明文寫進 `/root/.gitconfig`**。Docker build 自己也會警告 `SecretsUsedInArgOrEnv`。', '這份是兩段式，token 沒跟到最後的 image；但第一段還留在 CI 機器的快取，哪天有人改成一段式或推了第一段，token 就跟著出去。'],
+      scene: { zones: [S1, S2], blocks: apiStages(7.2, [tok()]), tags: [tag('tok', 'history 看得到')] },
+      hl: [17, 18, 19, 20, 48],
+      stats: [['build-env', '看得到 token'], ['最後的 image', '沒有']],
+    },
+    {
+      title: '改用 BuildKit secret',
+      kind: 'step',
+      text: ['`RUN --mount=type=secret` 把 token **只借給這一行 RUN**，跑完就收回，不會寫進任何一層。`git config` 也改用 `GIT_CONFIG_*` 環境變數，只在這一行有效，不留 `.gitconfig`。', 'build 時用 `--secret id=gitlab_token,env=GITLAB_TOKEN` 從你的環境變數拿。實測：`docker history` 和容器裡都找不到 token，build 照樣拉得到私有庫。'],
+      scene: { zones: [S1, S2], blocks: apiStages(7.2), tags: [tag('b1', '只借這一行', { up: 1.4 })] },
+      hl: [35, 36, 37, 38, 39, 40],
+      stats: [['ARG', '留在 history'], ['secret', '用完就收回']],
+    },
+    {
+      title: '實作：build、run web-admin',
+      kind: 'step',
+      text: ['在 web-admin 目錄 `docker build -t web-admin:lab .`（第一次要 npm install，會等比較久），再 `docker run -d --name web -p 8080:80 web-admin:lab`。`-d` 是放背景跑、`--name` 取個好記的名字。', '瀏覽器開 `http://localhost:8080` 就是 **會員登入** 頁。下面寫「無法載入醫院列表」是正常的：只開了前端，後端沒跑。'],
+      scene: { blocks: [dfile(), image({ from: 'df', name: 'web-admin:lab' }), box('c1', 6, 0, { name: 'web' }), host()], links: [lnk('df', 'img'), lnk('img', 'c1'), lnk('br', 'c1', { flow: true })], tags: [tag('br', '會員登入頁')] },
+      hl: [42, 43],
+      stats: [['網址', 'localhost:8080'], ['看到', '會員登入']],
+    },
+    {
+      title: 'ps、stop、rm',
+      kind: 'step',
+      text: ['`docker ps` 列出正在跑的 container：名字、用哪個 image、跑多久（STATUS）、埠怎麼對（PORTS，例如 `0.0.0.0:8080->80/tcp`）。加 `-a` 連停掉的也列出來。', '`docker stop web` 停下來，`docker rm web` 刪掉 container（image 還在，隨時再 run）。同名的 container 沒刪，下次 `--name web` 會說名字被佔用。'],
+      scene: { blocks: [image({ name: 'web-admin:lab' }), box('c1', 6, 0, { name: 'web（停掉、刪掉）', tone: 'ghost' })], links: [], tags: [tag('img', 'image 還在')] },
+      hl: [44, 47],
+      stats: [['docker ps', '跑著的'], ['docker ps -a', '連停掉的']],
+    },
+    {
+      title: '部署後查 log',
+      kind: 'step',
+      text: ['程式印到畫面上的東西都收在 container 的 log。`docker logs web` 全部倒出來；`--tail 50` 只看最後 50 行、`-f` 持續跟著看新的（Ctrl+C 離開）、`--since 10m` 只看最近 10 分鐘。用 compose 起的就 `docker compose logs -f api`（`api` 是服務名）。', '找錯誤看最後那句原因：admin-api 會印 `Stack:` 一串，最後一行像 `dial tcp …:5432: connect: connection refused` 就是 **連不上 DB**。主機上 log 只留最近約 100MB（compose 設 `max-size 50m`、`max-file 2`），更早的去 `logs/` 資料夾找。'],
+      scene: { blocks: [box('c1', 6, 0, { name: 'web', from: undefined }), term(), blk('log', 6, 1.5, { small: true, tone: 'accent', label: 'log', from: 'c1', z: 0.9 })], links: [lnk('c1', 'tty', { flow: true })], tags: [tag('tty', 'docker logs -f')] },
+      hl: [45, 74],
+      stats: [['-f', '持續跟著看'], ['--tail 50', '只看最後 50 行']],
+    },
+    {
+      title: '進 container 裡看',
+      kind: 'step',
+      text: ['`docker exec -it web sh` 在跑著的 container 裡 **開一個 shell**。alpine 沒有 bash，打 `bash` 會看到 `executable file not found`，用 `sh`。在 web 裡可以 `ls /usr/share/nginx/html` 看 dist 有沒有放對；compose 起的 admin-api 用 `docker compose exec api sh`，進去 `grep address manifest/config/config.toml` 看設定掛對了沒、`date` 看時區對不對。', '`exit` 離開，container 照樣在跑。**裡面改的檔案，container 重建就沒了**：要改設定請改 volume 掛的檔，要改程式就重 build image。'],
+      scene: { blocks: [box('c1', 6, 0, { name: 'web', from: undefined }), term(), blk('sh', 6, 0, { small: true, tone: 'accent', label: 'sh', from: 'tty', z: 1.2 })], links: [lnk('tty', 'c1', { flow: true })], tags: [tag('c1', '進到裡面', { up: 1.6 })] },
+      hl: [46],
+      stats: [['進去', 'exec -it … sh'], ['離開', 'exit（不會停）']],
+    },
+    {
+      title: '實作：compose 起 admin-api＋postgres',
+      kind: 'step',
+      text: ['repo 裡沒有 `docker-compose-local.yml`，自己新增一份：`api` 用 `build: .` 從原始碼建，`postgres`、`redis` 用官方 image。複製 `config.example.toml` 成 `config.local.toml`，把 `address` 改 `:62003`、DB 和 Redis 的主機改成 **服務名 `postgres`、`redis`**（compose 裡用服務名互相找）。', '`docker compose -f docker-compose-local.yml up -d --build` 一次全起來，`curl localhost:62003/v1/ping` 回 `pong` 就成功。私有庫的 token 照上一步的方法給。'],
+      scene: { zones: [DC], blocks: dcAll(), links: [lnk('br', 'dapi', { flow: true }), lnk('dapi', 'pg'), lnk('dapi', 'rds')], tags: [tag('dapi', 'pong')] },
+      hl: [51, 52, 53, 54, 55, 56, 57, 63, 64, 65, 70, 71, 73],
+      stats: [['服務', 'api、postgres、redis'], ['確認', '/v1/ping → pong']],
+    },
+    {
+      title: 'depends_on 只管順序，不管 DB 好了沒',
+      kind: 'tip',
+      text: ['只寫 `depends_on: [postgres]`，compose **只保證先啟動 postgres**，不等它能連。實測 API 比 DB 早 2 秒開始收請求，這段時間打登入，log 是 `connection refused`。', '要等 DB 真的好：postgres 加 `healthcheck`（`pg_isready`），api 改寫 `condition: service_healthy`。之後登入回「查詢帳號失敗」、log 是 `relation "account" does not exist`，那是 **空資料庫還沒建表**，跟順序無關。'],
+      scene: { zones: [DC], blocks: dcAll(), links: [lnk('br', 'dapi', { flow: true }), lnk('dapi', 'pg', { dashed: true }), lnk('dapi', 'rds')], tags: [tag('pg', '啟動了 ≠ 能連'), tag('dapi', '先等 healthy', { tone: 'plain' })] },
+      hl: [58, 59, 60, 66, 67, 68, 69],
+      stats: [['depends_on', '只管先後'], ['service_healthy', '等 DB 能連']],
+    },
+  ],
+};
+
 /** 準備中的課：只有標題，沒有步驟。 */
 const soon = (id: string, no: number, side: Side, title: string): Lesson => ({ id, no, side, title, summary: '準備中', codeTitle: '', code: [], statsTitle: '', steps: [] });
 
@@ -1065,7 +1328,7 @@ export const COURSE: Chapter[] = [
     nginx,
   ] },
   { id: 'runtime', title: '容器與資料', lessons: [
-    soon('docker', 4, '後端+前端', '應用程式容器：Docker 基礎、建置 image 與容器部署'),
+    docker,
     sql,
   ] },
   { id: 'delivery', title: '開發與交付流程', lessons: [
