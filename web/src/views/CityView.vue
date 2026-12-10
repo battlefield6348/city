@@ -20,6 +20,7 @@ import { PLAY, RETRO } from '@/play';
 import { colorOf } from '@/city/userColors';
 import CityChat, { type ChatLine } from '@/city/CityChat.vue';
 import CityKillFeed, { type KillLine } from '@/city/CityKillFeed.vue';
+import CityTouchControls from '@/city/CityTouchControls.vue';
 import { packKill, parseKill, type Kill } from '@/city/kills';
 import { packDeathNote, parseDeathNote, REAP_DELAY } from '@/city/deathNote';
 import CityNotebook from '@/city/CityNotebook.vue';
@@ -74,7 +75,7 @@ import { CityScene } from '@/city/CityScene';
 import { CAR_VARIANTS } from '@/city/cityVehicleModel';
 import { setCityTheme } from '@/city/cityRuntime';
 import { ELEVATOR_SECONDS, type PilotHud, type CarHint, type CityMode, type CityDeparture, type DeathCause, type LaborHud, type LapTimer, type RebuildHud, type RushHud, type TowerHint } from '@/city/cityEvents';
-import { isEditable } from '@/city/cityInput';
+import { isEditable, TOUCH } from '@/city/cityInput';
 import type { Team } from '@/api/types';
 import CityRace from '@/city/CityRace.vue';
 import CityKitchenApp from '@/city/CityKitchenApp.vue';
@@ -2225,7 +2226,7 @@ onBeforeUnmount(offChange);
             <n-button :theme-overrides="cityButtonTheme" v-if="PLAY && auth.canEdit" size="small" data-testid="walk-enter" @click="scene?.chooseLanding()">走進城市（Q）</n-button>
           </template>
           <template v-else-if="cityMode === 'choose'">
-            <span class="walk-hint">點地面選一個落腳處</span>
+            <span class="walk-hint walk-hint--choose">點地面選一個落腳處</span>
             <n-button :theme-overrides="cityButtonTheme" size="small" @click="scene?.cancelChoose()">取消</n-button>
           </template>
           <template v-else>
@@ -2618,6 +2619,8 @@ onBeforeUnmount(offChange);
           @stop="scene?.stopRite()"
           @close="templeOpen = null"
         />
+        <!-- 手機觸控（只有觸控裝置、走路假鎖時）：搖桿、拖曳轉頭、按鈕，都轉成場景本來收的鍵盤滑鼠輸入 -->
+        <CityTouchControls v-if="TOUCH && scene && cityMode === 'walk' && locked && !dead" :scene="scene" />
         <div v-if="hopNausea>0" class="hop-nausea" :style="{opacity:hopNausea}" role="status"><span>有點暈車… 緩一下</span></div>
         <!-- 操作提示（2026-11-17 使用者：不要在畫面中間擋遊戲；放右下會跟聊天混在一起，改放左下小地圖上方）：往上疊 -->
         <div class="hint-stack">
@@ -3088,6 +3091,35 @@ onBeforeUnmount(offChange);
   display: flex;
   align-items: center;
   gap: 8px;
+}
+/* 手機（窄或矮）：右上按鈕一排橫向捲動、不再超出左邊；篩選往下讓，說明文字與圖例收掉（走路時圖例在手機 App 裡） */
+@media (max-width: 700px), (max-height: 500px) {
+  .city-page {
+    min-height: 0; /* 橫向手機只有約 390 高，480 會讓頁面捲動、底部的搖桿按鈕跑出畫面 */
+    height: calc(100dvh - var(--iini-header-h)); /* dvh：扣掉手機瀏覽器網址列 */
+  }
+  .walk-bar {
+    left: 12px;
+    overflow-x: auto;
+    scrollbar-width: none;
+  }
+  .walk-bar > * {
+    flex-shrink: 0;
+  }
+  .top-left {
+    top: 56px;
+    max-width: calc(100% - 24px);
+  }
+  .city-stats,
+  .legend {
+    display: none;
+  }
+}
+/* 觸控裝置沒有鍵盤：鍵盤操作說明收掉，只留「點地面選落腳處」 */
+@media (pointer: coarse) {
+  .walk-hint:not(.walk-hint--choose) {
+    display: none;
+  }
 }
 .walk-bar :deep(.n-button) {
   box-shadow: 0 2px 6px var(--iini-shadow);

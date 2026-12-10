@@ -1,5 +1,7 @@
 # web/src/city/
 
+- S245 手機觸控：`cityInput.ts` 的 `TOUCH`；觸控裝置 `lockPointer` 是假鎖（`look.isLocked = true`）、`look.unlock` 被換成解開假鎖。`CityTouchControls.vue` 不另寫玩法，全部轉成場景原本收的鍵盤事件、`mousemove`（movementX/Y）與 `touchButton`（滑鼠鍵）；**新的玩法照舊聽鍵盤滑鼠就好，要在手機上按得到才另外加按鈕**。`futureLook.ts` 的 `loadQuality` 在手機沒選過時回低畫質。
+
 - S242 A2：`world/cityWorld.ts` 管地面高度、碰撞方框、屋頂、航空器地面與區域查詢。佈局重建時更換世界資料和快取，停車、門與活動的碰撞由場景更新。契約見 `world/CLAUDE.md`。
 
 - CityScene A1：`cityEvents.ts` 是 HUD 事件型別入口，`cityMapPalette.ts` 給場景、版圖與圖例共用。模型與材質依領域分在 `cityHeldModel.ts`、`cityPoliceRig.ts`、`cityResidentRig.ts`、`cityVehicleModel.ts`、`cityCockpit.ts`、`cityBuildingMaterial.ts`，素材載入／釋放見 `cityModelAssets.ts`。場景各自持有槍械素材與窗光 uniform。`cityRuntime.ts` 管理當頁主題、畫質及俯瞰／步行光影。

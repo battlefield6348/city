@@ -232,9 +232,14 @@ body {
   .header {
     padding: 0 12px;
   }
+  /* 手機直向：導覽一排橫向捲動，換行的話頁首吃掉半個畫面（城市頁尤其明顯） */
   .nav {
-    flex-wrap: wrap;
+    flex: 1;
+    min-width: 0;
     gap: 0 12px;
+    overflow-x: auto;
+    white-space: nowrap;
+    scrollbar-width: none;
   }
 }
 .nav {

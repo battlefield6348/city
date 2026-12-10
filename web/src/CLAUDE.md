@@ -1,5 +1,7 @@
 # web/src/
 
+- S245：`App.vue` 600px 以下的頁首導覽改一排橫向捲動（不換行），手機直向時頁首不再吃掉半個畫面。
+
 - S242：城市地形與碰撞查詢入口是 `city/world/cityWorld.ts`。
 
 - CityScene A1 的主題設定、HUD 型別與模型材質入口見 `city/CLAUDE.md`。
