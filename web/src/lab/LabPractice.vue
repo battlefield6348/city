@@ -53,7 +53,7 @@ function reset() { lines.value = [{ t: '打 help 看可以用的指令' }]; inpu
 // pipeline 任務（分享 06）：點哪一格就看那格的 log
 const picked = ref<string>();
 const pickedJob = computed(() => cur.value.pipeline?.stages.flatMap((s) => s.jobs).find((j) => j.id === picked.value));
-const termLabel = computed(() => (props.practice.cases.some((c) => c.pipeline) ? '模擬 pipeline' : '模擬終端機'));
+const termLabel = computed(() => props.practice.termLabel ?? '模擬終端機');
 watch(caseIdx, () => { reset(); typed.value = {}; tried.value = {}; }, { immediate: true });
 watch(() => props.lessonId, () => { caseIdx.value = 0; qIdx.value = firstOpen(); tab.value = 'quiz'; reset(); });
 async function submit() {
@@ -118,7 +118,7 @@ function recall(d: number) {
           <div class="pipe-box"><PipelineScene :key="caseIdx" :scene="cur.pipeline" pickable :picked="picked" @pick="picked = $event" /></div>
           <div class="term log" aria-live="polite">
             <template v-if="pickedJob">
-              <div class="tl cmd">{{ pickedJob.name }} 的 log</div>
+              <div class="tl cmd">{{ pickedJob.id }}{{ pickedJob.log ? ' 的 log' : '' }}</div>
               <div v-for="(t, i) in pickedJob.log ?? []" :key="i" class="tl" :class="{ cmd: t.startsWith('$ '), err: t.startsWith('ERROR:') }">{{ t }}</div>
               <div v-if="!pickedJob.log" class="tl info">{{ pickedJob.info }}</div>
             </template>

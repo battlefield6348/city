@@ -32,11 +32,12 @@ export const TEST_FAIL = [
   'ERROR: Job failed: exit code 1',
 ];
 
-const job = (id: string, state: PipeJob['state'], more: Partial<PipeJob> = {}): PipeJob => ({ id, name: id, state, ...more });
+export const job = (id: string, state: PipeJob['state'], more: Partial<PipeJob> = {}): PipeJob => ({ id, state, ...more });
 const SKIPPED = '前面的階段沒過，這一格沒有執行，所以沒有 log。';
-const pipe = (ref: string, stages: [string, PipeJob[]][]): PipeScene => ({ kind: 'pipe', ref, stages: stages.map(([name, jobs]) => ({ name, jobs })) });
+export const pipe = (ref: string, stages: [string, PipeJob[]][], more: Partial<PipeScene> = {}): PipeScene => ({ kind: 'pipe', ref, stages: stages.map(([name, jobs]) => ({ name, jobs })), ...more });
 
 export const CI_PRACTICE: Practice = {
+  termLabel: '模擬 pipeline',
   quiz: [
     { q: 'pipeline、階段（stage）、工作（job）的關係是？', choices: [
       { text: '一次 push 跑一條 pipeline，裡面分好幾個階段，每個階段有一個或幾個 job', ok: true, why: '畫面上一欄是一個階段、一格是一個 job。' },

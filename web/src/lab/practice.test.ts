@@ -107,8 +107,8 @@ describe('分享 06 CI/CD 的 pipeline 任務（S247）', () => {
   it('每個任務都有 pipeline、每格點了都有東西看（log 或說明），填答答案都出現在畫面或 log 裡', () => {
     for (const c of CI_PRACTICE.cases) {
       const jobs = c.pipeline!.stages.flatMap((s) => s.jobs);
-      for (const j of jobs) expect(j.log?.length || j.info, `${c.title}：${j.name}`).toBeTruthy();
-      const seen = [c.pipeline!.ref, ...jobs.flatMap((j) => [j.name, ...(j.log ?? []), j.info ?? ''])].join('\n');
+      for (const j of jobs) expect(j.log?.length || j.info, `${c.title}：${j.id}`).toBeTruthy();
+      const seen = [c.pipeline!.ref, ...jobs.flatMap((j) => [j.id, ...(j.log ?? []), j.info ?? ''])].join('\n');
       for (const a of c.asks.filter(isAsk)) for (const ans of a.answers) expect(seen, `${c.title}：${a.q}`).toContain(ans.replace(/^"|"$/g, ''));
     }
   });

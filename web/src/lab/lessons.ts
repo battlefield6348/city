@@ -2,7 +2,7 @@
 // 每一步一個完整場景（IsoScene 照 id 對應做過場），說明用短句，**粗體** 標重點；code 是這課右邊那段程式碼，hl 是這一步要反白的行（從 1 算）。
 import { HTTP_PRACTICE, LB_PRACTICE, type Practice } from './practice';
 import { DOCKER_PRACTICE } from './practiceDocker';
-import { CI_PRACTICE, LINT_FAIL, PG_WAIT, TEST_FAIL } from './practiceCi';
+import { CI_PRACTICE, LINT_FAIL, PG_WAIT, TEST_FAIL, job, pipe } from './practiceCi';
 import { AI_CHAPTERS } from './aiExplorer/lessons';
 import type { AnyScene, Block, Link, PipeJob, PipeScene, TableRow, TableScene, Tag, TermScene, UrlScene, Zone } from './iso';
 
@@ -1242,29 +1242,13 @@ const docker: Lesson = {
 // pipeline／階段／job 在畫面上長怎樣、紅了點進去看 log、哪個分支跑什麼、金鑰不寫進程式碼；不逐行讀 .gitlab-ci.yml（YAML 寫法留給進階）。
 // pipeline 照 employee-health-smart-manager 兩份 .gitlab-ci.yml（admin-api c22067cc、web-admin 4b81aa9）；log 實跑過程見 practiceCi.ts。
 
-const ciTerm = (title: string, lines: string[], hl: number[] = []): TermScene => ({
-  kind: 'term', title,
-  lines: lines.map((t, i) => (t.startsWith('$ ') ? { t: t.slice(2), cmd: true } : { t, hl: hl.includes(i) })),
-});
-type St = PipeJob['state'];
-/** admin-api 的 pipeline；develop＝多 build、deploy 兩欄。 */
-const apiPipe = (ref: string, lint: St, test: St, more: { develop?: boolean; hl?: string; note?: string } = {}): PipeScene => {
-  const j = (id: string, state: St): PipeJob => ({ id, name: id, state, hl: more.hl === id });
-  return {
-    kind: 'pipe', ref, note: more.note,
-    stages: [
-      { name: 'lint', jobs: [j('lint', lint)] },
-      { name: 'test', jobs: [j('test', test)] },
-      ...(more.develop ? [{ name: 'build', jobs: [j('build-job', 'passed')] }, { name: 'deploy', jobs: [j('trigger_deploy', 'manual')] }] : []),
-    ],
-  };
-};
+/** admin-api 的 pipeline：develop 多 build、deploy 兩欄（自己的分支沒有）。 */
+const apiPipe = (ref: string, lint: PipeJob['state'], test: PipeJob['state'], more: Partial<PipeScene> = {}): PipeScene => pipe(ref, [
+  ['lint', [job('lint', lint)]],
+  ['test', [job('test', test)]],
+  ...(ref === 'develop' ? ([['build', [job('build-job', 'passed')]], ['deploy', [job('trigger_deploy', 'manual')]]] as [string, PipeJob[]][]) : []),
+], more);
 const MY = 'feature/IINI-1234-login';
-const cmp = (rows: [string, string, string][], hlCol?: string): TableScene => ({
-  kind: 'table', name: '兩份 pipeline 對照', plain: true, hlCol,
-  columns: [{ key: 'k', label: '' }, { key: 'api', label: 'admin-api（後端）' }, { key: 'web', label: 'web-admin（前端）' }],
-  rows: rows.map(([k, api, web]) => ({ id: k, cells: { k, api, web } })),
-});
 
 const cicd: Lesson = {
   id: 'cicd',
@@ -1326,21 +1310,21 @@ const cicd: Lesson = {
       title: 'test 要先有資料庫',
       kind: 'step',
       text: ['後端的測試要連資料庫，所以跑 test 時 CI 會 **臨時開一個 PostgreSQL**，跑完就丟，跟正式資料無關。', '資料庫開起來要幾秒，所以先用 `pg_isready` **一直問「好了沒」**，回 `accepting connections` 才開始；接著建好程式用的 `main` schema（放資料表的地方），測試才找得到表。'],
-      scene: ciTerm('test 的 log 開頭（實測）', PG_WAIT, [5]),
+      scene: term('test 的 log 開頭（實測）', PG_WAIT, [5]),
       stats: [['資料庫', '臨時開、跑完丟'], ['等到', 'accepting connections']],
     },
     {
       title: 'develop 多兩欄：build、deploy',
       kind: 'concept',
       text: ['程式合併進 **develop** 之後，pipeline 會多 **build** 和 **deploy** 兩欄。', '**build-job** 把程式做成 image（上一課的 `docker build`），推到倉庫 ECR，版本叫 `dev`。'],
-      scene: apiPipe('develop', 'passed', 'passed', { develop: true, hl: 'build-job' }),
+      scene: apiPipe('develop', 'passed', 'passed', { hl: 'build-job' }),
       stats: [['build-job', '做 image、推倉庫'], ['版本', 'dev']],
     },
     {
       title: '部署要手動按 ▶',
       kind: 'concept',
       text: ['**trigger_deploy** 是灰色的 ▶：不會自己跑，要有人 **按下去才部署**，避免一合併就直接換掉主機上的版本。', '按下去之後，它會去啟動另一個專案 **pd-config** 的 pipeline，由那邊把新的 image 部署到主機。'],
-      scene: apiPipe('develop', 'passed', 'passed', { develop: true, hl: 'trigger_deploy' }),
+      scene: apiPipe('develop', 'passed', 'passed', { hl: 'trigger_deploy' }),
       stats: [['灰色 ▶', '等人按'], ['接手部署', 'pd-config']],
     },
     {
@@ -1370,14 +1354,14 @@ const cicd: Lesson = {
       title: '讀 lint 的 log',
       kind: 'step',
       text: ['`login.go:41:9` 是 **哪個檔案、第幾行、第幾個字**；後面是原因：`err` 拿到了卻沒用到（這裡是忘了檢查錯誤），括號裡是抓到它的檢查項目。', '在自己電腦改好再 push，GitLab 會跑一條新的 pipeline。'],
-      scene: ciTerm('lint 的 log（實測）', LINT_FAIL, [1]),
+      scene: term('lint 的 log（實測）', LINT_FAIL, [1]),
       stats: [['login.go:41:9', '檔案：行：字'], ['改好', '再 push 一次']],
     },
     {
       title: '讀 test 的 log',
       kind: 'step',
       text: ['test 紅了：找 `--- FAIL`，後面是 **哪個測試沒過**；`Error:` 那行說 **實際拿到什麼、預期什麼**。', '這個例子是有人把錯誤訊息改成「請選擇院區」，測試還在等原本的字。改回來，或確認新的字才對、一起改測試。'],
-      scene: ciTerm('test 的 log（實測）', TEST_FAIL, [2, 4]),
+      scene: term('test 的 log（實測）', TEST_FAIL, [2, 4]),
       stats: [['--- FAIL', '哪個測試'], ['Error:', '實際 vs 預期']],
     },
     {
@@ -1406,13 +1390,17 @@ const cicd: Lesson = {
       title: '前端、後端的 pipeline 不一樣',
       kind: 'concept',
       text: ['每個專案跑什麼，寫在自己的 `.gitlab-ci.yml`。前端 web-admin 沒有 lint、test，**每個分支 push 都會做 image**；後端只有 develop 和 tag 才做。', '兩邊部署都要手動按 ▶；前端的 **main** 會部署到 production，後端要 **打 tag**。'],
-      scene: cmp([
-        ['階段', 'lint → test → build → deploy', 'push → deploy'],
-        ['檢查、測試', '有', '沒有'],
-        ['做 image', 'develop、tag', '每個分支'],
-        ['部署按鈕', 'develop、tag', 'develop、main'],
-        ['main 分支', '只跑 lint、test', '部署到 production'],
-      ]),
+      scene: {
+        kind: 'table', name: '兩份 pipeline 對照', plain: true,
+        columns: [{ key: 'k', label: '' }, { key: 'api', label: 'admin-api（後端）' }, { key: 'web', label: 'web-admin（前端）' }],
+        rows: [
+          { id: '階段', cells: { k: '階段', api: 'lint → test → build → deploy', web: 'push → deploy' } },
+          { id: '檢查、測試', cells: { k: '檢查、測試', api: '有', web: '沒有' } },
+          { id: '做 image', cells: { k: '做 image', api: 'develop、tag', web: '每個分支' } },
+          { id: '部署按鈕', cells: { k: '部署按鈕', api: 'develop、tag', web: 'develop、main' } },
+          { id: 'main 分支', cells: { k: 'main 分支', api: '只跑 lint、test', web: '部署到 production' } },
+        ],
+      },
       stats: [['後端', '先檢查才做 image'], ['前端', '每次都做 image']],
     },
   ],

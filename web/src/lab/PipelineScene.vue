@@ -6,8 +6,8 @@ import type { JobState, PipeScene } from './iso';
 
 defineProps<{ scene: PipeScene; pickable?: boolean; picked?: string }>();
 const emit = defineEmits<{ pick: [id: string] }>();
-const ICON: Record<JobState, string> = { passed: '✓', failed: '✕', running: '', pending: '', manual: '▶', skipped: '»' };
-const STATE: Record<JobState, string> = { passed: '通過', failed: '失敗', running: '執行中', pending: '等待中', manual: '手動', skipped: '略過' };
+const ICON: Record<JobState, string> = { passed: '✓', failed: '✕', running: '', manual: '▶', skipped: '»' };
+const STATE: Record<JobState, string> = { passed: '通過', failed: '失敗', running: '執行中', manual: '手動', skipped: '略過' };
 </script>
 
 <template>
@@ -26,12 +26,12 @@ const STATE: Record<JobState, string> = { passed: '通過', failed: '失敗', ru
             :key="j.id"
             :type="pickable ? 'button' : undefined"
             class="job"
-            :class="[j.state, { hl: j.hl, picked: picked === j.id }]"
-            :aria-label="`${j.name}：${STATE[j.state]}`"
+            :class="[j.state, { hl: scene.hl === j.id, picked: picked === j.id }]"
+            :aria-label="`${j.id}：${STATE[j.state]}`"
             @click="pickable && emit('pick', j.id)"
           >
             <Transition name="icon" mode="out-in"><span :key="j.state" class="ic" aria-hidden="true">{{ ICON[j.state] }}</span></Transition>
-            <span class="name">{{ j.name }}</span>
+            <span class="name">{{ j.id }}</span>
           </component>
         </section>
       </TransitionGroup>
@@ -67,7 +67,6 @@ button.job:focus-visible { outline: 2px solid var(--lab-accent); outline-offset:
 .failed .ic { background: var(--bad); }
 .failed.job { border-color: var(--bad); }
 .running .ic { background: none; border: 2.5px solid var(--run); border-right-color: transparent; animation: spin 0.9s linear infinite; }
-.pending .ic { background: none; border: 2px dashed var(--lab-muted); }
 .manual .ic { font-size: 9px; }
 .skipped.job { opacity: 0.5; border-style: dashed; }
 .job.hl::after { content: ''; position: absolute; inset: -2px; border-radius: inherit; border: 2px solid var(--lab-accent); animation: ring 1.6s ease-out infinite; pointer-events: none; }

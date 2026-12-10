@@ -111,11 +111,11 @@ export interface AiScene { kind: 'ai'; lesson: number; step: number }
 export interface TermLine { t: string; cmd?: boolean; prompt?: string; hl?: boolean; dim?: boolean }
 export interface TermScene { kind: 'term'; title: string; lines: TermLine[] }
 
-/** GitLab pipeline 畫面（S247）：一欄一個階段（stage）、一格一個工作（job）；ref 是分支或 tag；hl 這步要看的那格。
+/** GitLab pipeline 畫面（S247）：一欄一個階段（stage）、一格一個工作（job，id 就是畫面上的名字）；ref 是分支或 tag；hl 這步要看的那格。
  *  log 給練習用（點那格看 log）；沒有 log 的（略過、手動）練習時顯示 info。 */
-export type JobState = 'passed' | 'failed' | 'running' | 'pending' | 'manual' | 'skipped';
-export interface PipeJob { id: string; name: string; state: JobState; hl?: boolean; log?: string[]; info?: string }
-export interface PipeScene { kind: 'pipe'; ref: string; note?: string; stages: { name: string; jobs: PipeJob[] }[] }
+export type JobState = 'passed' | 'failed' | 'running' | 'manual' | 'skipped';
+export interface PipeJob { id: string; state: JobState; log?: string[]; info?: string }
+export interface PipeScene { kind: 'pipe'; ref: string; note?: string; hl?: string; stages: { name: string; jobs: PipeJob[] }[] }
 
 export type AnyScene = Scene | UrlScene | TableScene | CycleScene | AiScene | TermScene | PipeScene;
 export const isIso = (s: AnyScene): s is Scene => !('kind' in s);

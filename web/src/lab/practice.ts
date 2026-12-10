@@ -22,7 +22,7 @@ export const checkAnswer = (a: Ask, input: string) => norm(input) !== '' && a.an
 /** 終端機任務：sites 給 nslookup／curl 用（分享 01）；有 boxes 的改模擬 docker 指令（分享 04，practiceDocker.ts）；
  *  有 pipeline 的不打指令，改成點 pipeline 的格子看 log（分享 06，practiceCi.ts）。 */
 export interface Case { title: string; brief: string; sites?: Site[]; boxes?: Box[]; pipeline?: PipeScene; asks: Question[] }
-export interface Practice { quiz: Quiz[]; cases: Case[] }
+export interface Practice { quiz: Quiz[]; cases: Case[]; termLabel?: string } // termLabel：任務頁籤的名字，預設「模擬終端機」
 
 const REASON: Record<number, string> = { 200: 'OK', 301: 'Moved Permanently', 401: 'Unauthorized', 404: 'Not Found', 502: 'Bad Gateway', 504: 'Gateway Time-out' };
 const DNS = '10.0.0.2';
