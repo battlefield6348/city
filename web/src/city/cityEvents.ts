@@ -38,6 +38,10 @@ export interface LapTimer {
 }
 
 export interface CitySceneEvents {
+  guardKills?: (total: number) => void;
+  musou?: (charge: number, seconds: number) => void;
+  redStars?: (n: number) => void; // 魔法城擊破滿 50 名的紅星（噬光幽影）
+  chill?: (level: number) => void; // 噬光幽影靠近，畫面變冷（0～1）
   spell?: (kind: SpellKind, cooldownLeft: number) => void;
   mana?: (percent: number, shield: boolean, barrage: boolean) => void; // 魔法城魔力（S229）
   combiner?: (view: { mine: Role | null; names: (string | null)[]; left: number | null; running: boolean; title: boolean }) => void; // 合體出擊報到名單與倒數（S207）

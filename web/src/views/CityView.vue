@@ -97,6 +97,7 @@ import { layoutCity, type Building } from '@/city/layout';
 import { cityTeamFromQuery, resolveTeamCity, teamIssues } from '@/city/teamCity';
 import { CITY_THEMES, type CityTheme } from '@/city/cityThemes';
 import { CYBER_LABELS } from '@/city/cyberArms';
+import { MUSOU_CHARGE, MUSOU_SECONDS } from '@/city/magicGuards';
 import { COOLDOWN, MAX_SPELLS, parseSpells, SPELLS, type SpellKind } from '@/city/spells/wandSpell'; // S229 魔杖施法同步
 import { isGrand, MIN_FLOORS, parseRebuilds, type Offset, type Rebuild } from '@/city/rebuild';
 import { FLASH_SECONDS } from '@/city/rebuildGame';
@@ -689,6 +690,25 @@ const hitMark = ref({ n: 0, kill: false });
 const spellCast = ref<{ n: number; text: string; cool: boolean } | null>(null);
 const healUntil = ref(0);
 const healLeft = ref(0);
+const musou = ref({ charge: 0, seconds: 0 });
+const guardKills = ref(0);
+const redStars = ref(0); // 魔法城擊破滿 50 名的紅星（噬光幽影出現）
+const chill = ref(0); // 噬光幽影靠近時畫面變冷
+const killMilestone = ref(0);
+let killMilestoneTimer: ReturnType<typeof setTimeout> | undefined;
+function onGuardKills(total: number) {
+  guardKills.value = total;
+  if (total === 0) {
+    clearTimeout(killMilestoneTimer);
+    killMilestone.value = 0;
+    return;
+  }
+  if (total !== 5 && total % 10 !== 0) return;
+  killMilestone.value = total;
+  clearTimeout(killMilestoneTimer);
+  killMilestoneTimer = setTimeout(() => (killMilestone.value = 0), 2400);
+}
+onBeforeUnmount(() => clearTimeout(killMilestoneTimer));
 let healTimer: ReturnType<typeof setInterval> | null = null;
 const mana = ref({ pct: 100, shield: false, barrage: false }); // 魔法城魔力（S229）
 function onSpell(kind: SpellKind, left: number) {
@@ -904,6 +924,10 @@ onMounted(async () => {
     hitMarker: (kill) => (hitMark.value = { n: hitMark.value.n + 1, kill }),
     spell: onSpell,
     mana: (pct: number, shield: boolean, barrage: boolean) => (mana.value = { pct, shield, barrage }),
+    guardKills: onGuardKills,
+    redStars: (n) => (redStars.value = n),
+    chill: (level) => (chill.value = level),
+    musou: (charge, seconds) => (musou.value = { charge, seconds }),
     charge: power => { grenadeCharge.value = power; },
     weapon: (w, a, re) => {
       weapon.value = w;
@@ -2392,6 +2416,7 @@ onBeforeUnmount(offChange);
         <div v-if="cityTheme.wand && cityMode === 'walk' && !dead && (!piloting || broomActive) && !rebuildHud" class="hp mana" role="meter" aria-label="魔力" :aria-valuenow="Math.round(mana.pct)" aria-valuemin="0" aria-valuemax="100" data-testid="city-mana">
           <div class="mana-bar" :style="{ width: `${mana.pct}%` }" />
         </div>
+        <div v-if="chill > 0 && cityMode === 'walk'" class="wraith-chill" :style="{ opacity: chill }" aria-hidden="true" data-testid="city-chill" />
         <div v-if="hurtFlash" :key="hurtFlash" class="hurt-flash" :class="{ 'hurt-flash--crash': hurtByCrash }" aria-hidden="true" data-testid="city-hurt" />
         <div v-if="spellCast && cityMode === 'walk'" :key="'sp' + spellCast.n" class="spell-cast" :class="{ 'spell-cast--cool': spellCast.cool }" data-testid="city-spell-cast">{{ spellCast.text }}</div>
         <div v-if="hitMark.n && cityMode === 'walk'" :key="hitMark.n" class="hit-mark" :class="{ 'hit-mark--kill': hitMark.kill }" data-testid="city-hit" />
@@ -2435,6 +2460,15 @@ onBeforeUnmount(offChange);
           <template v-if="sanctuary">聖地裡武器收起來了</template>
           <template v-else-if="inOffice">OFFICE 裡武器收起來了</template>
           <template v-else>{{ weaponLabels[weapon] }}<template v-if="cityTheme.wand"> · {{ healLeft ? `治療 ${healLeft} 秒` : '治療可用' }}<template v-if="mana.shield"> · 🛡 防禦中</template><template v-if="mana.barrage"> · ✦ 轟炸中</template></template><template v-if="isGun(weapon) && !cityTheme.wand"> · {{ reloading ? (cityTheme.neon ? '散熱中…' : '換彈匣中…') : ammoText(weapon) }}</template></template>
+        </div>
+        <div v-if="cityTheme.guards && cityMode === 'walk' && !dead && (guardKills || musou.charge || musou.seconds)"
+          class="musou-hud" data-testid="city-musou">
+          <strong v-if="killMilestone" class="musou-milestone" role="status">{{ killMilestone }} 人擊破</strong>
+          <span>擊破 {{ guardKills }}</span>
+          <span v-if="musou.seconds">守護靈 {{ musou.seconds }} 秒 · 按住左鍵衝鋒</span>
+          <span v-else-if="musou.charge === MUSOU_CHARGE">召喚守護靈 · 按 X</span>
+          <span v-else>召喚槽 {{ musou.charge }}／{{ MUSOU_CHARGE }}</span>
+          <progress :value="musou.seconds || musou.charge" :max="musou.seconds ? MUSOU_SECONDS : MUSOU_CHARGE" aria-label="召喚槽" />
         </div>
         <div v-if="cityMode === 'walk' && locked && !dead && !sanctuary && (!piloting || inCar) && weapon === 'grenade' && !reloading && wheel === undefined" class="grenade-aim" :class="{ 'grenade-aim--car': inCar, 'grenade-aim--full': grenadeCharge !== null && grenadeCharge >= 1 }">
           <svg v-if="grenadeCharge !== null" viewBox="0 0 48 48" class="charge-ring" data-testid="grenade-charge" role="progressbar" aria-label="手榴彈投擲蓄力" :aria-valuenow="Math.round(grenadeCharge * 100)" :aria-valuemin="0" :aria-valuemax="100">
@@ -2701,7 +2735,7 @@ onBeforeUnmount(offChange);
 
         <city-speedometer v-if="PLAY" :scene="scene" @visible="(v: boolean) => (speedoShown = v)" />
         <city-chat v-if="PLAY" :bottom="chatBottom" :lines="chatLines" :open="chatOpen" @send="sendChat" @close="chatOpen = false" />
-        <city-wanted v-if="PLAY" :stars="wanted.stars" :evading="wanted.evading" />
+        <city-wanted v-if="PLAY" :stars="wanted.stars" :evading="wanted.evading" :red="redStars" />
         <city-kill-feed v-if="PLAY" :lines="killLines" :neon="cityTheme.neon" :wand="cityTheme.wand" />
 
         <!-- 左上角（S75 城市填滿視窗，標題列拿掉）：俯瞰時篩選與統計，下面接在線名單 -->
@@ -3215,7 +3249,7 @@ onBeforeUnmount(offChange);
   background: #8a6cff;
   transition: width 0.15s;
 }
-.weapon-label--wand {
+.weapon-label.weapon-label--wand { /* 要比後面的 .weapon-label 優先，不然壓到魔力條 */
   bottom: 48px;
 }
 /* 手上的槍與子彈：血條上方 */
@@ -3232,6 +3266,36 @@ onBeforeUnmount(offChange);
   font-size: 13px;
   pointer-events: none;
 }
+.musou-hud {
+  position: absolute;
+  z-index: 2;
+  left: 50%;
+  bottom: 80px; /* 魔法城：血條、魔力條、武器標籤（48px）之上 */
+  transform: translateX(-50%);
+  display: grid;
+  gap: 4px;
+  min-width: 124px;
+  padding: 5px 10px;
+  border-radius: 6px;
+  background: #211831ed;
+  color: #fff4dd;
+  text-align: center;
+  font-size: 14px;
+  pointer-events: none;
+}
+.musou-milestone {
+  position: absolute;
+  bottom: calc(100% + 8px);
+  left: 50%;
+  transform: translateX(-50%);
+  white-space: nowrap;
+  border-radius: 6px;
+  background: #211831ed;
+  color: #ffd481;
+  padding: 4px 10px;
+  font-size: 17px;
+}
+.musou-hud progress { width: 100%; height: 7px; accent-color: #ffd481; }
 /* 狙擊鏡：圓外塗黑，中間細十字 */
 .scope {
   position: absolute;
@@ -3314,6 +3378,16 @@ onBeforeUnmount(offChange);
   }
 }
 /* 被打：畫面邊緣閃一下紅 */
+/* 噬光幽影靠近：四周結霜變暗，越近越濃（透明度由 chill 給） */
+.wraith-chill {
+  position: absolute;
+  inset: 0;
+  z-index: 1;
+  pointer-events: none;
+  background: radial-gradient(ellipse at center, transparent 35%, rgba(70, 40, 120, 0.35) 70%, rgba(20, 10, 40, 0.85) 100%);
+  box-shadow: inset 0 0 120px 40px rgba(170, 200, 255, 0.35);
+  transition: opacity 0.3s linear;
+}
 .hurt-flash {
   position: absolute;
   inset: 0;

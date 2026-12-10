@@ -249,3 +249,5 @@ CityView 載入時 `loadRebuilds`（`GET /api/city/rebuilds`，`parseRebuilds`�
 
 - S244 魔法學院城的 C 輪盤只留掃把，手機不顯示叫車與車庫入口。進入傳送門選單仍沿用其他城市的換城網址。
 - 展示版（`VITE_STATIC=on`）：`CityView` 右上角多一個「城市風格」下拉（`DEMO_CITIES`，見 `src/api/CLAUDE.md`），選了改網址 `?team=` 觸發整頁重載換主題。
+
+- S229 噬光幽影：`CityView` 收場景 `redStars`（給 `CityWanted` 的 `red`，通緝星後面的紅星）與 `chill`（`.wraith-chill` 全畫面四周結霜，`opacity` 照它、只在走路時顯示）。

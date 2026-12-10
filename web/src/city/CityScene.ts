@@ -1,8 +1,10 @@
 import { onHome } from './costco';
 import { HEAT_COOL, OVERHEAT_SECONDS, PLASMA_BLAST, heatUp, seekStep, smartAim } from './cyberArms';
 import { SpellFx, SpellInk } from './spellView'; // S229 魔杖
+import { GuardianCharge } from './guardianCharge'; // 召喚守護靈的衝鋒
+import { isWraith, RED_STARS, WRAITH_DRAIN, WRAITH_DRAIN_R, WRAITH_HURT, WRAITH_KILLS, WRAITH_SOFT, WraithSwarm } from './shadowWraith'; // 擊破 50 名後的噬光幽影
 import { castOf, COOLDOWN, HEAL_AMOUNT, SHIELD_CENTER_Y, shieldEntry, spellDamage, MANA_MAX, MANA_IDLE, MANA_REFILL, BARRAGE_TICK, BARRAGE_RANGE, BARRAGE_DAMAGE, BARRAGE_FLUSH, BARRAGE_PER_TICK, barrageBeams, shieldCost, inkStep, inReach, isSelfSpell, MAX_SPELLS, packSpell, PUSH_SECONDS as SPELL_PUSH, pushDist, pushVector, spellRadius, SPELLS, spellSize, STUN_SECONDS as SPELL_STUN, type SpellKind, type SpellShot } from './spells/wandSpell';
-import { GUARD_BOLT, GUARD_CAST_INTERVAL, GUARD_HIT_RADIUS, GUARD_PORTAL_SECONDS, GUARD_SPAWN_EVERY, guardHitChance, guardsFor, guardSpawnSpot } from './magicGuards'; // S229 魔法衛兵
+import { GUARD_BOLT, GUARD_CAST_INTERVAL, GUARD_HIT_RADIUS, GUARD_PORTAL_SECONDS, GUARD_SPAWN_EVERY, MUSOU_CHARGE, MUSOU_OWL_DAMAGE, MUSOU_OWL_INTERVAL, MUSOU_OWL_RANGE, MUSOU_SECONDS, guardHitChance, guardsFor, guardSpawnSpot } from './magicGuards'; // S229 魔法衛兵
 import type { Point as InkPoint } from './spells/recognizer';
 import {IncidentOcclusion} from './hop/incidentOcclusion';
 import {driftTarget,incidentFrame} from './hop/presentation';
@@ -956,6 +958,7 @@ async function loadRig(name: Avatar): Promise<Rig> {
   const gltf = await new GLTFLoader().loadAsync(avatarModelUrl(name));
   const root = gltf.scene;
   root.scale.setScalar(AVATAR_HEIGHT / new THREE.Box3().setFromObject(root).getSize(new THREE.Vector3()).y);
+  root.userData.scale = root.scale.x; // 模型原始尺寸是巨人：別處重設縮放要照這個，不能寫 1
   root.traverse((o) => (o.castShadow = o instanceof THREE.Mesh));
   const mixer = new THREE.AnimationMixer(root);
   const action = (clip: string) => mixer.clipAction(THREE.AnimationClip.findByName(gltf.animations, clip)!);
@@ -2272,6 +2275,16 @@ export class CityScene {
   private pointerAt: { x: number; y: number } | null = null;
   private held: Held | null = null;
   // S229 魔杖：畫符中（按住右鍵，累加滑鼠位移當畫筆）、2D 光痕、飛出去的魔法、自己剛放的（送給別人）、被定身／推飛的 NPC、自己被定身到幾點（performance 秒）
+  private guardKills = 0;
+  private guardian: GuardianCharge | null = null; // 召喚出去的守護靈（第一次放才建）
+  private wraiths: WraithSwarm | null = null; // 噬光幽影（紅星時才建）
+  private wraithHurt = 0; // 魔力吸乾後累積還沒扣的血（滿 1 才扣）
+  private redStars = 0;
+  private chillShown = 0;
+  private nextMusouOwlAt = 0;
+  private musouCharge = 0;
+  private musouUntil = 0;
+  private musouSeconds = 0;
   private ink: { pts: InkPoint[]; pen: InkPoint; quat: THREE.Quaternion; at: number } | null = null;
   private spellReadyAt: Partial<Record<SpellKind, number>> = {}; // 有冷卻的招式（COOLDOWN）可以再放的時間（performance 秒）
   private shield: { until: number; r: number; follow: () => THREE.Vector3 } | null = null; // 自己的絕對防禦（盾牌，S229）
@@ -2931,25 +2944,26 @@ export class CityScene {
   }
 
   // 變身（S229，2026-12-09 使用者：畫 C 打到誰就變成誰，角色、名字、別人看到的樣子都抄；反向 C 變回來）
-  private disguise: { avatar: Avatar; name: string; scout: boolean } | null = null;
+  private disguise: { avatar: Avatar; name: string; scout: boolean; of: number | null } | null = null; // of：變成的玩家連線編號（居民 null），他講話我頭上也冒
+
   private realAvatar: Avatar | null = null;
   private disguiseAt(at: THREE.Vector3) {
-    let best: { avatar: Avatar; name: string; scout: boolean } | null = null;
+    let best: { avatar: Avatar; name: string; scout: boolean; of: number | null } | null = null;
     let bestD = 1.2;
-    for (const [, p] of this.fighters()) {
+    for (const [id, p] of this.fighters()) {
       const d = Math.hypot(p.shown.x - at.x, p.shown.z - at.z);
-      if (d < bestD) (bestD = d, best = { avatar: p.rigName ?? AVATARS[0]!, name: p.who ?? '', scout: !!p.state.scout });
+      if (d < bestD) (bestD = d, best = { avatar: p.rigName ?? AVATARS[0]!, name: p.who ?? '', scout: !!p.state.scout, of: id });
     }
     for (const r of this.residents?.list ?? []) {
       const d = Math.hypot(r.x - at.x, r.z - at.z);
-      if (r.state !== 'down' && d < bestD) (bestD = d, best = { avatar: AVATARS[r.model % AVATARS.length]!, name: '', scout: false });
+      if (r.state !== 'down' && d < bestD) (bestD = d, best = { avatar: AVATARS[r.model % AVATARS.length]!, name: '', scout: false, of: null });
     }
     if (!best) return;
     if (!this.disguise) this.realAvatar = this.avatarName;
     this.disguise = best;
     this.loadAvatarRig(best.avatar);
+    if (best.of === null) this.clearWanted(); // 變成居民：警察認不出來，通緝跟著消失（2026-12-09 使用者）
     this.spellFx?.spark(new THREE.Vector3(this.eye.x, this.feet() + 0.3, this.eye.z), SPELLS.cee.color, 30, 1.5);
-    this.say(null, best.name ? `（變成 ${best.name}）` : '（變成居民）');
   }
   private undisguise() {
     if (!this.disguise) return;
@@ -3001,8 +3015,11 @@ export class CityScene {
     if (w.m === 'walk' && this.claw && this.claw.until > Date.now()) w.kc = [Math.round(this.claw.x * 100) / 100, Math.round(this.claw.y * 100) / 100, Math.round(this.claw.z * 100) / 100, this.claw.seq]; // 怪獸近身攻擊（S207）
     if (w.m === 'walk' && this.cbRole) w.cb = packCombiner(this.cbRole, this.cbGo); // 合體出擊報到（S207）
     if (this.barrageSent && this.barrage) w.bt = [this.barrageSent.n, ...this.barrageSent.pts.flat().map((v) => Math.round(v * 100) / 100)]; // 這輪真的射向哪：別人照它畫（2026-12-09 使用者：別人看到在打他、其實在打魔法兵）
+    const wh = this.wraiths?.wire(); // 噬光幽影：別人也看得到（2026-12-10 使用者）
+    if (wh) w.wh = wh;
     if ((w.m === 'walk' || this.onBroom) && this.magicBits()) w.mg = this.magicBits(); // 騎掃帚也送（2026-12-09 使用者：騎上掃帚別人就看不到轟炸） // 魔法城：護盾、轟炸開著（S229）
     if (this.disguise) w.dg = this.disguise.name; // 變身（S229 C）：別人照這個名字畫，'' 是居民（不畫名牌）
+    if (this.disguise?.of != null) w.di = this.disguise.of; // 變成哪位玩家：他講話，別人畫面上我頭上也冒同樣的氣泡
     if (this.disguise ? this.disguise.scout : this.scoutUniform) w.sc = 1; // 選了調查兵團角色：別人也畫成一直穿制服（S197）
     if (w.m === 'walk' && this.pigForm) {
       w.pg = packPigKind(this.pigFormKind);
@@ -3228,12 +3245,19 @@ export class CityScene {
    * 留多久：玩家 `BUBBLE_SECONDS`；NPC 是 `npcBubbleSeconds(字數)`（短、不停留，但長的台詞要讀得完）
    */
   say(id: number | null | SiteKind, text: string) {
-    const el = typeof id === 'string' ? this.npcs.get(id)?.bubble : id === null ? (this.selfBubble.element.firstChild as HTMLElement) : this.peers.get(id)?.bubble;
+    const self = this.selfBubble.element.firstChild as HTMLElement;
+    if (typeof id === 'number') { // 變身（S229 C）成他的人（自己與別人）頭上也冒一樣的
+      if (this.disguise?.of === id) this.showBubble(self, text, BUBBLE_SECONDS);
+      for (const p of this.peers.values()) if (p.state.disguiseOf === id && p.bubble) this.showBubble(p.bubble, text, BUBBLE_SECONDS);
+    }
+    const el = typeof id === 'string' ? this.npcs.get(id)?.bubble : id === null ? self : this.peers.get(id)?.bubble;
     if (!el) return;
+    this.showBubble(el, text, typeof id === 'string' ? npcBubbleSeconds(text) : BUBBLE_SECONDS);
+  }
+  private showBubble(el: HTMLElement, text: string, seconds: number) {
     el.textContent = text; // 別人送的，不當 HTML
     el.hidden = false;
     clearTimeout(this.bubbleTimers.get(el));
-    const seconds = typeof id === 'string' ? npcBubbleSeconds(text) : BUBBLE_SECONDS;
     this.bubbleTimers.set(el, window.setTimeout(() => (el.hidden = true), seconds * 1000));
   }
 
@@ -3310,6 +3334,7 @@ export class CityScene {
   }
 
   removePeer(id: number, npc = true) {
+    this.wraiths?.syncPeer(id, undefined, { x: 0, z: 0 }); // 他的噬光幽影散掉
     this.dropPeerShield(id);
     this.warshipPeers.delete(id);
     if(npc)this.seaLife?.forget(id);
@@ -3456,7 +3481,7 @@ export class CityScene {
         const vp = p.state.voidPos!;
         if (p.rig) {
           p.rig.root.visible = true;
-          p.rig.root.scale.setScalar(1);
+          p.rig.root.scale.setScalar(p.rig.root.userData.scale as number);
           p.rig.root.position.set(vp.x, vp.y - 0.35, vp.z);
           p.rig.root.rotation.set(
             (tNow * 1.15 + id) % (Math.PI * 2),
@@ -3499,11 +3524,11 @@ export class CityScene {
           p.rig.root.visible = true;
           p.rig.root.position.set(pilotPeerAbduct.x, pilotPeerAbduct.y, pilotPeerAbduct.z);
           p.rig.root.rotation.set(0, pilotPeerAbduct.spin, Math.sin(pilotPeerAbduct.spin * 2.2) * 0.28);
-          p.rig.root.scale.setScalar(pilotPeerAbduct.scale);
+          p.rig.root.scale.setScalar((p.rig.root.userData.scale as number) * pilotPeerAbduct.scale);
           p.rig.mixer.update(dt * 2.2);
           continue;
         }
-        p.rig.root.scale.setScalar(1);
+        p.rig.root.scale.setScalar(p.rig.root.userData.scale as number);
         p.rig.root.position.set(x, ground + p.lift, z);
         setSwimRing(p.rig.root, p.state.mode === 'walk' && p.state.pose !== 'die' && this.world.swimmingAt(p.shown, ground + p.lift), p.state.swim?.ring, p.state.swim?.breakAge);
         p.rig.root.rotation.set(0, heading, 0);
@@ -6222,7 +6247,7 @@ export class CityScene {
           npc.x = sp.x;
           npc.z = sp.z;
           const rig = this.resRigs.get(npc.id);
-          if (rig) { rig.shown.x = sp.x; rig.shown.z = sp.z; rig.root.scale.setScalar(1); rig.root.rotation.z = 0; }
+          if (rig) { rig.shown.x = sp.x; rig.shown.z = sp.z; rig.root.scale.setScalar(rig.root.userData.scale as number); rig.root.rotation.z = 0; }
         }
         this.events.pigReact?.('happy', toVoid ? '🟣 強烈紫光把 NPC 丟進「異世界無重力蟲洞」漂浮了！' : '🛸 成功把 NPC 吸進飛碟帶走！地圖他處已自動補上新 NPC');
       } else if (done.kind === 'pig' && this.homePigPen) {
@@ -7592,6 +7617,7 @@ export class CityScene {
     this.events.kill(kill);
     this.dropOdm();
     this.dead = 0;
+    this.resetMusou();
     this.tumble = null;
     this.clearWanted(); // 死掉就不通緝了（S56）
     this.resetLoot(true); // 手上沒結帳的掉了，零元購來的也沒了（S160）
@@ -11521,6 +11547,7 @@ export class CityScene {
     const now = performance.now() / 1000;
     const left = this.ammo[gun] ?? 0;
     const wand = cityRuntime.theme.wand && gun === 'pistol'; // S229 魔杖：不用子彈、判定照手槍，飛出去的是魔法
+    const cee = wand && spell?.kind === 'cee'; // 變身（C）只找打到誰，不傷人、不嚇人、不算犯罪（原本先被當手槍打倒居民，變身就找不到人）
     if (!this.canShoot() || (left <= 0 && !wand) || this.reloading || now - this.attackAt < WEAPONS[gun].cooldown) return;
     this.attackAt = now;
     if (this.avatar?.pose === 'shoot') this.avatar.actions.shoot.reset().play();
@@ -11529,7 +11556,7 @@ export class CityScene {
       this.throwGrenade(power);
       return this.spend(gun, left);
     }
-    this.resThreats.push({ x: this.eye.x, z: this.eye.z, r: SCARE.shot }); // 槍聲嚇到附近的居民（S53）
+    if (!cee) this.resThreats.push({ x: this.eye.x, z: this.eye.z, r: SCARE.shot }); // 槍聲嚇到附近的居民（S53）
     const { range } = WEAPONS[gun];
     const { origin, dir } = this.aimRay();
     const broomRiders = wand ? [...this.peers].flatMap(([id, p]) =>
@@ -11712,7 +11739,7 @@ export class CityScene {
     consider(this.rayFloor(origin, dir), 'ground', new THREE.Vector3(0, 1, 0));
     const hitBird = !!birdHit && gun !== 'rocket' && hit.dist === birdHit.dist;
     // 射擊鳥類不會被警方追究、不加通緝星號；其他街頭開槍照舊通緝
-    if (!this.rushHolding() && !hitBird) {
+    if (!this.rushHolding() && !hitBird && !cee) {
       this.crime(this.worldGeometry.suburbs && inSea(this.worldGeometry.suburbs, this.eye) ? 'seaAttack' : 'gunfire');
     }
     const k = kaijuId, r = rid, c = cid, pc = pcid; // 給 land 用（閉包裡要非 null 的值）
@@ -11738,7 +11765,7 @@ export class CityScene {
     this.flash.position.copy(this.muzzle());
     this.flash.visible = true;
     this.flashAge = 0;
-    if (wand) this.castSpell(spell ?? { kind: 'tap', stroke: [], power: 0, start: null }, this.muzzle(), end, dir, () => land.forEach((f) => f())); // S229 畫什麼飛什麼
+    if (wand) this.castSpell(spell ?? { kind: 'tap', stroke: [], power: 0, start: null }, this.muzzle(), end, dir, () => cee || land.forEach((f) => f())); // S229 畫什麼飛什麼
     else if (gun !== 'rocket') {
       const from = this.muzzle();
       this.addTracer(from, end, () => land.forEach((f) => f()), cityRuntime.theme.neon && (gun === 'pistol' || gun === 'sniper')); // AI 城的雷射手槍、磁軌砲是光束
@@ -12297,6 +12324,15 @@ export class CityScene {
 
   // 每格：魔法飛行與特效、被推飛的 NPC 滑出去、被定身的 NPC 釘在原地（只在本機；居民的主機下一包會蓋過來）
   private updateSpells(dt: number) {
+    if (this.musouSeconds > 0) {
+      const left = Math.max(0, Math.ceil((this.musouUntil - performance.now()) / 1000));
+      if (left !== this.musouSeconds) {
+        this.musouSeconds = left;
+        this.events.musou?.(this.musouCharge, left);
+        if (!left) this.musouHealAll(); // 時間到（死亡清掉的不算）：血補滿
+      }
+    }
+    if (this.guardian || this.musouSeconds > 0) this.updateMusouOwls(dt);
     this.spellFx?.update(dt);
     this.healTags = this.healTags.filter((h) => {
       h.age += dt;
@@ -21383,6 +21419,10 @@ export class CityScene {
       this.toggleHomeCurtains();
       return;
     }
+    if (cityRuntime.theme.guards && e.code === 'KeyX' && !e.repeat && this.activateMusou()) {
+      e.preventDefault();
+      return;
+    }
     if (this.pigForm && e.code === 'KeyX') {
       e.preventDefault();
       this.keys.add('KeyX');
@@ -22092,9 +22132,9 @@ export class CityScene {
   }
 
   // 被警察（S56）、基地衛兵（S128）打中：扣到 0 就死
-  private copHurt(damage = COP_DAMAGE, how: 'pistol' | 'rifle' | 'guard-magic' = 'pistol') {
+  private copHurt(damage = COP_DAMAGE, how: 'pistol' | 'rifle' | 'guard-magic' | 'wraith' = 'pistol') {
     // 開車、騎車、開直升機、飛機、當乘客時手槍打不到（同 takeHit；死在載具上不會復活，審查抓到）；看面板、手機時也不算（同 canFight）
-    if (this.isPigInvincible() || this.kaiju || this.dead !== null || this.tower || this.inSanctuary() || this.flight || (this.aboard && !(how === 'guard-magic' && this.onBroom)) || this.driving || this.paused || this.inHome() || this.absorb(damage)) return; // 幽靈豬／黃金豬／絕對防禦／住家裡打不到
+    if (this.isPigInvincible() || this.kaiju || this.dead !== null || this.tower || this.inSanctuary() || this.flight || (this.aboard && !((how === 'guard-magic' || how === 'wraith') && this.onBroom)) || this.driving || this.paused || this.inHome() || this.absorb(damage)) return; // 幽靈豬／黃金豬／絕對防禦／住家裡打不到
     this.hp = Math.max(0, this.hp - damage);
     this.hurtAt = performance.now() / 1000;
     this.events.hp(this.hp, true);
@@ -22108,12 +22148,104 @@ export class CityScene {
     const cops = this.police.cops.filter((c) => c.state !== 'aboard' && c.state !== 'down').map((c) => ({ id: c.id, x: c.x, y: this.world.groundAt(c, 0) + (c.drop ?? 0), z: c.z }));
     // 軍事基地的衛兵（S128 使用者要求殺得掉）：編號 GUARD_ID − i，打法同警察（子彈、近戰、爆炸、車撞），hitCop 轉給 hitGuard
     const guards = (this.worldGeometry.suburbs?.base?.guards ?? []).flatMap((g, i) => (this.guards[i]?.down != null ? [] : [{ id: GUARD_ID - i, x: g.x, y: this.world.groundAt(g, 0) + g.y, z: g.z }]));
-    return [...cops, ...guards];
+    return [...cops, ...guards, ...(this.wraiths?.targets() ?? [])];
+  }
+
+  private activateMusou(): boolean {
+    if (this.musouCharge !== MUSOU_CHARGE || !this.canShoot()) return false;
+    this.musouCharge = 0;
+    this.musouUntil = performance.now() + MUSOU_SECONDS * 1000;
+    this.musouSeconds = MUSOU_SECONDS;
+    this.nextMusouOwlAt = 0;
+    this.events.musou?.(0, MUSOU_SECONDS);
+    const at = this.eye.clone().setY(this.feet());
+    const fx = (this.spellFx ??= new SpellFx(this.scene, this.glowMap));
+    fx.flash(at, 'tap', '#ffd481', 1.2);
+    playSpellSound('cast', 0.8);
+    return true;
+  }
+
+  /** 召喚守護靈時間結束：血與魔力補滿，腳下放一次治療光環。 */
+  private musouHealAll() {
+    if (this.dead !== null) return;
+    const before = this.hp;
+    this.hp = MAX_HP;
+    if (this.hp !== before) this.events.hp(this.hp, false);
+    this.mana = MANA_MAX; // 魔力也補滿（2026-12-10 使用者）
+    this.emitMana(true);
+    const at = new THREE.Vector3(this.eye.x, this.feet(), this.eye.z);
+    this.healFx(at, 1.2);
+    if (this.hp !== before) this.healNumber(at, this.hp - before);
+  }
+
+  /** 噬光幽影：魔法城擊破滿 WRAITH_KILLS 名就多紅星、幽影飄過來吸魔力，吸乾才扣血；死掉擊破數歸零就散掉。 */
+  private updateWraiths(dt: number) {
+    if (!cityRuntime.theme.wand) return;
+    const red = this.guardKills >= WRAITH_KILLS ? RED_STARS : 0;
+    if (red !== this.redStars) this.events.redStars?.((this.redStars = red));
+    const active = !!red && this.mode === 'walk' && this.dead === null && !this.paused && !this.inHome();
+    const peerWraiths = [...this.peers.values()].some((p) => p.state.wraiths);
+    if (!active && !peerWraiths && !this.wraiths?.busy) return;
+    this.wraiths ??= new WraithSwarm(this.scene, (this.spellFx ??= new SpellFx(this.scene, this.glowMap)));
+    for (const [id, p] of this.peers) if (p.state.wraiths || this.wraiths.hasPeer(id)) this.wraiths.syncPeer(id, p.state.wraiths, p.shown);
+    this.wraiths.updatePeers(dt);
+    const feet = this.magicFeet();
+    const { drain, chill } = this.wraiths.update(dt, active ? { x: feet.x, y: feet.y + 0.3, z: feet.z } : null, active);
+    if (Math.abs(chill - this.chillShown) >= 0.05 || (chill === 0) !== (this.chillShown === 0)) this.events.chill?.((this.chillShown = chill));
+    if (!drain) return void (this.wraithHurt = 0);
+    if (this.mana > 0) {
+      this.spendMana(WRAITH_DRAIN * drain * dt);
+      this.emitMana();
+      return;
+    }
+    this.wraithHurt += WRAITH_HURT * drain * dt;
+    if (this.wraithHurt < 1) return;
+    const n = Math.floor(this.wraithHurt);
+    this.wraithHurt -= n;
+    this.copHurt(n, 'wraith');
+  }
+
+  private resetMusou() {
+    if (this.guardKills) {
+      this.guardKills = 0;
+      this.events.guardKills?.(0);
+    }
+    if (!this.musouCharge && !this.musouSeconds) return;
+    this.musouCharge = this.musouUntil = this.musouSeconds = 0;
+    this.events.musou?.(0, 0);
+  }
+
+  /** 召喚守護靈：按住左鍵每 MUSOU_OWL_INTERVAL 從胸口往準心放一隻守護靈，沿路撞到的魔法兵各打一次。 */
+  private updateMusouOwls(dt: number) {
+    const now = performance.now() / 1000;
+    if (this.musouSeconds && now >= this.nextMusouOwlAt && this.firing && !this.ink && this.aiming() && this.canShoot()) {
+      const { origin, dir } = this.aimRay();
+      const wall = this.wallAlong(origin, dir, MUSOU_OWL_RANGE) ?? Infinity;
+      const aim = origin.clone().addScaledVector(dir, Math.min(MUSOU_OWL_RANGE, wall, this.rayFloor(origin, dir) ?? Infinity));
+      // 從胸口前方出發、飛向準心對到的那一點（第三人稱鏡頭在身後，照鏡頭方向直飛會偏）
+      const from = this.eye.clone().setY(this.eye.y - 0.15).addScaledVector(dir, 0.6);
+      const toward = aim.sub(from);
+      const fx = (this.spellFx ??= new SpellFx(this.scene, this.glowMap));
+      (this.guardian ??= new GuardianCharge(this.scene, this.magicKit?.owl ?? null, fx)).launch(from, toward.lengthSq() > 0.25 ? toward : dir, this.copTargets(), (a, d, far) => this.wallAlong(a, d, far)); // 自己追最近的魔法兵，沒有才往準心
+      this.nextMusouOwlAt = now + MUSOU_OWL_INTERVAL;
+      playSpellSound('cast', 0.7);
+    }
+    this.guardian?.update(dt, this.copTargets(), (id) => (isWraith(id) ? void this.wraiths?.hit(id, Infinity) : this.hitCop(id, MUSOU_OWL_DAMAGE)), (p) => this.world.groundAt(p, p.y), (from, d, far) => this.wallAlong(from, d, far));
+  }
+
+  /** 從 from 沿 dir 走 far 內最先碰到的建築距離，沒碰到回 null。 */
+  private wallAlong(from: { x: number; y: number; z: number }, dir: { x: number; y: number; z: number }, far: number) {
+    this.raycaster.set(new THREE.Vector3(from.x, from.y, from.z), new THREE.Vector3(dir.x, dir.y, dir.z).normalize());
+    this.raycaster.far = far;
+    const hit = this.raycaster.intersectObjects(this.solidMeshes(), false)[0]?.distance ?? null;
+    this.raycaster.far = Infinity;
+    return hit;
   }
 
   // 打到警察：扣血、倒地；每次都算攻擊警察（加星）
   // mine：自己打的（算犯罪）；別人打的照扣，不算自己犯罪
   private hitCop(id: number, damage: number, mine = true) {
+    if (isWraith(id)) return void (mine && this.wraiths?.hit(id, damage * WRAITH_SOFT)); // 噬光幽影：守護靈以外打折
     if (id <= GUARD_ID) return this.hitGuard(GUARD_ID - id, damage, mine);
     const cop = this.police.cops.find((c) => c.id === id);
     if (!cop || cop.state === 'down') return;
@@ -22123,7 +22255,16 @@ export class CityScene {
     if (cop.hp <= 0) {
       Object.assign(cop, { hp: 0, state: 'down', t: 0 });
       if (cityRuntime.theme.guards) cop.drop = undefined;
-      if (mine) this.crime('police');
+      if (mine) {
+        this.crime('police');
+        if (cityRuntime.theme.guards && this.dead === null && this.mode === 'walk') {
+          this.events.guardKills?.(++this.guardKills);
+          if (performance.now() >= this.musouUntil && this.musouCharge < MUSOU_CHARGE) {
+            this.musouCharge++;
+            this.events.musou?.(this.musouCharge, 0);
+          }
+        }
+      }
     }
     this.resThreats.push({ x: cop.x, z: cop.z, r: SCARE.down });
   }
@@ -23141,6 +23282,8 @@ export class CityScene {
     for (const b of this.booms) dropModel(this.scene, b.group);
     for (const b of this.bolts) disposeBolt(b.group);
     this.bolts = [];
+    this.guardian?.dispose();
+    this.wraiths?.dispose();
     this.spellFx?.dispose(); // S229
     this.spellInk?.dispose();
     for (const r of this.rockets) dropModel(this.scene, r.obj);
@@ -26113,7 +26256,7 @@ export class CityScene {
           this.cancelGrenade();
           if (this.aiming()) this.shoot('grenade', power);
         }
-      } else if (down) this.attack();
+      } else if (down && !this.musouSeconds) this.attack();
     } else if (button === 2 && this.odmGear()) {
       if (down) this.fireHook();
       else this.releaseHook();
@@ -27561,6 +27704,7 @@ export class CityScene {
     this.placeSelfBubble();
     this.updateHp(dt);
     this.updateMagic(dt);
+    this.updateWraiths(dt);
     this.updateReload();
     this.slideCars(world);
     this.fadeSkids(dt);

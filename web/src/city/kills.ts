@@ -3,14 +3,14 @@
 import { WEAPON_LABELS, type BlastCause, type Weapon } from './combat';
 
 // 怎麼死的：武器，或被車撞、摔死、墜機、被倒下的樓壓死、跳下軌道被列車撞
-export type KillHow = Weapon | BlastCause | 'nape' | 'car' | 'fall' | 'crash' | 'collapse' | 'train' | 'sunk' | 'drown' | 'deathnote' | 'swat' | 'stomp' | 'guard-magic' | 'broom-crash'; // swat／stomp：被攻城巨人拍死、踩扁（S235）
+export type KillHow = Weapon | BlastCause | 'nape' | 'car' | 'fall' | 'crash' | 'collapse' | 'train' | 'sunk' | 'drown' | 'deathnote' | 'swat' | 'stomp' | 'guard-magic' | 'broom-crash' | 'wraith'; // swat／stomp：被攻城巨人拍死、踩扁（S235）
 // by：誰幹的（連線編號）；null 是沒有人（車流的車、摔死、墜機、被自己的火箭炸到）
 export interface Kill {
   by: number | null;
   how: KillHow;
 }
 
-export const KILL_LABELS: Record<KillHow, string> = { ...WEAPON_LABELS, beam: '怪獸光束', titan: '巨人爆炸', shell: '砲彈', missile: '飛彈', blast: '爆炸', 'spell-lightning': '閃電落雷', 'spell-fire': '三角爆炸', 'spell-barrage': '星光轟炸', 'guard-magic': '魔法兵光彈', 'broom-crash': '掃把墜落', nape: '砍斷後頸', car: '撞死', fall: '摔死', crash: '墜機', collapse: '壓死', train: '列車撞死', sunk: '隨艦沉沒', drown: '溺水', deathnote: '被死神帶走', swat: '被巨人拍死', stomp: '被巨人踩扁' };
+export const KILL_LABELS: Record<KillHow, string> = { ...WEAPON_LABELS, beam: '怪獸光束', titan: '巨人爆炸', shell: '砲彈', missile: '飛彈', blast: '爆炸', 'spell-lightning': '閃電落雷', 'spell-fire': '三角爆炸', 'spell-barrage': '星光轟炸', 'guard-magic': '魔法兵光彈', 'broom-crash': '掃把墜落', wraith: '被噬光幽影吸乾', nape: '砍斷後頸', car: '撞死', fall: '摔死', crash: '墜機', collapse: '壓死', train: '列車撞死', sunk: '隨艦沉沒', drown: '溺水', deathnote: '被死神帶走', swat: '被巨人拍死', stomp: '被巨人踩扁' };
 
 /** 線上格式：{ kill: { w: 死法, b?: 誰幹的 } }（沒有人時不帶 b）。 */
 export function packKill(k: Kill) {

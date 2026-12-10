@@ -61,16 +61,17 @@ S212 建立（Retro 2.5D 路線圖階段 04）。記錄城市用到的每一包�
 | `kenney-castle-kit` | Castle Kit | Kenney | CC0 | 2.0（2024-03-27） | `models/castle-kit` | `models/castle-kit/License.txt` | S229 魔法學院城的屋頂尖塔、塔樓、旗幟、學院城堡地標（只放 18 檔） | 使用中 | 沿用 | 通過 |  |
 | `kenney-graveyard-kit` | Graveyard Kit | Kenney | CC0 | 5.0（2025-10-17） | `models/graveyard-kit` | `models/graveyard-kit/License.txt` | S229 魔法學院城的浮空燈籠與浮空蠟燭（只放 3 檔） | 使用中 | 沿用 | 通過 |  |
 | `mediapipe-hands` | MediaPipe Tasks Vision（手部關節模型與 wasm） | Google | Apache-2.0 | 1.3.0／float16 latest | `mediapipe` | `mediapipe/LICENSE` | S229 鏡頭手勢測試頁（/gesture-lab）的手部辨識 | 使用中 | 不適用 | 通過 | 程式庫與模型，不是美術素材；只在開鏡頭時下載（約 23 MB） |
+| `wraith` | 魔法城的噬光幽影 | Google Data Arts Team（Rising Shadow Man，CC-BY 3.0）、Mint（Ghost Character，AI 生成，CC0）（逐檔記在授權檔） | CC0 與 CC-BY 3.0 混雜 | 逐檔（2026-12-10 下載） | `models/wraith` | `models/wraith/License.txt` | S229 魔法城擊破 50 名後出現的噬光幽影：shadow-man（切掉腿、光霧拖尾）、ghost，都壓成暗紫半透明 | 使用中 | 沿用 | 需標示作者 | shadow-man.glb 是 CC-BY 3.0，要標示 Google Data Arts Team；ghost.glb 是 Mint 的 AI 生成模型，頁面宣告 CC0 |
 | `magic-town` | 魔法學院城的魔法樹與貓頭鷹 | Quaternius（Tree Light，CC0）、Google Data Arts Team（Flying Owl，CC-BY 3.0）（逐檔記在授權檔） | CC0 與 CC-BY 3.0 混雜 | 逐檔（2026-12-08 下載） | `models/magic-town` | `models/magic-town/License.txt` | S229 魔法學院城外觀第二輪：行道樹換成會發光的魔法樹（tree-light-double、tree-light）、天上飛過的貓頭鷹（owl-flying） | 使用中 | 沿用 | 需標示作者 | owl-flying.glb 是 CC-BY 3.0，要標示 Google Data Arts Team；兩棵樹是 CC0 |
 | `stone-paving` | 石板路貼圖 | ambientCG | CC0 | 2026-12-08 下載，Color 貼圖縮成 512 | `textures/stone-paving` | `textures/stone-paving/License.txt` | S229 魔法學院城外觀第二輪：車道方塊石（cobblestone）、人行道不規則石板（flagstone） | 使用中 | 沿用 | 通過 |  |
 | `kaykit-adventurers` | Adventurers Character Pack — Mage | Kay Lousberg（KayKit） | CC0 | 1.0（2026-12-08 下載） | `models/kaykit-adventurers` | `models/kaykit-adventurers/License.txt` | S229 魔法學院城的魔法衛兵（穿長袍、拿法杖，取代警察；只放 mage.glb） | 使用中 | 沿用 | 通過 | 只在魔法城載入；手上的法術書、單手魔杖藏起來只留法杖 |
 
-授權狀態統計：通過 27 項、需標示作者 7 項、AI 生成未宣告授權 3 項、需標示出處 2 項、來源不明 2 項、第三方著作權 1 項、缺授權檔 1 項、再散布待確認 1 項（照 JSON 算的，改了清冊要更新；S229 外觀第二輪重算，含 magic-town、stone-paving、kaykit-adventurers）。
+授權狀態統計：通過 27 項、需標示作者 8 項、AI 生成未宣告授權 3 項、需標示出處 2 項、來源不明 2 項、第三方著作權 1 項、缺授權檔 1 項、再散布待確認 1 項（照 JSON 算的，改了清冊要更新；S229 外觀第二輪重算，含 magic-town、stone-paving、kaykit-adventurers）。
 
 ## 發布前要處理的
 
 1. **第三方著作權、來源不明**：`scout-emblem`（調查兵團徽章）、`titan-theme`（巨人主題曲）、`titanic-theme`（沉船音樂）、`oiia-cat-sound`（OIIA 貓音效，連授權檔都沒有）。要嘛取得授權，要嘛換成原創或 CC0 的。
-2. **CC-BY 要標示作者**：`poly-pizza-vehicles`、`home-furniture`、`sea-monsters`、`baked-actors`、`sea-sprites`、`magic-town`（貓頭鷹）。目前畫面上沒有統一的作者標示頁，要做一個（例如城市右上「城市玩法」裡加一頁「素材作者」），列出所有 CC-BY 模型的作者與來源。
+2. **CC-BY 要標示作者**：`poly-pizza-vehicles`、`home-furniture`、`sea-monsters`、`baked-actors`、`sea-sprites`、`magic-town`（貓頭鷹）、`wraith`（Shadow Man）。目前畫面上沒有統一的作者標示頁，要做一個（例如城市右上「城市玩法」裡加一頁「素材作者」），列出所有 CC-BY 模型的作者與來源。
 3. **AI 生成、未宣告授權**：`shrine-pixel`、`spring-pixel`（Retro 不用，階段 16 移除）、`peachos`（正式版預設關閉）。
 4. **授權檔要補**：`sea-monsters` 的授權檔對不到檔名、`cubic-11` 沒附 OFL 全文、`kenney-food-kit-cooking` 的 OFFICIAL_ASSETS.md 路徑過時、`arcade` 的 duel 沒有授權檔。
 5. **再散布待確認**：`flight-yushan`。
