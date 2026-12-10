@@ -1,4 +1,5 @@
 import type { Role } from '@/api/types';
+import { guideRole } from './access';
 export interface TourStep { id?: string; target: string; title: string; text: string; route?: string; practice?: 'types' | 'create' | 'update' | 'deployment'; roles?: Role[] }
 export const introductionSteps: TourStep[] = [
   { id: 'areas', route: '/guide', target: '[data-tour="main-nav"]', title: '先認識這幾個地方', text: '「工單」找工作，「看板」看進度，「Backlog」安排工作。忘記怎麼操作時，隨時回到工作指南。' },
@@ -13,7 +14,7 @@ export const introductionSteps: TourStep[] = [
   { id: 'reviews-admin', route: '/guide/reviews-admin', target: '[data-tour="guide-article"]', title: '管理員的績效評核', text: '已送出的自評才會出現在評核清單；開始評核後由同一位評核者處理，完成面談後成員才會看到結果。這篇教學只有管理員看得到。', roles: ['admin'] },
   { id: 'return', route: '/guide', target: '[data-tour="guide-entry"]', title: '不必一次記住所有操作', text: '以後點右上角的書本圖示，就能回來查工作指南。你也可以按「開始新手導覽」再看一次。' }
 ];
-export const stepsForRole = (role: Role) => introductionSteps.filter(s => !s.roles || s.roles.includes(role));
+export const stepsForRole = (role: Role) => introductionSteps.filter(s => !s.roles || s.roles.includes(guideRole(role)));
 
 export const issueSortingSteps: TourStep[] = [
   { route: '/issues', target: '.table-head', title: '點欄位，換個排序', text: '點欄位名稱切換升冪、降冪；再點一次就回到你的排列。' },

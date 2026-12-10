@@ -250,3 +250,5 @@ CityView 載入時 `loadRebuilds`（`GET /api/city/rebuilds`，`parseRebuilds`�
 - S244 魔法學院城的 C 輪盤只留掃把，手機不顯示叫車與車庫入口。進入傳送門選單仍沿用其他城市的換城網址。
 
 - S229 噬光幽影：`CityView` 收場景 `redStars`（給 `CityWanted` 的 `red`，通緝星後面的紅星）與 `chill`（`.wraith-chill` 全畫面四周結霜，`opacity` 照它、只在走路時顯示）。
+
+- S246 新人：`MembersView` 角色多「新人」（`ROLE_LABELS`／`ROLE_TAG_TYPES` 綠色），選了才出現職類下拉（`member-track`，`TRACK_LABELS`：前端／後端／App／維運／UIUX／AI）；清單角色欄新人寫「新人・職類」（`roleText`）；職類只在角色是新人時送（空字串清掉），改回成員時不送、後端保留原本的職類；新增時直接帶 `track`。

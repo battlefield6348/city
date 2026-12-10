@@ -1,4 +1,7 @@
-export type Role = 'admin' | 'member' | 'viewer';
+// newcomer 新人（S246）：權限同 member，城市裡結業前只能待在新人村
+export type Role = 'admin' | 'member' | 'viewer' | 'newcomer';
+// 新人職類（S246）
+export type Track = 'frontend' | 'backend' | 'app' | 'ops' | 'uiux' | 'ai';
 
 export interface User {
   id: number;
@@ -19,6 +22,10 @@ export interface User {
   scout_uniform?: boolean;
   // 所屬團隊（S225，一人一隊）；null＝沒有團隊，他的工單蓋在預設城市
   team_id: number | null;
+  // 新人職類（S246）；null＝沒設，結業後保留
+  track?: Track | null;
+  // 從新人結業的時間（S246）；null＝不是從新人結業的
+  graduated_at?: string | null;
   created_at: string;
   updated_at: string;
 }

@@ -3690,6 +3690,8 @@ headless（SwiftShader）基準：3D 城中心 4.5 FPS（每格 209 ms，其中 
 
 #### S246 新人角色與結業規則
 
+- 指南影響（2026-12-10，`--base 7294686`）：已更新角色分流，沒有新增文章。非城市改動是成員管理的角色多「新人」與職類（只有管理員）；新人權限同成員，`guide/access.ts` 加 `guideRole` 把新人當成員，文章（`canReadArticle`）、新手導覽（`stepsForRole`）、其他導覽（`GuideTourHost`）都照成員給；核對 articles、tours、operationDemos、practiceSession、access 與 `GuideView.vue`，沒有提到成員管理角色選單的內容，不用改文字。
+
 - **S246-1** 角色與職類：`api/internal/user/user.go` 加 `RoleNewcomer`、`Track`（`frontend`／`backend`／`app`／`ops`／`uiux`／`ai`）、`GraduatedAt`；migration `users.track`、`users.graduated_at`；`api/internal/user/training.go` 職類必修表（課 id 對 `web/src/lab/lessons.ts`，第六章用 `ai-` 開頭的課）與 `Training(user, progress)` 純函式。驗證：先寫失敗的 Go 測試（`newcomer` 存得進去、職類只接受六種、必修沒完成不結業、練習沒全對不結業、全完成結業、非新人不受影響），`cd api && go test ./internal/user/`。commit `feat: 新增新人角色與職類必修表（S246-1）`
 - **S246-2** 結業 API：`GET /api/me/training`（必修課、各課看完／練習、是否結業）；`PUT /api/lab/progress/:lesson` 合併後檢查，新人全完成就改 member、記 `graduated_at`；管理員 PATCH 角色從新人改 member 也記結業。驗證：先寫失敗的測試（`labprogress` 或 `user` 套件：最後一課完成後角色變 member）；`go test ./...`；`docker compose up -d --build api` 後 curl 走一次。commit `feat: 新人完成必修自動結業（S246-2）`
 - **S246-3** 成員管理與文件：`web/src/views/MembersView.vue` 角色選單加「新人」、選了出現職類；`web/src/api/types.ts`；新手指南 `stepsForRole`／`roles` 把 `newcomer` 當 `member`；`docs/api.md` 補角色與 `/me/training`；跑 `node tools/check-guide-impact.mjs --base <起點>`。驗證：`cd web && npm test && npm run build`；Chromium 在成員管理設新人與職類、`docker compose logs api` 看到 PATCH。commit `feat: 成員管理可設新人與職類（S246-3）`
