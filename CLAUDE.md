@@ -66,6 +66,10 @@
 
 - S229 盾牌絕對防禦（待使用者遊玩驗收）：魔法城右鍵畫盾牌開護盾（一直開到魔力歸零、擋一下照傷害扣魔力），任何攻擊都擋下；畫星星開星光轟炸（一直射光束打附近所有目標、每道扣 0.1% 魔力），每一發子彈、火箭、魔法各在泡泡上彈一面小盾擋掉，別人也看得到；細節見設計文件 S229「盾牌絕對防禦」、`web/src/city/spells/CLAUDE.md`。
 
+- S247 進行中（待使用者檢查）：實驗室第六課 CI/CD 基礎（分享 06，照工單 IINI-1189，15 步，使用者選「看懂 pipeline 畫面」、不逐行讀 .gitlab-ci.yml）；新的 pipeline 畫面，練習問答＋模擬 pipeline（點格子看 log）；log 都實跑；細節見設計文件 S247、`web/src/lab/CLAUDE.md`。
+
+- S246 進行中（待使用者檢查）：實驗室第四課 Docker 基礎（分享 04，照工單 IINI-1187，13 步，對象含非工程師、白話不看 Dockerfile，含部署後查 log、進 container）；ps／logs／exec 用終端機畫面，練習問答＋模擬 docker 終端機；講 Dockerfile 的進階條件先不做；細節見設計文件 S246、`web/src/lab/CLAUDE.md`。
+
 - S245 進行中（待使用者檢查）：自己的留言點內容就編輯，每則留言「複製連結」（`?comment=<id>`，打開捲到那則並框起來）；細節見設計文件 S245、`web/src/issues/CLAUDE.md`。
 
 - S241 進行中（待使用者檢查）：編輯中的留言、描述點到別處自動儲存，Esc 取消，新留言 Ctrl＋Enter 送出；細節見設計文件 S241、`web/src/issues/CLAUDE.md`。

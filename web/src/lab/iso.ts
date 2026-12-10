@@ -98,7 +98,7 @@ export function tryUrl(proto: 'http' | 'https', host: 'domain' | 'ip', portInput
 
 /** 資料表：列照 rows 的順序排（換順序會滑過去）；state out＝被濾掉（劃掉）、cut＝被截掉、focus＝結果；hideCols 收起來的欄位、hlCol 標出來的欄位。 */
 export interface TableRow { id: string; cells: Record<string, string | number>; state?: 'out' | 'cut' | 'focus' }
-export interface TableScene { kind: 'table'; name: string; columns: { key: string; label: string }[]; rows: TableRow[]; hideCols?: string[]; hlCol?: string; badge?: string }
+export interface TableScene { kind: 'table'; name: string; columns: { key: string; label: string }[]; rows: TableRow[]; hideCols?: string[]; hlCol?: string; badge?: string; plain?: boolean } // plain：不是資料庫的表（對照表），不畫資料庫圖示
 
 /** Scrum 循環圖：大環＝兩週 Sprint、右邊站會小圈；hot 主色的那一站、tags 各站上方的標籤、carry 從回顧沿環飛回開案的小方塊上的字。 */
 export type CycleStop = 'plan' | 'daily' | 'review' | 'retro';
@@ -107,5 +107,15 @@ export interface CycleScene { kind: 'cycle'; hot?: CycleStop; tags?: Partial<Rec
 /** 第六章 AI 技術（S238）：原教材「以醫療案例認識AI技術_探索式解說」第 lesson 課的畫布、第 step 步（AiExplorerScene 照原本的方式畫）。 */
 export interface AiScene { kind: 'ai'; lesson: number; step: number }
 
-export type AnyScene = Scene | UrlScene | TableScene | CycleScene | AiScene;
+/** 終端機（S246）：lines 一行一行出現、cmd 指令行打字跑出來（prompt 預設 $）、hl 這步要看的行、dim 不重要的輸出。 */
+export interface TermLine { t: string; cmd?: boolean; prompt?: string; hl?: boolean; dim?: boolean }
+export interface TermScene { kind: 'term'; title: string; lines: TermLine[] }
+
+/** GitLab pipeline 畫面（S247）：一欄一個階段（stage）、一格一個工作（job，id 就是畫面上的名字）；ref 是分支或 tag；hl 這步要看的那格。
+ *  log 給練習用（點那格看 log）；沒有 log 的（略過、手動）練習時顯示 info。 */
+export type JobState = 'passed' | 'failed' | 'running' | 'manual' | 'skipped';
+export interface PipeJob { id: string; state: JobState; log?: string[]; info?: string }
+export interface PipeScene { kind: 'pipe'; ref: string; note?: string; hl?: string; stages: { name: string; jobs: PipeJob[] }[] }
+
+export type AnyScene = Scene | UrlScene | TableScene | CycleScene | AiScene | TermScene | PipeScene;
 export const isIso = (s: AnyScene): s is Scene => !('kind' in s);

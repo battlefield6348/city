@@ -6,6 +6,8 @@ import IsoScene from './IsoScene.vue';
 import CycleScene from './CycleScene.vue';
 import TableScene from './TableScene.vue';
 import UrlScene from './UrlScene.vue';
+import TermScene from './TermScene.vue';
+import PipelineScene from './PipelineScene.vue';
 import AiExplorerScene from './aiExplorer/AiExplorerScene.vue';
 import LabPractice from './LabPractice.vue';
 import { rich } from './practice';
@@ -30,6 +32,14 @@ const pad = (n: number) => String(n).padStart(2, '0');
 // 看完課的練習（使用者 2026-12-01）：最後一步的下一步先進練習，換課就回到課程
 const practicing = ref(false);
 watch(() => props.lessonId, () => { practicing.value = false; });
+// 步數多時圓點軌道可以左右捲（S246）：換步驟（含直接開某一步的網址）把目前那顆捲進可見範圍
+const track = ref<HTMLElement>();
+watch([() => props.lessonId, index, track], () => { // track：軌道在課程內容載入後才出現，出現時也要捲一次
+  const t = track.value, d = t?.querySelector<HTMLElement>('.dot.on');
+  if (!t || !d) return;
+  if (d.offsetLeft < t.scrollLeft) t.scrollLeft = d.offsetLeft - 8;
+  else if (d.offsetLeft + d.offsetWidth > t.scrollLeft + t.clientWidth) t.scrollLeft = d.offsetLeft + d.offsetWidth - t.clientWidth + 8;
+}, { flush: 'post', immediate: true });
 const hasPractice = computed(() => ready.value && !!lesson.value.practice);
 const nextLabel = computed(() => (last.value && hasPractice.value ? '下一步：動手練習' : last.value ? (nextLesson.value ? `下一課：${nextLesson.value.title}` : '完成這門課') : `下一步：${lesson.value.steps[index.value + 1]!.title}`));
 
@@ -127,16 +137,20 @@ const hl = computed(() => new Set(step.value?.hl ?? []));
         <UrlScene v-else-if="step.scene.kind === 'url'" :scene="step.scene" />
         <CycleScene v-else-if="step.scene.kind === 'cycle'" :scene="step.scene" />
         <AiExplorerScene v-else-if="step.scene.kind === 'ai'" :scene="step.scene" @go="(id, s) => emit('go', id, s)" />
+        <TermScene v-else-if="step.scene.kind === 'term'" :scene="step.scene" />
+        <PipelineScene v-else-if="step.scene.kind === 'pipe'" :scene="step.scene" />
         <TableScene v-else :scene="step.scene" />
       </div>
       <nav class="dots" aria-label="這一課的步驟">
         <span class="dots-head"><b v-if="!chapter?.plain">這一課</b><span v-else /><span class="muted">第 {{ index + 1 }} 步，共 {{ lesson.steps.length }} 步</span></span>
         <div class="dots-row">
           <button type="button" class="dot-nav" aria-label="上一步" :disabled="index === 0" @click="back">‹</button>
-          <template v-for="(s, i) in lesson.steps" :key="i">
-            <span v-if="i" class="bar" :class="{ on: i <= index }" />
-            <button type="button" class="dot" :class="{ on: i === index, past: i < index }" :title="s.title" :aria-label="`第 ${i + 1} 步：${s.title}`" :aria-current="i === index ? 'step' : undefined" @click="go(i)">{{ i + 1 }}</button>
-          </template>
+          <div ref="track" class="dots-track">
+            <template v-for="(s, i) in lesson.steps" :key="i">
+              <span v-if="i" class="bar" :class="{ on: i <= index }" />
+              <button type="button" class="dot" :class="{ on: i === index, past: i < index }" :title="s.title" :aria-label="`第 ${i + 1} 步：${s.title}`" :aria-current="i === index ? 'step' : undefined" @click="go(i)">{{ i + 1 }}</button>
+            </template>
+          </div>
           <button type="button" class="dot-nav" aria-label="下一步" :disabled="last && !nextLesson && !hasPractice" @click="next">›</button>
         </div>
       </nav>
@@ -216,15 +230,19 @@ button { font: inherit; color: inherit; }
 .dots { border: 1px solid var(--lab-line); border-radius: 14px; background: var(--lab-card); padding: 10px 14px; }
 .dots-head { display: flex; justify-content: space-between; font-size: 12px; letter-spacing: 0.06em; margin-bottom: 8px; }
 .dots-row { display: flex; align-items: center; }
-.dot, .dot-nav { flex: none; width: 30px; height: 30px; border-radius: 50%; border: 1.5px solid var(--lab-line); background: var(--lab-card); cursor: pointer; font-size: 13px; font-weight: 600; }
+.dot, .dot-nav { border-radius: 50%; border: 1.5px solid var(--lab-line); background: var(--lab-card); cursor: pointer; font-size: 13px; font-weight: 600; }
+.dot-nav { flex: none; width: 30px; height: 30px; }
+/* 步數多時圓點先縮到 22px，還放不下就在軌道裡左右捲；上一步／下一步固定在兩端（S246） */
+.dot { flex: 0 1 30px; min-width: 22px; aspect-ratio: 1; padding: 0; }
+.dots-track { position: relative; flex: 1; min-width: 0; display: flex; align-items: center; overflow-x: auto; padding: 6px; margin: -6px 0; scrollbar-width: thin; }
 .dot-nav { border-radius: 8px; color: var(--lab-muted); }
 .dot-nav:disabled { opacity: 0.4; cursor: default; }
 .dot.past { border-color: var(--lab-accent); color: var(--lab-accent); }
 .dot.on { background: var(--lab-accent); border-color: var(--lab-accent); color: #fff; box-shadow: 0 0 0 4px var(--lab-accent-soft); }
-.bar { flex: 1; height: 2px; background: var(--lab-line); margin: 0 4px; transition: background 0.4s; }
+.bar { flex: 1; min-width: 4px; height: 2px; background: var(--lab-line); margin: 0 4px; transition: background 0.4s; }
 .bar.on { background: var(--lab-accent); }
-.dots-row > .dot-nav:first-child { margin-right: 10px; }
-.dots-row > .dot-nav:last-child { margin-left: 10px; }
+.dots-row > .dot-nav:first-child { margin-right: 4px; }
+.dots-row > .dot-nav:last-child { margin-left: 4px; }
 
 .lab-side { display: flex; flex-direction: column; gap: 12px; min-width: 0; }
 .card { border: 1px solid var(--lab-line); border-radius: 14px; background: var(--lab-card); padding: 16px 18px; }

@@ -1,6 +1,8 @@
 <script setup lang="ts">
 // 實驗室：看完課的練習（使用者 2026-12-01：問答＋模擬終端機；沒有 cases 的課只有問答）。題目與指令模擬在 practice.ts；答對的記在帳號上（S239）。
 import { computed, nextTick, ref, watch } from 'vue';
+import PipelineScene from './PipelineScene.vue';
+import { DOCKER_HELP, runDocker } from './practiceDocker';
 import { HELP, checkAnswer, isAsk, rich, runCommand, shuffled, type Ask, type Practice, type Quiz } from './practice';
 import { mine, reportSolved } from './progress';
 
@@ -47,7 +49,11 @@ const history: string[] = [];
 let hIdx = 0;
 const screen = ref<HTMLElement>();
 const field = ref<HTMLInputElement>();
-function reset() { lines.value = [{ t: '打 help 看可以用的指令' }]; input.value = ''; }
+function reset() { lines.value = [{ t: '打 help 看可以用的指令' }]; input.value = ''; picked.value = undefined; }
+// pipeline 任務（分享 06）：點哪一格就看那格的 log
+const picked = ref<string>();
+const pickedJob = computed(() => cur.value.pipeline?.stages.flatMap((s) => s.jobs).find((j) => j.id === picked.value));
+const termLabel = computed(() => props.practice.termLabel ?? '模擬終端機');
 watch(caseIdx, () => { reset(); typed.value = {}; tried.value = {}; }, { immediate: true });
 watch(() => props.lessonId, () => { caseIdx.value = 0; qIdx.value = firstOpen(); tab.value = 'quiz'; reset(); });
 async function submit() {
@@ -56,7 +62,7 @@ async function submit() {
   if (!line) return;
   history.push(line); hIdx = history.length;
   if (line === 'clear') { lines.value = []; return; }
-  lines.value = [...lines.value, { t: `$ ${line}`, cmd: true }, ...runCommand(cur.value.sites, line).map((t) => ({ t }))];
+  lines.value = [...lines.value, { t: `$ ${line}`, cmd: true }, ...(cur.value.boxes ? runDocker(cur.value.boxes, line) : runCommand(cur.value.sites ?? [], line)).map((t) => ({ t }))];
   await nextTick();
   screen.value?.scrollTo({ top: screen.value.scrollHeight });
 }
@@ -72,7 +78,7 @@ function recall(d: number) {
     <div class="p-head">
       <div class="tabs" role="tablist">
         <button type="button" role="tab" :aria-selected="tab === 'quiz'" :class="{ on: tab === 'quiz' }" @click="tab = 'quiz'">問答 <small>{{ quizDone }}/{{ practice.quiz.length }}</small></button>
-        <button v-if="practice.cases.length" type="button" role="tab" :aria-selected="tab === 'term'" :class="{ on: tab === 'term' }" @click="tab = 'term'">模擬終端機 <small>{{ casesDone }}/{{ practice.cases.length }}</small></button>
+        <button v-if="practice.cases.length" type="button" role="tab" :aria-selected="tab === 'term'" :class="{ on: tab === 'term' }" @click="tab = 'term'">{{ termLabel }} <small>{{ casesDone }}/{{ practice.cases.length }}</small></button>
       </div>
       <button type="button" class="btn ghost" @click="emit('back')">← 回到課程</button>
     </div>
@@ -94,7 +100,7 @@ function recall(d: number) {
         <div class="q-nav">
           <button type="button" class="btn" :disabled="qIdx === 0" @click="qIdx--">← 上一題</button>
           <button v-if="qIdx < practice.quiz.length - 1" type="button" class="btn" :class="{ primary: solved.has(qid(qIdx)) }" @click="qIdx++">下一題 →</button>
-          <button v-else-if="quizDone === practice.quiz.length && practice.cases.length" type="button" class="btn primary" @click="tab = 'term'">問答全對了，到模擬終端機自己查查看 →</button>
+          <button v-else-if="quizDone === practice.quiz.length && practice.cases.length" type="button" class="btn primary" @click="tab = 'term'">問答全對了，到{{ termLabel }}自己查查看 →</button>
         </div>
       </article>
     </div>
@@ -108,7 +114,18 @@ function recall(d: number) {
       <div class="term-main">
         <!-- eslint-disable-next-line vue/no-v-html -- rich() 先跳脫，內容是寫死的任務說明 -->
         <p class="brief" v-html="rich(cur.brief)" />
-        <div ref="screen" class="term" @click="field?.focus()">
+        <template v-if="cur.pipeline">
+          <div class="pipe-box"><PipelineScene :key="caseIdx" :scene="cur.pipeline" pickable :picked="picked" @pick="picked = $event" /></div>
+          <div class="term log" aria-live="polite">
+            <template v-if="pickedJob">
+              <div class="tl cmd">{{ pickedJob.id }}{{ pickedJob.log ? ' 的 log' : '' }}</div>
+              <div v-for="(t, i) in pickedJob.log ?? []" :key="i" class="tl" :class="{ cmd: t.startsWith('$ '), err: t.startsWith('ERROR:') }">{{ t }}</div>
+              <div v-if="!pickedJob.log" class="tl info">{{ pickedJob.info }}</div>
+            </template>
+            <div v-else class="tl info">點上面的格子，看那一格的 log</div>
+          </div>
+        </template>
+        <div v-else ref="screen" class="term" @click="field?.focus()">
           <div v-for="(l, i) in lines" :key="i" class="tl" :class="{ cmd: l.cmd }">{{ l.t || ' ' }}</div>
           <form class="prompt" @submit.prevent="submit">
             <span>$</span>
@@ -121,7 +138,7 @@ function recall(d: number) {
             <p class="q-text"><b>{{ k + 1 }}.</b> <span v-html="rich(q.q)" /></p>
             <template v-if="isAsk(q)">
               <form class="fill" @submit.prevent="answer(aid(caseIdx, k), q)">
-                <input v-model="typed[aid(caseIdx, k)]" :aria-label="`第 ${k + 1} 題的答案`" autocomplete="off" autocapitalize="off" spellcheck="false" :placeholder="solved.has(aid(caseIdx, k)) ? `已答對：${q.answers[0]}` : '從終端機輸出找答案打進來'" :disabled="solved.has(aid(caseIdx, k))" />
+                <input v-model="typed[aid(caseIdx, k)]" :aria-label="`第 ${k + 1} 題的答案`" autocomplete="off" autocapitalize="off" spellcheck="false" :placeholder="solved.has(aid(caseIdx, k)) ? `已答對：${q.answers[0]}` : cur.pipeline ? '從 log 找答案打進來' : '從終端機輸出找答案打進來'" :disabled="solved.has(aid(caseIdx, k))" />
                 <button type="submit" class="btn" :disabled="solved.has(aid(caseIdx, k))">確認</button>
               </form>
               <!-- eslint-disable-next-line vue/no-v-html -->
@@ -137,7 +154,7 @@ function recall(d: number) {
           </li>
         </ol>
         <button v-if="caseSolved(caseIdx) && caseIdx < practice.cases.length - 1" type="button" class="btn primary next" @click="caseIdx++">這個任務完成了，下一個任務 →</button>
-        <details class="cheat"><summary>指令說明</summary><pre>{{ HELP.join('\n') }}</pre></details>
+        <details v-if="!cur.pipeline" class="cheat"><summary>指令說明</summary><pre>{{ (cur.boxes ? DOCKER_HELP : HELP).join('\n') }}</pre></details>
       </div>
     </div>
   </div>
@@ -195,6 +212,10 @@ button:focus-visible, input:focus-visible, summary:focus-visible { outline: 2px 
 .prompt { display: flex; gap: 8px; color: #f0a08f; margin-top: 6px; }
 .prompt input { flex: 1; min-width: 0; border: 0; background: none; color: #fff; font: inherit; outline: none; }
 .next { align-self: flex-end; }
+.pipe-box { height: 250px; }
+.term.log { height: clamp(160px, 26vh, 300px); cursor: default; }
+.tl.err { color: #ff8f80; font-weight: 600; }
+.tl.info { color: #b9b0a6; }
 .asks { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 10px; }
 .ask .q-text { margin-bottom: 8px; }
 .fill { display: flex; gap: 8px; }

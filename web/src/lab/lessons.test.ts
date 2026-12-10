@@ -20,9 +20,12 @@ describe('實驗室課程資料', () => {
   it('照分享 01～11 的順序排（使用者給的清單）、12 Scrum、13 多團隊 Scrum、14 LeSS、15 AI 技術另加在最後，下一課跳過準備中的', () => {
     expect(LESSONS.filter((l) => !l.id.startsWith('ai-')).map((l) => l.no)).toEqual([1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14]);
     expect(LESSONS.filter((l) => l.id.startsWith('ai-')).every((l) => l.no === 15)).toBe(true);
-    expect(LESSONS.filter(isReady).map((l) => l.id).filter((id) => !id.startsWith('ai-'))).toEqual(['http', 'load-balance', 'nginx', 'sql', 'git-rebase', 'scrum', 'scrum-teams', 'less']);
+    expect(LESSONS.filter(isReady).map((l) => l.id).filter((id) => !id.startsWith('ai-'))).toEqual(['http', 'load-balance', 'nginx', 'docker', 'sql', 'cicd', 'git-rebase', 'scrum', 'scrum-teams', 'less']);
     expect(nextReady(lessonById('http')!)?.id).toBe('load-balance');
-    expect(nextReady(lessonById('nginx')!)?.id).toBe('sql');
+    expect(nextReady(lessonById('nginx')!)?.id).toBe('docker');
+    expect(nextReady(lessonById('docker')!)?.id).toBe('sql');
+    expect(nextReady(lessonById('sql')!)?.id).toBe('cicd');
+    expect(nextReady(lessonById('cicd')!)?.id).toBe('git-rebase');
     expect(nextReady(lessonById('git-rebase')!)?.id).toBe('scrum');
     expect(nextReady(lessonById('scrum')!)?.id).toBe('scrum-teams');
     expect(nextReady(lessonById('scrum-teams')!)?.id).toBe('less');

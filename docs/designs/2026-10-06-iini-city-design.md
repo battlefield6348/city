@@ -323,6 +323,8 @@
 | S247 | 新人村訓練所與出牆限制 | DONE | S246 | 新人進城市一律到新人村（主題巨人、id 最小的團隊）；城內訓練所按 E 上課；沒結業開城門、驛馬車站、鉤索翻牆都被擋並列出還差的課；結業後放行、回原本團隊城市 | `bc3c50b..83e11e9` |
 | S248 | 新人村牆外海岸與海 | DONE | S247 | 巨人城森林外面看得到沙灘、海、碼頭與船（截圖） | `6fab475..c86d05a` |
 | S249 | 渡海到其他城市 | DONE | S248 | 碼頭按 E 選目的地，船出港約 10 秒後讀取並整頁載入那座城市；沒結業的新人上不了船 | `7494aee..1fe0714` |
+| S246 | 實驗室第四課 Docker（分享 04） | IN_PROGRESS（待使用者檢查） | S193 | 照工單 IINI-1187 的基礎部分寫成 13 步（對象含非工程師、白話（不用廚房比喻）、不看 Dockerfile）：容器、image／container、build／run、映像檔倉庫、port、volume、實作、ps、停掉刪掉、查 log、從 log 找原因、進 container；ps／logs／exec 用終端機畫面；練習問答 7 題＋模擬 docker 終端機 3 個任務；工單裡講 Dockerfile 的四條使用者選進階先不做；指南影響：無需更新（`guide/articles.ts` 實驗室那句已列 Docker、仍有準備中的課） | `ab0c29ac` 起 |
+| S247 | 實驗室第六課 CI/CD（分享 06） | IN_PROGRESS（待使用者檢查） | S193 | 照工單 IINI-1189 的基礎部分寫成 15 步（使用者選「基礎：看懂 pipeline 畫面」，不逐行讀 .gitlab-ci.yml）：CI/CD 是什麼、pipeline／階段／job、lint、test 與等資料庫、develop 的 build 與手動部署、哪個分支跑什麼、紅了看 log、讀 lint／test 的 log、金鑰放 GitLab 設定、前後端 pipeline 對照；新的 pipeline 畫面 `PipelineScene`；練習問答 7 題＋模擬 pipeline 3 個任務（點格子看 log）；指南影響：無需更新（`guide/articles.ts` 實驗室那句已列 CI/CD、仍有準備中的課） |
 
 ## 段落與小任務
 
@@ -3720,3 +3722,25 @@ headless（SwiftShader）基準：3D 城中心 4.5 FPS（每格 209 ms，其中 
 - `newcomer.test.ts`（`canLeave` 等）：新人擋城門、驛馬車站、翻牆；結業後與非新人放行
 - `titanShore.test.ts`：海在森林外、碼頭不壓到路
 - 渡海選單：排除自己所在城市
+
+### S246 實驗室第四課 Docker（分享 04）（2026-12-10，起點 `ab0c29ac`）
+
+使用者要求：進行實驗室第四課，內容照工單 IINI-1187（使用者給 IINI City 網址，用使用者的 API token 讀）；寫課途中加「部署後怎麼查 log、怎麼進入 container 也要加入」。第一版（18 步，逐行看 Dockerfile）使用者問「不會太難嗎？」：**對象有工程師也有非工程師，先從淺顯易懂開始講，後續延伸是後續的事；照第一課降難度；動畫照需要換，不一定都是方塊；練習題目也要做完**。第二版整課套廚房比喻，使用者再改：**「不要用那個廚師的舉例」，看懂 Dockerfile 已經是進階**；工單裡講 Dockerfile 的條件選「進階先不做」。
+
+- 13 步、白話直接講：為什麼要用容器、image 和 container、build 和 run（Dockerfile 只說「怎麼做寫在專案裡，這一課先不用看懂」）、映像檔倉庫、`-p 8080:80`、volume、實作 build／run web-admin、`docker ps`、停掉刪掉、查 log、從 log 找原因、進 container、在裡面改的重建就不見。程式碼卡只放常用指令。
+- 呈現：概念用斜角方塊；ps／停掉刪掉／logs／從 log 找原因／exec 用新的終端機畫面 `TermScene`，輸出都是實跑結果。
+- 練習（`practiceDocker.ts`）：問答 7 題（只考基礎）＋終端機 3 個任務（網頁打不開→`ps -a`、`logs` 找到設定檔第 2 行打錯字；要打哪個埠→PORTS 箭頭左右、`exec ls`；API 一直回錯誤→log 的 5432、`exec cat` 設定檔、資料庫 container 停了）。終端機模擬 `docker ps [-a]`／`logs [--tail|-n|-f]`／`exec <名稱> cat|ls|grep|date`，不能進互動 shell。
+- **還沒做的驗收條件（使用者選進階先不做）**：兩段式建置為什麼變小（對照兩份 Dockerfile）、ARG 傳 token 的風險與 BuildKit secret、`admin-api-service/Dockerfile` 註解 8888 對 62003、用 `docker-compose-local.yml` 起 admin-api＋postgres 與 depends_on；第 7 條「完成一場分享」是實體活動。做進階課時可直接用下面實測過的結果。
+- 本機實跑（docker 28.4）：web-admin build 後瀏覽器開得到「會員登入」（沒後端顯示「無法載入醫院列表」）；alpine 打 `bash` 是 `executable file not found`；`docker stop`／`rm` 各印一次名字、同名沒刪是 `Conflict. The container name … is already in use`。進階用：web-admin build-stage 4.58GB → 115MB、admin-api build-env 2.03GB → 152MB（私有庫用本機模組快取 `go mod vendor` 代替 token）；`--build-arg GITLAB_TOKEN` 在 build-env 的 `docker history` 與 `/root/.gitconfig` 看得到、最終 image 沒有，build 警告 `SecretsUsedInArgOrEnv`；團隊 CI 是 `docker:24.0.5`，內建 Dockerfile 1.5 不認 `RUN --mount=type=secret,...,env=`（實測 `unexpected key 'env'`），讀 `/run/secrets/gitlab_token` 並同一行 `rm /root/.gitconfig` 可以，secret 的 RUN 要放在 `ADD . /src`、`WORKDIR /src` 之後並取代原本的 `RUN ./build.sh`；compose 用 `build.secrets`＋頂層 `secrets: gitlab_token: environment: GITLAB_TOKEN` 實測可 build；`depends_on` 不加條件時 API 比 postgres 早約 2 秒收請求，期間 log 是 `dial tcp …:5432: connect: connection refused`，加 `healthcheck`＋`service_healthy` 後 0 筆；repo 的 `config.example.toml` 是 `:8888`、pd-config 的 `config.toml` 是 `:62003`；工單寫的 `docker-compose-local.yml` repo 全分支都沒有。
+- `LabCourse` 步驟圓點：步數多時圓點縮到 22px，還放不下就在軌道裡左右捲，上一步／下一步固定兩端，換步驟（含直接開某步的網址）自動捲到目前那顆；14 步以下的課外觀不變。
+- 沒做：`.dockerignore`（web-admin 沒有，`COPY . .` 會把本機 node_modules 帶進去）工單沒提；手機寬度下步驟圓點在畫面下方是原本就有的版面。
+
+### S247 實驗室第六課 CI/CD（分享 06）（2026-12-10，起點 `c679c1ec`）
+
+使用者要求：接著做工單 IINI-1189（分享 06 CI/CD）。開工前問深度（上一課使用者把看懂 Dockerfile 歸為進階），使用者選 **基礎：看懂 pipeline 畫面**——白話講 push 後發生什麼、pipeline／stage／job 在畫面上長怎樣、紅了點進去看 log、哪些分支會建 image 跟部署、金鑰為什麼不寫進程式碼；不逐行讀 `.gitlab-ci.yml`，YAML 寫法留給進階。
+
+- 15 步：CI/CD 是什麼、一次 push 一條 pipeline、一欄跑完才換下一欄、lint、test、test 要先有資料庫（`pg_isready` 等到 `accepting connections`、建 `main` schema，一句帶過）、develop 多 build／deploy、部署要手動按 ▶（觸發 pd-config）、哪個分支跑什麼（自己的分支只檢查、develop 版本 `dev`、打 tag 用 tag 當版本部署 production、merge request 不另外跑）、紅了點進去看 log、讀 lint 的 log、讀 test 的 log、修好轉綠（不要用重試碰運氣；自己體驗前先問主管能不能在正式 repo 練習，回應工單「待確認」）、金鑰放 Settings → CI/CD → Variables（`CI_JOB_TOKEN` 自動給、job 結束失效）、前後端 pipeline 對照表。沒有程式碼卡。
+- 新的 pipeline 畫面 `PipelineScene`（照 GitLab 的綠勾／紅叉／藍色轉圈／灰 ▶／略過）；練習的終端機頁籤改成「模擬 pipeline」：點格子看那格的 log，問答 7 題＋3 個任務（lint 紅了找檔名行號、test 紅了找測試名稱與實際訊息、develop 要按哪格部署／版本／誰接手）。
+- 本機實跑（2026-12-10）：admin-api `c22067cc` 刪掉 `login.go` 第 41 行後的錯誤檢查，`golangci/golangci-lint:v2.15.0-alpine` 報 `login.go:41:9: ineffectual assignment to err (ineffassign)`、`1 issues:`，原樣是 `0 issues.`；把「一般管理員登入必須選擇院區」改成「請選擇院區」，`golang:1.26.10` 跑 `go test ./internal/logic/auth/` 報 `--- FAIL: TestLogin` 與 `"請選擇院區" does not contain …`；`postgres:18` 跑 CI 的 `pg_isready` 迴圈印 `db:5432 - no response`／`waiting postgres...`／`db:5432 - accepting connections`。`Job succeeded`、`ERROR: Job failed: exit code 1` 是 GitLab runner 的固定字，build-job 的 push 輸出 digest 用 `…`。
+- 沒做：工單講 YAML 寫法的部分（stage／job／rules／variables／services／artifacts 語法、`workflow.rules` 逐條）、「兩份 CI 寫成對照表」改成課裡直接給對照表；第 7 條「完成一場分享」是實體活動。
+- 讀兩份 CI 時看到、沒寫進課的：web-admin 每個分支 push 都做 image 而且版本都叫 `dev`（非 main／tag 分支會蓋掉倉庫裡的 dev）；web-admin 的 `trigger_deploy` 把 AWS 帳號寫死在 `.gitlab-ci.yml`（跟課裡「不要寫死」相反），帳號沒寫進教材。

@@ -11,7 +11,7 @@ defineProps<{ scene: TableScene }>();
   <div class="table-stage">
     <div class="sheet">
       <div class="sheet-head">
-        <span class="name"><svg viewBox="0 0 16 16" aria-hidden="true"><ellipse cx="8" cy="4" rx="5.5" ry="2" /><path d="M2.5 4v8c0 1.1 2.5 2 5.5 2s5.5-.9 5.5-2V4M2.5 8c0 1.1 2.5 2 5.5 2s5.5-.9 5.5-2" /></svg>{{ scene.name }}</span>
+        <span class="name"><svg v-if="!scene.plain" viewBox="0 0 16 16" aria-hidden="true"><ellipse cx="8" cy="4" rx="5.5" ry="2" /><path d="M2.5 4v8c0 1.1 2.5 2 5.5 2s5.5-.9 5.5-2V4M2.5 8c0 1.1 2.5 2 5.5 2s5.5-.9 5.5-2" /></svg>{{ scene.name }}</span>
         <Transition name="badge" mode="out-in"><span v-if="scene.badge" :key="scene.badge" class="badge">{{ scene.badge }}</span></Transition>
       </div>
       <table>
