@@ -319,7 +319,7 @@
 | S243 | Backlog 區塊全選與懸浮批次操作列 | 已實作並以 Chromium 驗證 | — | 各區塊可全選，勾選後在底部批次操作，Sprint 選單標示進行中 | `2138acd3` 起 |
 | S244 | 魔法學院城交通與空戰 | 已實作，待遊玩驗收 | S229 | 移除現代交通，加入傳送門、飛天掃把、魔法兵空戰及建築倒塌復原 | `502a9e9e` 起 |
 | S245 | 留言點了就編輯、複製留言連結 | IN_PROGRESS（待使用者檢查） | S241 | 自己的留言點內容就進編輯（點連結、附件、選取文字不算）；每則留言「複製連結」（`/issues/<單號>/full?comment=<id>`，打開捲到那則並框起來，檢視者也能複製）；指南影響：已更新 `guide/articles.ts` 常見問題（點描述／留言即編輯、新增「怎麼把某則留言傳給別人？」） | `5d3c3a0` 起 |
-| S246 | 實驗室第四課 Docker（分享 04） | IN_PROGRESS（待使用者檢查） | S193 | 照工單 IINI-1187 驗收條件寫成 18 步（image／container／registry／volume／port mapping 與常用指令、兩段式建置為何變小、ARG 傳 token 的風險與 BuildKit secret、註解 8888 與實際 62003、build／run web-admin、compose 起 admin-api＋postgres 與 depends_on），另加使用者要的部署後查 log、進 container；指令與輸出都在本機 docker 實跑；指南影響：無需更新（`guide/articles.ts` 實驗室那句已列 Docker、仍有準備中的課） | `ab0c29ac` 起 |
+| S246 | 實驗室第四課 Docker（分享 04） | IN_PROGRESS（待使用者檢查） | S193 | 照工單 IINI-1187 寫成 18 步，使用者要求對象含非工程師、照第一課降難度：全課廚房比喻、進階標「進階」，概念用方塊、image 大小用長條圖、ps／logs／exec／history 用終端機畫面；含部署後查 log、進 container；練習問答 7 題＋模擬 docker 終端機 3 個任務；指令與輸出都在本機 docker 實跑；指南影響：無需更新（`guide/articles.ts` 實驗室那句已列 Docker、仍有準備中的課） | `ab0c29ac` 起 |
 
 ## 段落與小任務
 
@@ -3676,11 +3676,14 @@ headless（SwiftShader）基準：3D 城中心 4.5 FPS（每格 209 ms，其中 
 
 ### S246 實驗室第四課 Docker（分享 04）（2026-12-10，起點 `ab0c29ac`）
 
-使用者要求：進行實驗室第四課，內容照工單 IINI-1187（使用者給 IINI City 網址，用使用者的 API token 讀）；寫課途中使用者加一條「部署後怎麼查 log、怎麼進入 container 也要加入」。
+使用者要求：進行實驗室第四課，內容照工單 IINI-1187（使用者給 IINI City 網址，用使用者的 API token 讀）；寫課途中加「部署後怎麼查 log、怎麼進入 container 也要加入」。第一版寫完使用者問「不會太難嗎？」，回覆：**對象有工程師也有非工程師，先從淺顯易懂開始講，後續延伸是後續的事；照第一課降難度；動畫照需要換，不一定都是方塊；練習題目也要做完**。
 
-- 18 步：image／container、Dockerfile → build → run、registry、port mapping、volume、web-admin 兩段、為什麼變小、admin-api 兩段、註解 8888 與 62003、ARG 傳 token、BuildKit secret、實作 build／run web-admin、ps／stop／rm、查 log、進 container、實作 compose、depends_on。工單第 7 條「完成一場分享」是實體活動不做。
-- 範例照抄 employee-health-smart-manager（web-admin `4b81aa9`、admin-api `c22067cc`）的 Dockerfile，部署 compose 照 pd-config develop（ECR 位址、主機路徑、DB 連線不寫進教材）。工單寫的 `docker-compose-local.yml` repo 全分支都沒有，課裡給一份學員自己新增的（api `build: .`＋postgres:18＋redis:8，設定檔從 `config.example.toml` 複製改服務名）。
-- 本機實跑（docker 28.4）：web-admin build-stage 4.58GB → 最後 115MB、瀏覽器開得到「會員登入」（沒後端會顯示「無法載入醫院列表」）；admin-api build-env 2.03GB → 152MB（私有庫用本機模組快取 `go mod vendor` 代替 token，只為驗證）；`--build-arg GITLAB_TOKEN` 在 build-env 的 `docker history` 與 `/root/.gitconfig` 看得到、最終 image 沒有，build 會警告 `SecretsUsedInArgOrEnv`；`RUN --mount=type=secret,id=gitlab_token,env=GITLAB_TOKEN`＋`GIT_CONFIG_*` 環境變數兩處都沒有 token；`depends_on` 不加條件時 API 比 postgres 早約 2 秒收請求，這段時間 `/v1/login` 的 log 是 `dial tcp …:5432: connect: connection refused`，加 `healthcheck`＋`service_healthy` 後 0 筆；DB 好了之後是 `relation "account" does not exist`（空庫沒建表）。alpine 打 `bash` 是 `executable file not found`。
-- repo 的 `config.example.toml` 是 `:8888`、pd-config 的 `config.toml` 是 `:62003`，課文寫「以設定檔為準」並教看啟動 log `http server started listening on [:62003]`。
-- `LabCourse` 步驟圓點改成可以縮（最小 22px）：18 步時原本會把「下一步」擠出卡片；14 步以下的課外觀不變（截圖比對 Nginx 課）。
-- 沒做：這課的練習題（問答／終端機）；`.dockerignore`（web-admin 沒有，`COPY . .` 會把本機 node_modules 一起帶進去）工單沒提，沒寫進課。
+- 18 步，全課用廚房比喻：Dockerfile＝食譜、image＝冷凍調理包、container＝加熱好正在吃的那份、registry＝冷凍倉庫、volume＝自備保鮮盒、port 對應＝總機轉分機、兩段式＝廚房煮完只裝便當盒、token＝鑰匙不要抄在食譜上、secret＝鑰匙借一下就收回、depends_on＝店門開了≠廚房準備好。進階細節（兩段式下 token 留在第一段、Dockerfile 的 secret 寫法）標「進階」。工單第 7 條「完成一場分享」是實體活動不做。
+- 呈現換成三種：概念與流程用斜角方塊；image 大小用新的長條圖 `BarsScene`；history／ps／logs／exec 用新的終端機 `TermScene`（輸出都是實跑結果）。
+- 練習（`practiceDocker.ts`）：問答 7 題（觀念、用課裡的比喻問）＋終端機 3 個任務（網頁打不開→`ps -a`、`logs` 找到設定檔第 2 行打錯字；要打哪個埠→PORTS 箭頭左右、`exec ls`；API 一直回錯誤→log 的 5432、`exec cat` 設定檔的 62003、資料庫容器停了）。終端機模擬 `docker ps [-a]`／`logs [--tail|-n|-f]`／`exec <名稱> cat|ls|grep|date`，不能進互動 shell（`-it sh` 會提示改一次跑一個指令）。
+- 範例照抄 employee-health-smart-manager（web-admin `4b81aa9`、admin-api `c22067cc`）的 Dockerfile，部署 compose 照 pd-config develop（ECR 位址、主機路徑、DB 連線不寫進教材）。工單寫的 `docker-compose-local.yml` repo 全分支都沒有，課裡給一份學員自己新增的。
+- 本機實跑（docker 28.4）：web-admin build-stage 4.58GB → 115MB、瀏覽器開得到「會員登入」（沒後端會顯示「無法載入醫院列表」）；admin-api build-env 2.03GB → 152MB（私有庫用本機模組快取 `go mod vendor` 代替 token，只為驗證）；`--build-arg GITLAB_TOKEN` 在 build-env 的 `docker history` 與 `/root/.gitconfig` 看得到、最終 image 沒有，build 警告 `SecretsUsedInArgOrEnv`；`depends_on` 不加條件時 API 比 postgres 早約 2 秒收請求，期間 `/v1/login` 的 log 是 `dial tcp …:5432: connect: connection refused`，加 `healthcheck`＋`service_healthy` 後 0 筆；alpine 打 `bash` 是 `executable file not found`。
+- code review 抓到：團隊 CI 是 `docker:24.0.5`（admin-api `.gitlab-ci.yml`），內建 Dockerfile 1.5 不認 `RUN --mount=type=secret,...,env=`（用 `# syntax=docker/dockerfile:1.5` 實測報 `unexpected key 'env'`）→ 課裡改成讀 `/run/secrets/gitlab_token`、同一行用完 `rm /root/.gitconfig`，1.5 實測 build 成功、history 與容器裡都沒 token；compose 的 `build: .` 傳不了 token → 改 `build.secrets` 加頂層 `secrets: gitlab_token: environment: GITLAB_TOKEN`，實測 build、`/v1/ping` 回 pong、history 沒 token。
+- repo 的 `config.example.toml` 是 `:8888`、pd-config 的 `config.toml` 是 `:62003`，課文寫「以設定檔為準」並教看啟動 log。
+- `LabCourse` 步驟圓點：步數多時圓點縮到 22px，還放不下就在軌道裡左右捲，上一步／下一步固定兩端，換步驟（含直接開某步的網址）自動捲到目前那顆；1280px、1440px 截圖確認，14 步以下的課外觀不變。
+- 沒做：`.dockerignore`（web-admin 沒有，`COPY . .` 會把本機 node_modules 帶進去）工單沒提；手機寬度下步驟圓點在畫面下方是原本就有的版面。

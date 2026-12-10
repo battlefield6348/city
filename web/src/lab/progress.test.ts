@@ -8,8 +8,8 @@ const rec = (lesson: string, max_step: number, done: boolean, solved: string[], 
 
 describe('summarize', () => {
   it('只算有內容的課，步數與題數不超過總數，最後觀看取最新', () => {
-    const s = summarize([rec('http', 99, true, ['q0', 'q1'], '2026-12-02T00:00:00Z'), rec('sql', 0, false, [], '2026-12-05T00:00:00Z'), rec('cicd', 0, false, [], '2026-12-01T00:00:00Z')], LESSONS);
-    expect(s.rows.some((r) => r.lesson.id === 'cicd')).toBe(false); // 準備中
+    const s = summarize([rec('http', 99, true, ['q0', 'q1'], '2026-12-02T00:00:00Z'), rec('sql', 0, false, [], '2026-12-05T00:00:00Z'), rec('soon', 0, false, [], '2026-12-01T00:00:00Z')], [...LESSONS, { ...http, id: 'soon', steps: [] }]);
+    expect(s.rows.some((r) => r.lesson.id === 'soon')).toBe(false); // 準備中（假課，不依賴真實課表哪課還沒寫）
     const h = s.rows.find((r) => r.lesson.id === 'http')!;
     expect(h.seen).toBe(http.steps.length);
     expect(h.solved).toBe(2);

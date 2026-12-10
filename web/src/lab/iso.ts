@@ -107,5 +107,13 @@ export interface CycleScene { kind: 'cycle'; hot?: CycleStop; tags?: Partial<Rec
 /** 第六章 AI 技術（S238）：原教材「以醫療案例認識AI技術_探索式解說」第 lesson 課的畫布、第 step 步（AiExplorerScene 照原本的方式畫）。 */
 export interface AiScene { kind: 'ai'; lesson: number; step: number }
 
-export type AnyScene = Scene | UrlScene | TableScene | CycleScene | AiScene;
+/** 終端機（S246）：lines 一行一行出現、cmd 指令行打字跑出來（prompt 預設 $）、hl 這步要看的行、dim 不重要的輸出。 */
+export interface TermLine { t: string; cmd?: boolean; prompt?: string; hl?: boolean; dim?: boolean }
+export interface TermScene { kind: 'term'; title: string; lines: TermLine[] }
+
+/** 長條圖（S246）：照 value 對最大值的比例畫寬度，text 是右邊的數字；accent 重點、ghost 被丟掉的。 */
+export interface BarRow { id: string; label: string; value: number; text: string; tone?: 'accent' | 'ghost' }
+export interface BarsScene { kind: 'bars'; title: string; rows: BarRow[] }
+
+export type AnyScene = Scene | UrlScene | TableScene | CycleScene | AiScene | TermScene | BarsScene;
 export const isIso = (s: AnyScene): s is Scene => !('kind' in s);

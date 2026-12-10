@@ -1,6 +1,7 @@
 <script setup lang="ts">
 // 實驗室：看完課的練習（使用者 2026-12-01：問答＋模擬終端機；沒有 cases 的課只有問答）。題目與指令模擬在 practice.ts；答對的記在帳號上（S239）。
 import { computed, nextTick, ref, watch } from 'vue';
+import { DOCKER_HELP, runDocker } from './practiceDocker';
 import { HELP, checkAnswer, isAsk, rich, runCommand, shuffled, type Ask, type Practice, type Quiz } from './practice';
 import { mine, reportSolved } from './progress';
 
@@ -56,7 +57,7 @@ async function submit() {
   if (!line) return;
   history.push(line); hIdx = history.length;
   if (line === 'clear') { lines.value = []; return; }
-  lines.value = [...lines.value, { t: `$ ${line}`, cmd: true }, ...runCommand(cur.value.sites, line).map((t) => ({ t }))];
+  lines.value = [...lines.value, { t: `$ ${line}`, cmd: true }, ...(cur.value.boxes ? runDocker(cur.value.boxes, line) : runCommand(cur.value.sites ?? [], line)).map((t) => ({ t }))];
   await nextTick();
   screen.value?.scrollTo({ top: screen.value.scrollHeight });
 }
@@ -137,7 +138,7 @@ function recall(d: number) {
           </li>
         </ol>
         <button v-if="caseSolved(caseIdx) && caseIdx < practice.cases.length - 1" type="button" class="btn primary next" @click="caseIdx++">這個任務完成了，下一個任務 →</button>
-        <details class="cheat"><summary>指令說明</summary><pre>{{ HELP.join('\n') }}</pre></details>
+        <details class="cheat"><summary>指令說明</summary><pre>{{ (cur.boxes ? DOCKER_HELP : HELP).join('\n') }}</pre></details>
       </div>
     </div>
   </div>
