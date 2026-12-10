@@ -189,7 +189,7 @@ func listAll(db *gorm.DB) gin.HandlerFunc {
 FROM users u
 LEFT JOIN performance_reviews r ON r.user_id = u.id AND r.year = ?
 LEFT JOIN users m ON m.id = r.reviewer_id
-WHERE u.deleted_at IS NULL AND u.role IN ('admin', 'member') AND u.id <> ? AND (u.active OR r.id IS NOT NULL)
+WHERE u.deleted_at IS NULL AND u.role IN ('admin', 'member', 'newcomer') AND u.id <> ? AND (u.active OR r.id IS NOT NULL)
 ORDER BY u.display_name, u.id`, year, user.Current(c).ID).Scan(&items).Error
 		if err != nil {
 			abort(c, http.StatusInternalServerError, "讀取失敗")

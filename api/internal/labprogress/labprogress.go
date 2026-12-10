@@ -188,7 +188,8 @@ func training(db *gorm.DB, u *user.User) ([]user.LessonStatus, bool, error) {
 	if !complete || u.Role != user.RoleNewcomer {
 		return lessons, false, nil
 	}
-	err = db.Exec(`UPDATE users SET role = ?, graduated_at = now(), updated_at = now() WHERE id = ? AND role = ?`,
-		user.RoleMember, u.ID, user.RoleNewcomer).Error
-	return lessons, err == nil, err
+	// 條件帶角色：管理員同時把他改成別的角色時不蓋掉，也不回報結業
+	res := db.Exec(`UPDATE users SET role = ?, graduated_at = now(), updated_at = now() WHERE id = ? AND role = ?`,
+		user.RoleMember, u.ID, user.RoleNewcomer)
+	return lessons, res.Error == nil && res.RowsAffected == 1, res.Error
 }

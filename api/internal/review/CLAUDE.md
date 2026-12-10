@@ -40,3 +40,5 @@
 ## 與上層的關係
 
 由 `internal/server` 掛在 `/api/reviews`；依賴 `internal/user`（`user.Current`）。資料表由 `migrations/202611161200_create_performance_reviews`、`202611171200_create_performance_review_attachments`（S151）建；附件存檔與下載依賴 `internal/attachment`。
+
+- S246：管理員評核清單（`admin.go` 的 list）列 `admin`、`member`、`newcomer`（新人權限同成員、能寫自評），檢視者不列。

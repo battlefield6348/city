@@ -91,4 +91,4 @@
 
 - S241：描述、改留言改成點到別處自動儲存（Esc 取消），`articles.ts` 五處「要按儲存」與 `operationDemos.ts` 新增工單示範的描述說明跟著改；畫面上按鈕還在，示範動作不變。
 
-- S246 新人：角色 `newcomer` 權限同成員，`access.ts` 的 `guideRole` 把它當 `member`，`canReadArticle`、`tours.ts` 的 `stepsForRole`、`GuideTourHost` 的導覽過濾都經過它；新增依角色過濾的地方也要用 `guideRole`，不然新人會看不到成員的教學。
+- S246 新人：角色 `newcomer` 權限同成員，`access.ts` 的 `guideRole(role: Role): Role` 把它當 `member`（呼叫端先排除空值），`canReadArticle`、`tours.ts` 的 `stepsForRole`、`GuideTourHost` 的導覽過濾都經過它；新增依角色過濾的地方也要用 `guideRole`，不然新人會看不到成員的教學。
