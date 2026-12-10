@@ -445,7 +445,8 @@ export function addBeach(s: Suburbs, avoid: Box[] = [], port = true): Beach {
   const lat = beachLat({ out });
   const ring = s.roads[0]!.pts.map((q) => q.x * lat.x + q.z * lat.z);
   const shore = sand + SAND_W;
-  const beach: Beach = { side, out, sand, shore, ...beachProps({ out, shore, sand }, Math.min(...ring), Math.max(...ring)), ...(port ? {} : { noPort: true as const }) };
+  const beach: Beach = { side, out, sand, shore, ...beachProps({ out, shore, sand }, Math.min(...ring), Math.max(...ring)) };
+  if (!port) beach.noPort = true;
   const edge = beach.shore + SHORE_WIGGLE + SHALLOW_W;
   const b = s.bounds;
   if (out.x > 0) b.maxX = Math.max(b.maxX, edge);

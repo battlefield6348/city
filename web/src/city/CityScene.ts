@@ -5674,10 +5674,10 @@ export class CityScene {
 
   // 越野賽道入口（S88）與海邊租車站（S158）的停車位：郊區算好才有
   private suburbBikeSpots(s: Suburbs | null): BikeSpot[] {
-    // OFFICE 的辦公椅（S163）：房間在地圖底下固定位置，不看佈局
+    // OFFICE 的辦公椅（S163）：房間在地圖底下固定位置，不看佈局；巨人城（S233）海邊租車站（S248 起有）不放腳踏車、滑板車
     const chairs = OFFICE.chairs.map((c) => ({ ...fromOffice(c), heading: c.heading, v: CHAIR_VARIANT, level: ROOM_Y }));
     if (!s) return chairs;
-    return [...chairs, ...s.tracks.flatMap((t) => t.slots.slice(TRACK_CARS)), ...(s.bikeway?.stations.flatMap((st) => st.slots.map((p, i) => ({ ...p, v: i < STATION_BIKES ? BICYCLE_VARIANT : SCOOTER_VARIANT }))) ?? [])];
+    return [...chairs, ...s.tracks.flatMap((t) => t.slots.slice(TRACK_CARS)), ...(cityRuntime.theme.walled ? [] : s.bikeway?.stations.flatMap((st) => st.slots.map((p, i) => ({ ...p, v: i < STATION_BIKES ? BICYCLE_VARIANT : SCOOTER_VARIANT }))) ?? [])];
   }
 
   // 越野賽道入口停車場（S88）的機車：addCars 放車時郊區可能還沒算好（setLayout 先放車），這裡補進摩托車停車點、空著的各停一台
