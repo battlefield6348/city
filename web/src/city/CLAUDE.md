@@ -1,6 +1,6 @@
 # web/src/city/
 
-- S245 手機觸控：`cityInput.ts` 的 `TOUCH`；觸控裝置 `lockPointer` 是假鎖（`look.isLocked = true`）、`look.unlock` 被換成解開假鎖。`CityTouchControls.vue` 不另寫玩法，全部轉成場景原本收的鍵盤事件、`mousemove`（movementX/Y）與 `touchButton`（滑鼠鍵）；**新的玩法照舊聽鍵盤滑鼠就好，要在手機上按得到才另外加按鈕**。`futureLook.ts` 的 `loadQuality` 在手機沒選過時回低畫質。
+- S245 手機觸控：`cityInput.ts` 的 `TOUCH`；觸控裝置 `lockPointer` 是假鎖（`look.isLocked = true`）、`look.unlock` 被換成解開假鎖。`CityTouchControls.vue` 不另寫玩法，全部轉成場景原本收的鍵盤事件、`mousemove`（movementX/Y）與 `touchButton`（滑鼠鍵）；**新的玩法照舊聽鍵盤滑鼠就好，要在手機上按得到才另外加按鈕**。`futureLook.ts` 的 `loadQuality` 在手機沒選過時回低畫質。`drag` 按鈕（2026-12-10 使用者：手機不能換武器、不能畫魔法）：「武器」按住送 Tab、拖曳送 mousemove 選格；「右鍵」（魔法城叫「畫符」）按住是 `touchButton(2)`、拖曳畫符或瞄準。`onDown`／`onUp` 在觸控假鎖時不理真的（`isTrusted`）指標事件：手指點到觸控層沒蓋的上方空隙原本會當左鍵開槍。
 
 - S242 A2：`world/cityWorld.ts` 管地面高度、碰撞方框、屋頂、航空器地面與區域查詢。佈局重建時更換世界資料和快取，停車、門與活動的碰撞由場景更新。契約見 `world/CLAUDE.md`。
 

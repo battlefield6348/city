@@ -26221,6 +26221,8 @@ export class CityScene {
       this.riteDrag = true;
       return;
     }
+    // 觸控假鎖時手指直接點到畫面（觸控層沒蓋到的上方、工具列按鈕之間的空隙）不算左鍵：攻擊只走攻擊按鈕（touchButton 傳的不是真事件）
+    if (TOUCH && e.isTrusted && this.look.isLocked) return;
     this.downAt = { x: e.clientX, y: e.clientY };
     this.downLocked = this.look.isLocked;
     if (this.cbPilot) { if (this.look.isLocked && !this.paused) this.pilotButton(e.button, true); return; } // 合體駕駛：左右鍵出拳（S207 第 3 段）
@@ -26300,6 +26302,7 @@ export class CityScene {
   // 只有左鍵算點擊（右鍵是平移）；拖曳旋轉後放開也不算
   private onUp = (e: PointerEvent) => {
     if (this.rebuildPlay) return; // 重蓋中點畫面不鎖游標
+    if (TOUCH && e.isTrusted && this.look.isLocked) return; // 同 onDown：另一根手指放開畫面不能收掉攻擊按鈕按著的連發
     if (e.button === 2) this.cookCam.drag = false;
     if (this.kaiju && e.button === 0) this.kaiju.held = false;
     if (this.cbPilot) { this.pilotButton(e.button, false); if (this.look.isLocked) return; }

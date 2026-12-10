@@ -2,8 +2,10 @@
 // 手機觸控操作（只有 TOUCH 裝置、走路假鎖時才掛）：不另寫一套玩法，全部轉成場景本來就收的輸入——
 // 左半邊拖曳是搖桿（送 WASD／Shift 鍵盤事件），右半邊拖曳轉頭（送帶 movementX/Y 的 mousemove，PointerLockControls 與開車繞看都照收），
 // 按鈕送對應的鍵（空白鍵、E、F、V、T），攻擊走 CityScene.touchButton（等同滑鼠左鍵）。
+// `drag` 的按鈕按住時手指拖曳也送 mousemove：「武器」＝按住 Tab 開選盤、往方向拖選；「右鍵」＝狙擊鏡／鉤索，魔法城叫「畫符」，按住拖曳畫符、放開施法。
 import { onBeforeUnmount, reactive, ref } from 'vue';
 import type { CityScene } from './CityScene';
+import { cityRuntime } from './cityRuntime';
 
 const props = defineProps<{ scene: CityScene }>();
 
@@ -18,7 +20,9 @@ const BUTTONS = [
   { label: 'E', at: 'use', code: 'KeyE', key: 'e' },
   { label: 'F', at: 'car', code: 'KeyF', key: 'f' },
   { label: 'V', at: 'view', code: 'KeyV', key: 'v' },
-  { label: '📱', at: 'phone', code: 'KeyT', key: 't' }
+  { label: '📱', at: 'phone', code: 'KeyT', key: 't' },
+  { label: '武器', at: 'arms', code: 'Tab', key: 'Tab', drag: true },
+  { label: cityRuntime.theme.wand ? '畫符' : '右鍵', at: 'aim', mouse: 2, drag: true }
 ] as const;
 type Button = (typeof BUTTONS)[number];
 
@@ -26,7 +30,8 @@ const stick = ref<{ id: number; x: number; y: number } | null>(null);
 const knob = reactive({ x: 0, y: 0 });
 const held = new Set<string>(); // 搖桿目前按著的鍵
 let look: { id: number; x: number; y: number } | null = null;
-let attacking = false;
+const mice = new Set<number>(); // 按著的滑鼠鍵（攻擊 0、右鍵 2）
+const drags = new Map<number, { x: number; y: number }>(); // 按著 drag 按鈕的手指上一點
 
 function key(type: 'keydown' | 'keyup', code: string, k = code) {
   // shiftKey 要照搖桿是否推到底：場景的 updateShiftKeys 收到 shiftKey false 的其他鍵會把 Shift 放掉（跑到一半換方向、按按鈕就停跑）
@@ -62,16 +67,25 @@ function move(e: PointerEvent) {
     const box = (e.currentTarget as HTMLElement).getBoundingClientRect();
     setStick(e.clientX - box.left - stick.value.x, e.clientY - box.top - stick.value.y);
   } else if (look?.id === e.pointerId) {
-    const m = new MouseEvent('mousemove');
-    // 建構子的 movementX 有些行動瀏覽器不收，直接定義
-    Object.defineProperties(m, {
-      movementX: { value: (e.clientX - look.x) * LOOK_GAIN },
-      movementY: { value: (e.clientY - look.y) * LOOK_GAIN }
-    });
+    mouseMove(e.clientX - look.x, e.clientY - look.y);
     look.x = e.clientX;
     look.y = e.clientY;
-    document.dispatchEvent(m);
   }
+}
+
+function mouseMove(dx: number, dy: number) {
+  const m = new MouseEvent('mousemove');
+  // 建構子的 movementX 有些行動瀏覽器不收，直接定義
+  Object.defineProperties(m, { movementX: { value: dx * LOOK_GAIN }, movementY: { value: dy * LOOK_GAIN } });
+  document.dispatchEvent(m);
+}
+
+function dragButton(e: PointerEvent) {
+  const at = drags.get(e.pointerId);
+  if (!at) return;
+  mouseMove(e.clientX - at.x, e.clientY - at.y);
+  at.x = e.clientX;
+  at.y = e.clientY;
 }
 
 function up(e: PointerEvent) {
@@ -81,11 +95,16 @@ function up(e: PointerEvent) {
   } else if (look?.id === e.pointerId) look = null;
 }
 
-function press(b: Button, on: boolean, e?: PointerEvent) {
-  if (e) (e.currentTarget as HTMLElement).setPointerCapture(e.pointerId);
+function press(b: Button, on: boolean, e: PointerEvent) {
+  if (on) (e.currentTarget as HTMLElement).setPointerCapture(e.pointerId);
+  if ('drag' in b) {
+    if (on) drags.set(e.pointerId, { x: e.clientX, y: e.clientY });
+    else drags.delete(e.pointerId);
+  }
   if ('mouse' in b) {
-    if (attacking === on) return;
-    attacking = on;
+    if (mice.has(b.mouse) === on) return;
+    if (on) mice.add(b.mouse);
+    else mice.delete(b.mouse);
     props.scene.touchButton(b.mouse, on);
   } else key(on ? 'keydown' : 'keyup', b.code, b.key);
 }
@@ -93,7 +112,7 @@ function press(b: Button, on: boolean, e?: PointerEvent) {
 // 被收起來（開手機、死掉、回俯瞰）時放開所有按著的，不然人一直往前走、一直開槍
 onBeforeUnmount(() => {
   setStick(0, 0);
-  if (attacking) props.scene.touchButton(0, false);
+  for (const m of mice) props.scene.touchButton(m, false);
   for (const b of BUTTONS) if (!('mouse' in b)) key('keyup', b.code, b.key);
 });
 </script>
@@ -120,8 +139,9 @@ onBeforeUnmount(() => {
         :class="b.at"
         :aria-label="b.label"
         @pointerdown.stop="press(b, true, $event)"
-        @pointerup.stop="press(b, false)"
-        @pointercancel.stop="press(b, false)"
+        @pointermove.stop="dragButton"
+        @pointerup.stop="press(b, false, $event)"
+        @pointercancel.stop="press(b, false, $event)"
       >
         {{ b.label }}
       </button>
@@ -199,6 +219,8 @@ onBeforeUnmount(() => {
 .buttons .car { right: 70px; bottom: 66px; }
 .buttons .view { width: 40px; height: 40px; right: 146px; bottom: 8px; font-size: 13px; }
 .buttons .phone { width: 40px; height: 40px; right: 12px; bottom: 146px; font-size: 13px; }
+.buttons .arms { right: 130px; bottom: 58px; font-size: 13px; }
+.buttons .aim { right: 64px; bottom: 128px; font-size: 13px; }
 .buttons button:active {
   filter: brightness(1.4);
 }
