@@ -4568,7 +4568,7 @@ export class CityScene {
       this.retroOrbit.focus.set(this.controls.target.x, 0, this.controls.target.z);
       this.controls.enabled = false; // 俯瞰拖曳改成平移（retroPan），等角不能轉
       this.pointerAt = null; // 3D 走路時不記游標位置，這個是俯瞰時留下的舊點；滑鼠動了才有
-      if (document.pointerLockElement) document.exitPointerLock(); // Retro 跟 2D 一樣不鎖游標
+      if (this.look.isLocked) this.look.unlock(); // Retro 跟 2D 一樣不鎖游標（觸控的假鎖也要解）
     }
   }
 

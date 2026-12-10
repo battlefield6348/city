@@ -28,7 +28,8 @@ let look: { id: number; x: number; y: number } | null = null;
 let attacking = false;
 
 function key(type: 'keydown' | 'keyup', code: string, k = code) {
-  window.dispatchEvent(new KeyboardEvent(type, { code, key: k, bubbles: true }));
+  // shiftKey 要照搖桿是否推到底：場景的 updateShiftKeys 收到 shiftKey false 的其他鍵會把 Shift 放掉（跑到一半換方向、按按鈕就停跑）
+  window.dispatchEvent(new KeyboardEvent(type, { code, key: k, bubbles: true, shiftKey: held.has('ShiftLeft') }));
 }
 
 function setStick(dx: number, dy: number) {
