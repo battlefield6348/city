@@ -4129,7 +4129,7 @@ export class CityScene {
       if (this.worldGeometry.leisure) {
         addBeach(suburbs, [this.worldGeometry.leisure.mountain, ...this.worldGeometry.leisure.sites.map((x) => x.box)]);
         suburbs.roads.push(this.worldGeometry.leisure.hill.connector);
-      }
+      } else if (cityRuntime.theme.walled) addBeach(suburbs, [], false); // 新人村（S248）：森林外圍外面是沙灘與海、碼頭與船，不放軍港
     }
     const leisure = this.worldGeometry.leisure;
     const zb = suburbs.bounds; // addBeach 往海那邊延伸過（S132），八卦山的範圍沒含到
