@@ -2,8 +2,9 @@
 // 每一步一個完整場景（IsoScene 照 id 對應做過場），說明用短句，**粗體** 標重點；code 是這課右邊那段程式碼，hl 是這一步要反白的行（從 1 算）。
 import { HTTP_PRACTICE, LB_PRACTICE, type Practice } from './practice';
 import { DOCKER_PRACTICE } from './practiceDocker';
+import { CI_PRACTICE, LINT_FAIL, PG_WAIT, TEST_FAIL } from './practiceCi';
 import { AI_CHAPTERS } from './aiExplorer/lessons';
-import type { AnyScene, Block, Link, TableRow, TableScene, Tag, TermScene, UrlScene, Zone } from './iso';
+import type { AnyScene, Block, Link, PipeJob, PipeScene, TableRow, TableScene, Tag, TermScene, UrlScene, Zone } from './iso';
 
 export type StepKind = 'concept' | 'step' | 'tip';
 export const STEP_KIND_LABEL: Record<StepKind, string> = { concept: '觀念', step: '步驟', tip: '注意' };
@@ -1236,6 +1237,187 @@ const docker: Lesson = {
   ],
 };
 
+// ---------------------------------------------------------------- 分享 06 CI/CD
+// 內容照工單 IINI-1189 的基礎部分。使用者 2026-12-10 選「基礎：看懂 pipeline 畫面」：對象有非工程師，白話講 push 後發生什麼、
+// pipeline／階段／job 在畫面上長怎樣、紅了點進去看 log、哪個分支跑什麼、金鑰不寫進程式碼；不逐行讀 .gitlab-ci.yml（YAML 寫法留給進階）。
+// pipeline 照 employee-health-smart-manager 兩份 .gitlab-ci.yml（admin-api c22067cc、web-admin 4b81aa9）；log 實跑過程見 practiceCi.ts。
+
+const ciTerm = (title: string, lines: string[], hl: number[] = []): TermScene => ({
+  kind: 'term', title,
+  lines: lines.map((t, i) => (t.startsWith('$ ') ? { t: t.slice(2), cmd: true } : { t, hl: hl.includes(i) })),
+});
+type St = PipeJob['state'];
+/** admin-api 的 pipeline；develop＝多 build、deploy 兩欄。 */
+const apiPipe = (ref: string, lint: St, test: St, more: { develop?: boolean; hl?: string; note?: string } = {}): PipeScene => {
+  const j = (id: string, state: St): PipeJob => ({ id, name: id, state, hl: more.hl === id });
+  return {
+    kind: 'pipe', ref, note: more.note,
+    stages: [
+      { name: 'lint', jobs: [j('lint', lint)] },
+      { name: 'test', jobs: [j('test', test)] },
+      ...(more.develop ? [{ name: 'build', jobs: [j('build-job', 'passed')] }, { name: 'deploy', jobs: [j('trigger_deploy', 'manual')] }] : []),
+    ],
+  };
+};
+const MY = 'feature/IINI-1234-login';
+const cmp = (rows: [string, string, string][], hlCol?: string): TableScene => ({
+  kind: 'table', name: '兩份 pipeline 對照', plain: true, hlCol,
+  columns: [{ key: 'k', label: '' }, { key: 'api', label: 'admin-api（後端）' }, { key: 'web', label: 'web-admin（前端）' }],
+  rows: rows.map(([k, api, web]) => ({ id: k, cells: { k, api, web } })),
+});
+
+const cicd: Lesson = {
+  id: 'cicd',
+  no: 6,
+  side: '後端+前端',
+  title: 'CI/CD：GitLab CI 設定、build/test 流程與自動部署',
+  summary: 'push 之後 GitLab 自動做了什麼；看懂 pipeline 畫面，紅了會自己點進去看 log 找原因',
+  codeTitle: '',
+  code: [],
+  statsTitle: '這一段',
+  practice: CI_PRACTICE,
+  steps: [
+    {
+      title: 'CI/CD 是什麼',
+      kind: 'concept',
+      text: ['**CI**（持續整合）：每次把程式碼 push 到 GitLab，就 **自動** 檢查寫法、跑測試，有問題馬上知道，不用等到上線才發現。', '**CD**（持續部署）：檢查通過後，自動做成 image、放到倉庫，再部署到主機。這一整串自動做的事叫 **pipeline**。'],
+      scene: {
+        blocks: [
+          blk('me', 0, 0, { label: '你', tone: 'plain', name: 'git push' }),
+          blk('gl', 3, 0, { label: 'GL', tone: 'dark', name: 'GitLab', from: 'me' }),
+          blk('chk', 6, -1.3, { label: '檢查', tone: 'hatch', name: 'lint、test', from: 'gl' }),
+          blk('img', 6, 1.3, { label: 'IMG', tone: 'hatch', name: '做 image 放倉庫', from: 'gl' }),
+          blk('srv', 9, 1.3, { label: '主機', tone: 'accent', name: '部署', from: 'img' }),
+        ],
+        links: [lnk('me', 'gl', { flow: true }), lnk('gl', 'chk', { flow: true }), lnk('gl', 'img', { flow: true }), lnk('img', 'srv', { flow: true })],
+        tags: [tag('chk', 'CI'), tag('srv', 'CD')],
+      },
+      stats: [['CI', '自動檢查、測試'], ['CD', '自動做 image、部署']],
+    },
+    {
+      title: '一次 push，一條 pipeline',
+      kind: 'concept',
+      text: ['push 之後，GitLab 專案左邊選單的 **Pipelines** 會多一條。一條 pipeline 分好幾個 **階段**（stage，畫面上的一欄），每一欄有一個或幾個 **工作**（job，一格）。', '綠色打勾是通過。後端在自己的分支 push，只跑 **lint** 和 **test** 兩格。'],
+      scene: apiPipe(MY, 'passed', 'passed', { note: '自己的分支' }),
+      stats: [['一欄', '階段 stage'], ['一格', '工作 job']],
+    },
+    {
+      title: '一欄跑完才換下一欄',
+      kind: 'concept',
+      text: ['前一欄 **全部通過**，下一欄才開始。圖上 lint 已經過了，test 正在跑（藍色轉圈）。', '只要有一格 **紅了**，後面的欄就不跑（顯示略過），整條 pipeline 算失敗。'],
+      scene: apiPipe(MY, 'passed', 'running', { hl: 'test' }),
+      stats: [['藍色轉圈', '執行中'], ['紅叉', '失敗，後面不跑']],
+    },
+    {
+      title: 'lint：檢查寫法',
+      kind: 'concept',
+      text: ['**lint** 用工具（後端是 golangci-lint）掃過程式碼，抓 **寫法上的問題**：例如拿到錯誤卻沒檢查、宣告了卻沒用到。', '它不執行程式，只看程式碼，所以跑得快，放在第一欄。'],
+      scene: apiPipe(MY, 'passed', 'passed', { hl: 'lint' }),
+      stats: [['看什麼', '程式碼寫法'], ['執行程式', '不用']],
+    },
+    {
+      title: 'test：跑自動測試',
+      kind: 'concept',
+      text: ['**test** 跑專案裡寫好的自動測試，確認功能照預期動作，有任何一個測試沒過，這一格就紅。', '它也會算 **覆蓋率**（測試跑到多少比例的程式碼），GitLab 會把這個百分比顯示在 job 上。'],
+      scene: apiPipe(MY, 'passed', 'passed', { hl: 'test' }),
+      stats: [['看什麼', '功能對不對'], ['覆蓋率', '測試跑到多少程式碼']],
+    },
+    {
+      title: 'test 要先有資料庫',
+      kind: 'step',
+      text: ['後端的測試要連資料庫，所以跑 test 時 CI 會 **臨時開一個 PostgreSQL**，跑完就丟，跟正式資料無關。', '資料庫開起來要幾秒，所以先用 `pg_isready` **一直問「好了沒」**，回 `accepting connections` 才開始；接著建好程式用的 `main` schema（放資料表的地方），測試才找得到表。'],
+      scene: ciTerm('test 的 log 開頭（實測）', PG_WAIT, [5]),
+      stats: [['資料庫', '臨時開、跑完丟'], ['等到', 'accepting connections']],
+    },
+    {
+      title: 'develop 多兩欄：build、deploy',
+      kind: 'concept',
+      text: ['程式合併進 **develop** 之後，pipeline 會多 **build** 和 **deploy** 兩欄。', '**build-job** 把程式做成 image（上一課的 `docker build`），推到倉庫 ECR，版本叫 `dev`。'],
+      scene: apiPipe('develop', 'passed', 'passed', { develop: true, hl: 'build-job' }),
+      stats: [['build-job', '做 image、推倉庫'], ['版本', 'dev']],
+    },
+    {
+      title: '部署要手動按 ▶',
+      kind: 'concept',
+      text: ['**trigger_deploy** 是灰色的 ▶：不會自己跑，要有人 **按下去才部署**，避免一合併就直接換掉主機上的版本。', '按下去之後，它會去啟動另一個專案 **pd-config** 的 pipeline，由那邊把新的 image 部署到主機。'],
+      scene: apiPipe('develop', 'passed', 'passed', { develop: true, hl: 'trigger_deploy' }),
+      stats: [['灰色 ▶', '等人按'], ['接手部署', 'pd-config']],
+    },
+    {
+      title: '哪個分支跑什麼',
+      kind: 'concept',
+      text: ['後端照 **push 到哪裡** 決定跑什麼。打 **tag**（例如 `v1.2.0`）是正式版：image 版本就用 tag 的名字，部署到 production。', '開 **merge request** 不會再多跑一條：分支 push 時已經跑過，同一份程式碼不用跑兩次。'],
+      scene: {
+        kind: 'table', name: 'admin-api：push 到哪裡、跑什麼', plain: true, hlCol: 'run',
+        columns: [{ key: 'ref', label: 'push 到' }, { key: 'run', label: '會跑' }, { key: 'tag', label: 'image 版本' }, { key: 'to', label: '部署到（手動）' }],
+        rows: [
+          { id: 'mine', cells: { ref: '自己的分支', run: 'lint、test', tag: '—', to: '—' } },
+          { id: 'dev', cells: { ref: 'develop', run: 'lint、test、build、deploy', tag: 'dev', to: 'develop 環境' } },
+          { id: 'tag', cells: { ref: '打 tag v1.2.0', run: 'lint、test、build、deploy', tag: 'v1.2.0', to: 'production' }, state: 'focus' },
+          { id: 'mr', cells: { ref: '開 merge request', run: '不另外跑', tag: '—', to: '—' }, state: 'out' },
+        ],
+      },
+      stats: [['自己的分支', '只檢查'], ['打 tag', '正式版']],
+    },
+    {
+      title: '紅了：點進去看 log',
+      kind: 'step',
+      text: ['pipeline 紅了，點 **紅色那一格**，會打開那個 job 的 log：它在 CI 主機上跑了哪些指令、印出什麼。', '先看 **最後面**：最下面一行是 `ERROR: Job failed: exit code 1`，往上幾行就是原因。後面的 test 顯示略過，因為前面沒過。'],
+      scene: apiPipe(MY, 'failed', 'skipped', { hl: 'lint', note: '點紅色那格' }),
+      stats: [['先看', 'log 的最後幾行'], ['後面的欄', '略過']],
+    },
+    {
+      title: '讀 lint 的 log',
+      kind: 'step',
+      text: ['`login.go:41:9` 是 **哪個檔案、第幾行、第幾個字**；後面是原因：`err` 拿到了卻沒用到（這裡是忘了檢查錯誤），括號裡是抓到它的檢查項目。', '在自己電腦改好再 push，GitLab 會跑一條新的 pipeline。'],
+      scene: ciTerm('lint 的 log（實測）', LINT_FAIL, [1]),
+      stats: [['login.go:41:9', '檔案：行：字'], ['改好', '再 push 一次']],
+    },
+    {
+      title: '讀 test 的 log',
+      kind: 'step',
+      text: ['test 紅了：找 `--- FAIL`，後面是 **哪個測試沒過**；`Error:` 那行說 **實際拿到什麼、預期什麼**。', '這個例子是有人把錯誤訊息改成「請選擇院區」，測試還在等原本的字。改回來，或確認新的字才對、一起改測試。'],
+      scene: ciTerm('test 的 log（實測）', TEST_FAIL, [2, 4]),
+      stats: [['--- FAIL', '哪個測試'], ['Error:', '實際 vs 預期']],
+    },
+    {
+      title: '修好，pipeline 轉綠',
+      kind: 'tip',
+      text: ['改好 push，GitLab 跑一條新的 pipeline，全部打勾就完成。不要按重試（Retry）來「碰運氣」：程式碼沒變，結果也不會變。', '想自己體驗：在 **自己的分支** 故意留一個 lint 錯誤 push，看它紅、修好再看它綠。會佔用 CI 主機，先問主管能不能在正式專案練習，不行就用練習專案。'],
+      scene: apiPipe(MY, 'passed', 'passed', { note: '修好後的新 pipeline' }),
+      stats: [['新的 push', '新的 pipeline'], ['重試', '同一份程式碼']],
+    },
+    {
+      title: '金鑰不寫在程式碼裡',
+      kind: 'tip',
+      text: ['CI 要用的帳號、金鑰（例如 AWS 帳號 `AWS_ACCOUNT_ID`）存在 GitLab 專案的 **Settings → CI/CD → Variables**，job 執行時才拿到。**不要寫死在程式碼裡**：寫進 repo，看得到程式碼的人都拿得到，換金鑰還要改程式。', '`CI_JOB_TOKEN` 不用設：GitLab 每個 job 自動給一把，job 結束就失效。'],
+      scene: {
+        blocks: [
+          blk('var', 0, 0, { label: '設定', tone: 'dark', name: 'CI/CD Variables' }),
+          blk('job', 4, 0, { label: 'job', tone: 'accent', name: '執行時才拿到', from: 'var' }),
+          blk('repo', 8, 0, { label: 'repo', tone: 'plain', name: '程式碼裡沒有金鑰' }),
+        ],
+        links: [lnk('var', 'job', { flow: true }), lnk('repo', 'job')],
+        tags: [tag('var', '金鑰存這裡'), tag('job', 'CI_JOB_TOKEN 自動給', { tone: 'plain' })],
+      },
+      stats: [['金鑰', 'GitLab 設定'], ['CI_JOB_TOKEN', 'job 結束就失效']],
+    },
+    {
+      title: '前端、後端的 pipeline 不一樣',
+      kind: 'concept',
+      text: ['每個專案跑什麼，寫在自己的 `.gitlab-ci.yml`。前端 web-admin 沒有 lint、test，**每個分支 push 都會做 image**；後端只有 develop 和 tag 才做。', '兩邊部署都要手動按 ▶；前端的 **main** 會部署到 production，後端要 **打 tag**。'],
+      scene: cmp([
+        ['階段', 'lint → test → build → deploy', 'push → deploy'],
+        ['檢查、測試', '有', '沒有'],
+        ['做 image', 'develop、tag', '每個分支'],
+        ['部署按鈕', 'develop、tag', 'develop、main'],
+        ['main 分支', '只跑 lint、test', '部署到 production'],
+      ]),
+      stats: [['後端', '先檢查才做 image'], ['前端', '每次都做 image']],
+    },
+  ],
+};
+
 /** 準備中的課：只有標題，沒有步驟。 */
 const soon = (id: string, no: number, side: Side, title: string): Lesson => ({ id, no, side, title, summary: '準備中', codeTitle: '', code: [], statsTitle: '', steps: [] });
 
@@ -1251,7 +1433,7 @@ export const COURSE: Chapter[] = [
     sql,
   ] },
   { id: 'delivery', title: '開發與交付流程', lessons: [
-    soon('cicd', 6, '後端+前端', 'CI/CD：GitLab CI 設定、build/test 流程與自動部署'),
+    cicd,
     git,
     soon('env', 8, '後端+前端', '環境設定與管理：設定檔結構、多環境切換與部署整合'),
   ] },

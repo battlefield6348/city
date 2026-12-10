@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { HTTP_PRACTICE, LB_PRACTICE, checkAnswer, isAsk, runCommand, shuffled, type Site } from './practice';
+import { CI_PRACTICE } from './practiceCi';
 import { DOCKER_PRACTICE, runDocker, type Box } from './practiceDocker';
 
 const sites: Site[] = [{ host: 'ok.iini.test', ip: '10.20.0.1' }, { host: 'old.iini.test', ip: '10.20.0.2', cert: 'expired' }, { host: 'bad.iini.test', ip: '10.20.0.3', status: 502 }];
@@ -30,7 +31,7 @@ describe('模擬終端機 runCommand', () => {
     expect(run('help')).toContain('nslookup');
   });
   it('選擇題剛好一個正解、每個選項都有解釋', () => {
-    for (const q of [HTTP_PRACTICE, LB_PRACTICE, DOCKER_PRACTICE].flatMap((p) => [...p.quiz, ...p.cases.flatMap((c) => c.asks)])) {
+    for (const q of [HTTP_PRACTICE, LB_PRACTICE, DOCKER_PRACTICE, CI_PRACTICE].flatMap((p) => [...p.quiz, ...p.cases.flatMap((c) => c.asks)])) {
       if (isAsk(q)) continue;
       expect(q.choices.filter((c) => c.ok).length, q.q).toBe(1);
       expect(q.choices.every((c) => c.why), q.q).toBe(true);
@@ -98,6 +99,17 @@ describe('模擬 docker 指令 runDocker（S246）', () => {
       const cmds = ['help', 'docker ps -a', ...bx.flatMap((b) => [`docker logs ${b.name}`, ...Object.keys(b.files ?? {}).flatMap((f) => [`docker exec ${b.name} cat ${f}`, `docker exec ${b.name} ls ${f.slice(0, f.lastIndexOf('/'))}`])])];
       const out = cmds.map((l) => runDocker(bx, l).join('\n')).join('\n') + '\n' + cmds.join('\n');
       for (const a of c.asks.filter(isAsk)) expect(out, `${c.title}：${a.q}`).toContain(a.answers[0]);
+    }
+  });
+});
+
+describe('分享 06 CI/CD 的 pipeline 任務（S247）', () => {
+  it('每個任務都有 pipeline、每格點了都有東西看（log 或說明），填答答案都出現在畫面或 log 裡', () => {
+    for (const c of CI_PRACTICE.cases) {
+      const jobs = c.pipeline!.stages.flatMap((s) => s.jobs);
+      for (const j of jobs) expect(j.log?.length || j.info, `${c.title}：${j.name}`).toBeTruthy();
+      const seen = [c.pipeline!.ref, ...jobs.flatMap((j) => [j.name, ...(j.log ?? []), j.info ?? ''])].join('\n');
+      for (const a of c.asks.filter(isAsk)) for (const ans of a.answers) expect(seen, `${c.title}：${a.q}`).toContain(ans.replace(/^"|"$/g, ''));
     }
   });
 });

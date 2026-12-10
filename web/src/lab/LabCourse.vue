@@ -7,6 +7,7 @@ import CycleScene from './CycleScene.vue';
 import TableScene from './TableScene.vue';
 import UrlScene from './UrlScene.vue';
 import TermScene from './TermScene.vue';
+import PipelineScene from './PipelineScene.vue';
 import AiExplorerScene from './aiExplorer/AiExplorerScene.vue';
 import LabPractice from './LabPractice.vue';
 import { rich } from './practice';
@@ -137,6 +138,7 @@ const hl = computed(() => new Set(step.value?.hl ?? []));
         <CycleScene v-else-if="step.scene.kind === 'cycle'" :scene="step.scene" />
         <AiExplorerScene v-else-if="step.scene.kind === 'ai'" :scene="step.scene" @go="(id, s) => emit('go', id, s)" />
         <TermScene v-else-if="step.scene.kind === 'term'" :scene="step.scene" />
+        <PipelineScene v-else-if="step.scene.kind === 'pipe'" :scene="step.scene" />
         <TableScene v-else :scene="step.scene" />
       </div>
       <nav class="dots" aria-label="這一課的步驟">
