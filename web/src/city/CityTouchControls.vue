@@ -9,15 +9,16 @@ const props = defineProps<{ scene: CityScene }>();
 
 const STICK_R = 48; // 搖桿可推的半徑（像素）
 const DEAD = 0.35; // 推不到這個比例不算那個方向
-const LOOK_GAIN = 2.5; // 手指移動 1 像素當滑鼠移動幾像素
+const LOOK_GAIN = 2; // 手指移動 1 像素當滑鼠移動幾像素
 
+// 排成右下角一個扇形（`at` 是 class，位置寫在樣式）：大拇指最常按的攻擊最大、在最角落（2026-12-10 使用者實機截圖：六顆一樣大擠在中段很難按）
 const BUTTONS = [
-  { label: '攻擊', mouse: 0 },
-  { label: '跳', code: 'Space', key: ' ' },
-  { label: 'E', code: 'KeyE', key: 'e' },
-  { label: 'F', code: 'KeyF', key: 'f' },
-  { label: 'V', code: 'KeyV', key: 'v' },
-  { label: '📱', code: 'KeyT', key: 't' }
+  { label: '攻擊', at: 'fire', mouse: 0 },
+  { label: '跳', at: 'jump', code: 'Space', key: ' ' },
+  { label: 'E', at: 'use', code: 'KeyE', key: 'e' },
+  { label: 'F', at: 'car', code: 'KeyF', key: 'f' },
+  { label: 'V', at: 'view', code: 'KeyV', key: 'v' },
+  { label: '📱', at: 'phone', code: 'KeyT', key: 't' }
 ] as const;
 type Button = (typeof BUTTONS)[number];
 
@@ -107,7 +108,8 @@ onBeforeUnmount(() => {
     @pointercancel="up"
     @contextmenu.prevent
   >
-    <div v-if="stick" class="stick" :style="{ left: `${stick.x}px`, top: `${stick.y}px` }">
+    <!-- 沒按的時候左下角固定畫一個淡淡的搖桿，告訴人按哪裡；左半邊任何地方按下去，搖桿就移到手指那裡 -->
+    <div class="stick" :class="{ 'stick--idle': !stick }" :style="stick ? { left: `${stick.x}px`, top: `${stick.y}px` } : undefined">
       <div class="knob" :style="{ transform: `translate(${knob.x}px, ${knob.y}px)` }" />
     </div>
     <div class="buttons">
@@ -115,7 +117,7 @@ onBeforeUnmount(() => {
         v-for="b in BUTTONS"
         :key="b.label"
         type="button"
-        :class="{ fire: 'mouse' in b }"
+        :class="b.at"
         :aria-label="b.label"
         @pointerdown.stop="press(b, true, $event)"
         @pointerup.stop="press(b, false)"
@@ -136,6 +138,7 @@ onBeforeUnmount(() => {
   touch-action: none;
   user-select: none;
   -webkit-user-select: none;
+  -webkit-touch-callout: none; /* iOS 長按不跳放大鏡、選單 */
 }
 .stick {
   position: absolute;
@@ -146,6 +149,12 @@ onBeforeUnmount(() => {
   background: #ffffff22;
   border: 2px solid #ffffff55;
   pointer-events: none;
+}
+.stick--idle {
+  left: 84px;
+  bottom: 36px;
+  margin: 0 0 -48px -48px;
+  opacity: 0.5;
 }
 .knob {
   position: absolute;
@@ -159,23 +168,37 @@ onBeforeUnmount(() => {
 .buttons {
   position: absolute;
   right: 12px;
-  bottom: 64px; /* 讓開下方中間的武器標籤與血條 */
-  display: grid;
-  grid-template-columns: repeat(3, 52px);
-  gap: 8px;
+  bottom: 12px;
+  width: 200px;
+  height: 190px;
+  pointer-events: none; /* 只有按鈕本身收手指，扇形中間的空白照樣能拖曳轉頭 */
+}
+/* 直向：讓開下方中間的武器標籤與血條 */
+@media (orientation: portrait) {
+  .buttons {
+    bottom: 56px;
+  }
 }
 .buttons button {
-  height: 52px;
+  position: absolute;
+  width: 50px;
+  height: 50px;
+  padding: 0;
   border-radius: 50%;
-  border: 2px solid #ffffff66;
-  background: #10141ccc;
+  border: 2px solid #ffffff55;
+  background: #10141c99;
   color: #fff;
   font-size: 15px;
   touch-action: none;
+  pointer-events: auto;
+  -webkit-tap-highlight-color: transparent;
 }
-.buttons button.fire {
-  background: #a8323acc;
-}
+.buttons .fire { width: 72px; height: 72px; right: 0; bottom: 0; background: #a8323acc; font-size: 17px; }
+.buttons .jump { right: 84px; bottom: 2px; }
+.buttons .use { right: 6px; bottom: 84px; }
+.buttons .car { right: 70px; bottom: 66px; }
+.buttons .view { width: 40px; height: 40px; right: 146px; bottom: 8px; font-size: 13px; }
+.buttons .phone { width: 40px; height: 40px; right: 12px; bottom: 146px; font-size: 13px; }
 .buttons button:active {
   filter: brightness(1.4);
 }
