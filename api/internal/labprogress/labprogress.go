@@ -63,7 +63,7 @@ func scanLessons(db *gorm.DB) ([]row, error) {
 	return rows, db.Select(selectCols).Scan(&rows).Error
 }
 
-// Register 掛在 /api 底下；mine、put 給所有登入的人（網頁登入），all 另外要 admin（由呼叫端給 requireAdmin）。
+// Register 掛在 /api 底下；mine、put、/me/training 給所有登入的人（網頁登入），all 另外要 admin（由呼叫端給 requireAdmin）。
 func Register(g *gin.RouterGroup, db *gorm.DB, requireAdmin gin.HandlerFunc) {
 	g.GET("/lab/progress", func(c *gin.Context) {
 		rows, err := scanLessons(db.WithContext(c.Request.Context()).Table("lab_progress").
@@ -148,6 +148,47 @@ func Register(g *gin.RouterGroup, db *gorm.DB, requireAdmin gin.HandlerFunc) {
 			fail(c, 500, "記錄失敗")
 			return
 		}
+		if me := user.Current(c); me.Role == user.RoleNewcomer {
+			if _, _, err := training(db.WithContext(c.Request.Context()), me); err != nil {
+				fail(c, 500, "檢查結業失敗")
+				return
+			}
+		}
 		c.Status(204)
 	})
+
+	// 新人必修（S246）：職類必修每門的狀況；newcomer＝還沒結業，graduated＝從新人結業過
+	g.GET("/me/training", func(c *gin.Context) {
+		me := user.Current(c)
+		lessons, graduated, err := training(db.WithContext(c.Request.Context()), me)
+		if err != nil {
+			fail(c, 500, "讀取必修失敗")
+			return
+		}
+		c.JSON(200, gin.H{"track": me.Track, "newcomer": !graduated && me.Role == user.RoleNewcomer,
+			"graduated": graduated || me.GraduatedAt != nil, "lessons": lessons})
+	})
+}
+
+// training 算這個人的職類必修；新人全部完成就把角色改回 member、記結業時間（graduated 回 true）。
+func training(db *gorm.DB, u *user.User) ([]user.LessonStatus, bool, error) {
+	rows, err := scanLessons(db.Table("lab_progress").Where("user_id = ?", u.ID))
+	if err != nil {
+		return nil, false, err
+	}
+	progress := make(map[string]user.LessonProgress, len(rows))
+	for _, r := range rows {
+		p := user.LessonProgress{Done: r.DoneAt != nil}
+		if err := json.Unmarshal([]byte(r.Solved), &p.Solved); err != nil {
+			return nil, false, err
+		}
+		progress[r.Lesson.Lesson] = p
+	}
+	lessons, complete := user.Training(u.Track, progress)
+	if !complete || u.Role != user.RoleNewcomer {
+		return lessons, false, nil
+	}
+	err = db.Exec(`UPDATE users SET role = ?, graduated_at = now(), updated_at = now() WHERE id = ? AND role = ?`,
+		user.RoleMember, u.ID, user.RoleNewcomer).Error
+	return lessons, err == nil, err
 }
