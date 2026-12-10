@@ -7,17 +7,19 @@ import { api } from '@/api/client';
 import type { Team } from '@/api/types';
 import type { CityDeparture } from './cityEvents';
 import CitySeatMap from './CitySeatMap.vue';
+import { ferryCities } from './ferry';
 import { DEFAULT_SEAT } from './flight/cabin';
 import { FlightView, type Backdrop } from './flight/flightScene';
 import { phaseLabel, ROUTES, type FlightPhase, type FlightRoute } from './flight/route';
 
 // backdrop：起降時窗外畫城市（CityView 給城市場景的 flightBackdrop）；team：現在在哪座團隊城市（S225，null 是預設城市）
-// 驛馬車站與魔法傳送門只列其他城市。
+// 驛馬車站、魔法傳送門、渡船碼頭（S249）只列其他城市。
 const props = defineProps<{ backdrop?: Backdrop; team: number | null; departure: CityDeparture }>();
 const departures = {
   airport: { title: '✈ IINI 機場 · 景點航線', description: '選一條航線，坐在靠窗位欣賞窗外。', leave: '離開航廈' },
   coach: { title: '🐎 驛馬車站', description: '搭馬車前往其他團隊的城市（會重新載入）', leave: '離開車站' },
-  portal: { title: '魔法傳送門', description: '選擇要傳送到的城市（會重新載入）', leave: '離開傳送門' }
+  portal: { title: '魔法傳送門', description: '選擇要傳送到的城市（會重新載入）', leave: '離開傳送門' },
+  ferry: { title: '⛵ 渡船碼頭', description: '搭船渡海到其他城市（出港約 10 秒後重新載入）', leave: '離開碼頭' }
 };
 const departureInfo = computed(() => departures[props.departure]);
 
@@ -25,11 +27,13 @@ const departureInfo = computed(() => departures[props.departure]);
 const router = useRouter();
 const teams = ref<Team[]>([]);
 onMounted(() => api<Team[]>('GET', '/teams').then((t) => (teams.value = t)).catch(() => {}));
-const cities = computed(() =>
-  [{ id: 0, name: '預設城市' }, ...teams.value.map((t) => ({ id: t.id, name: `${t.name}城市` }))].filter((c) => c.id !== (props.team ?? 0))
-);
-const flyTo = (id: number) => window.location.assign(router.resolve({ name: 'city', query: { team: id } }).href);
-const emit = defineEmits<{ close: [] }>();
+const cities = computed(() => ferryCities(teams.value, props.team));
+// 渡船（S249）：交給 CityView 先播船出港，再整頁載入
+const flyTo = (id: number) => {
+  if (props.departure === 'ferry') return emit('sail', id, cities.value.find((c) => c.id === id)?.name ?? '');
+  window.location.assign(router.resolve({ name: 'city', query: { team: id } }).href);
+};
+const emit = defineEmits<{ close: []; sail: [team: number, name: string] }>();
 const route = ref<FlightRoute | null>(null);
 const phase = ref<FlightPhase>('boarding');
 const seenSight = ref(false); // 看過地標就不再顯示「直接看〇〇」

@@ -577,6 +577,7 @@ const CAR_HINT_TEXT: Record<NonNullable<CarHint>, string> = {
   school: '訓練所 · 按 E 上必修課',
   terminal: '機場航廈 · 按 E 選航線（景點、其他團隊城市）',
   coach: '驛馬車站 · 按 E 搭車前往其他團隊的城市',
+  ferry: '渡船碼頭 · 按 E 搭船渡海到其他城市',
   'magic-portal': '魔法傳送門 · 按 E 選擇目的地',
   'city-gate': '城門 · 按 E 開門（幾秒後自己關上）',
   'combiner-pad': '合體出擊平台 · 按 E 待命（三座平台都有人就出擊）· 按 R 直接出擊（缺的部位交給頭胸控制）',
@@ -1182,6 +1183,14 @@ const labOpen = ref(false);
 const flightOpen = ref(false); // 機場景點航線（S205）
 const flightDeparture = ref<CityDeparture>('airport');
 watch(flightOpen, (on) => scene.value?.setSuspended(on)); // 搭機時城市整個停掉，下飛機接著跑、人還在航廈入口
+// 新人村渡船（S249）：選好目的地後關選單、船出港約 10 秒，再蓋上讀取畫面整頁載入那座城市
+const sailTo = ref<string | null>(null);
+function sail(team: number, name: string) {
+  flightOpen.value = false;
+  const go = () => { sailTo.value = name; window.location.assign(router.resolve({ name: 'city', query: { team } }).href); };
+  if (scene.value) scene.value.sail(go);
+  else go();
+}
 const labAt = ref({ lesson: 'http', step: 0 });
 // 新人村訓練所（S247）：同一個課程疊層，上面多一排自己的必修；關掉時重查，剛結業就重抓 /me 並恭喜
 const schoolOpen = ref(false);
@@ -2543,7 +2552,7 @@ onBeforeUnmount(offChange);
         <CitySpringScan v-if="springScanning" :pixel="view2d" @arrive="springScanArrive" @done="springScanning = false" />
         <CityCivic v-if="civicOpen" @close="civicOpen = false" @open="openCivicFeature" />
         <CityAgeGate v-if="ageGateOpen" @answer="answerAgeGate" />
-        <CityFlight v-if="flightOpen" :team="cityTeam" :departure="flightDeparture" :backdrop="(r, q, f) => scene?.flightBackdrop(r, q, f) ?? false" @close="flightOpen = false" />
+        <CityFlight v-if="flightOpen" :team="cityTeam" :departure="flightDeparture" :backdrop="(r, q, f) => scene?.flightBackdrop(r, q, f) ?? false" @close="flightOpen = false" @sail="sail" />
         <div v-if="labOpen" class="city-lab" role="dialog" aria-label="實驗室課程" data-testid="city-lab">
           <button type="button" class="city-lab-close" aria-label="離開實驗室" @click="labOpen = false">✕ 離開實驗室（Esc）</button>
           <div v-if="schoolOpen" class="school-bar" data-testid="city-school">
@@ -2827,6 +2836,11 @@ onBeforeUnmount(offChange);
         </aside>
 
         <transition name="blackout"><div v-if="blackout" class="blackout" aria-hidden="true" /></transition>
+
+        <div v-if="sailTo !== null" class="boot" role="status" data-testid="city-sailing">
+          <div class="boot-skyline" aria-hidden="true"><span v-for="i in 7" :key="i" :style="{ '--i': i }" /></div>
+          <div class="boot-title">⛵ 渡海前往{{ sailTo }}…</div>
+        </div>
 
         <!-- 載入畫面（S75）：第一次進城市時工單與模型都還沒好，蓋住整個城市，不然會停在城市上空看方塊一個個換成模型 -->
         <transition name="boot">

@@ -252,5 +252,6 @@ CityView 載入時 `loadRebuilds`（`GET /api/city/rebuilds`，`parseRebuilds`�
 - S229 噬光幽影：`CityView` 收場景 `redStars`（給 `CityWanted` 的 `red`，通緝星後面的紅星）與 `chill`（`.wraith-chill` 全畫面四周結霜，`opacity` 照它、只在走路時顯示）。
 
 - S247 新人村：`CityView` 掛載時先抓 `/teams`，登入者是新人先 `auth.refreshUser()`，`cityFor` 算出的城市跟網址的 `cityTeam` 不同就 `window.location.replace` 到 `?team=`（主題是編譯期常數，要整頁載入）；場景 `school` 事件走 `openSchool`：同一個 `.city-lab` 疊層、上面多一排 `school-bar`（`city-school`，`GET /me/training` 的必修課，點了換課；開啟時跳到第一門還沒完成的課），關掉時新人重查一次，結業了就 `refreshUser` 並恭喜；提示文字 `school`。 S247-3：`updateStayIn` 照 `canLeave(auth.user)` 給 `scene.setStayIn`（`stayInText`：還差的課取 `lessonById` 標題冒號前那段），watch `[scene, 角色]`（immediate；新人且還沒抓過時先 `getMyTraining`），訓練所關掉沒結業也重算一次；只在新人村（`cityTheme.walled`）擋，沒有新人村時不擋；第一次抓訓練進度就已結業時先 `refreshUser`（角色變了 watch 會再跑）。
+- S249 渡海：`CityFlight` 的 `sail(team, name)` 事件走 `sail`：關選單、`scene.sail(go)` 讓船出港，船開完（約 10 秒）`go` 設 `sailTo` 蓋上 `city-sailing` 讀取畫面（沿用 `.boot` 樣式）再 `window.location.assign` 到 `?team=`；提示文字 `ferry`。
 
 - S246 新人：`MembersView` 角色多「新人」（`ROLE_LABELS`／`ROLE_TAG_TYPES` 綠色），選了才出現職類下拉（`member-track`，`TRACK_LABELS`：前端／後端／App／維運／UIUX／AI）；清單角色欄新人寫「新人・職類」（`roleText`）；職類只在角色是新人時送（空字串清掉），改回成員時不送、後端保留原本的職類；新增時直接帶 `track`。

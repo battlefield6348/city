@@ -243,6 +243,7 @@ const TRACK_CARS = 2; // 賽道入口停車場（S134）：前兩格停跑車（
 const TITAN_GONE_MS = 1500; // 巨人變身的音樂（S188）：別人的巨人一時沒收到狀態多久才算消失（毫秒）
 import { inPolygon, roadDist, siteToWorld, underLowDeck } from './suburbs';
 import { pullBack } from './newcomer';
+import { nearFerry, SAIL_SECONDS, sailPose } from './ferry';
 import { FOREST_DEPTH, nearCoach, nearSchool, SCHOOL_HALF, titanWallFor, WALL_GAP, wallBoxes as titanWallBoxes, type TitanWall } from './titanWall';
 import { makeTitanWall, setGateState, stepGates, type GateState } from './titanWallModel';
 import { createRaid, GATE_HP, openRaidGate, SMALL_SCALE, packRaid, parseRaid, raidAttackHits, raidFromView, raidOfPeer, raidPeerId, raidSpawns, hitRaidTitan, stepRaid, stompedBy, SMASH_HURT_R, STRIKE_R, VENT_R, type Raid, type RaidAttack, type RaidView, type RaidWire } from './titanRaid';
@@ -2336,6 +2337,7 @@ export class CityScene {
   // 鉤索裝置（S188）：城裡有別人變成巨人時，武器換成刀、右鍵射釘擺盪（odm.ts）；odm 不是 null 就是在空中（或站在屋頂上等下一次射釘）
   private stayIn: string | null = null; // 新人村（S247）：還沒結業的新人出城被擋時講的話（還差哪幾課）；null 是放行
   private stayInSaid = 0; // 拉回城裡的話多久講一次
+  private sailing: { t: number; view: BoatView; done: (() => void) | null } | null = null; // 新人村渡船出港中（S249）：船直直往海開，SAIL_SECONDS 秒後交給 CityView 換城
   private odm: { vel: THREE.Vector3; anchor: THREE.Vector3 | null; rope: number; on: { id: number; off: THREE.Vector3 } | null} | null = null;
   private odmPrevWeapon: Weapon | null = null; // 換成刀之前拿的武器，巨人不見了換回來
   private odmFx: { rope: THREE.Mesh; tip: THREE.Mesh; aim: THREE.Mesh; napes: THREE.Mesh[]; blades: THREE.Group[]; aimAt: number } | null = null; // 繩子、釘點、落點提示、後頸標記、雙刀
@@ -2386,7 +2388,7 @@ export class CityScene {
   }
   /** 開飛的、當乘客：不能打、不畫手上的槍；環狀線車站、車廂裡照常能用武器（2026-11-04 使用者要求） */
   private get inVehicle() {
-    return !!this.hopRiding || this.piloting || !!this.riding || this.flying || !!this.armyRide || !!this.boating || this.atHelm || this.aaGun || !!this.interior;
+    return !!this.hopRiding || this.piloting || !!this.riding || this.flying || !!this.armyRide || !!this.boating || this.atHelm || this.aaGun || !!this.interior || !!this.sailing; // sailing：渡船出港（S249）
   }
   /** 開車、騎車、坐別人的汽車機車：車上也能開槍（2026-11-05 使用者要求；直升機、飛機不行） */
   private get inCar() {
@@ -5413,6 +5415,7 @@ export class CityScene {
     this.cbRole = null; this.cbGo = null; this.cbRun = null; this.cbForce = false; this.dropPilot(); // 回俯瞰取消合體報到、離開出擊（S207）
     this.stopHopCrashCamera();
     if(this.hopRiding){this.events.hopNotice?.('Hop 乘車中，請抵達後按 E 下車。');return;}
+    if (this.sailing) return; // 渡船出港中（S249）：等換城
     this.endRebuild(true);
     this.seaCombat?.stop();
     this.endSeaPilot(false);
@@ -5639,7 +5642,7 @@ export class CityScene {
       const cleaning = this.cleanHint();
       const rw = this.railWalk;
       const t = rw?.kind === 'train' ? trainsAt(this.activeRail!, this.railClock())[rw.k] : null;
-      hint = this.cbPilot ? 'combiner-pilot' : this.cbRun ? 'combiner-run' : this.seaPilot ? 'sea-monster' : this.atHelm ? 'warship-steer' : this.aaGun ? 'aa-gun' : this.seaCombat?.active ? 'gunnery' : !this.warship && this.seaCombat?.near(this.eye, this.feet()) ? 'cannon' : this.interior ? this.roomHint() : this.atDoor('helm') ? 'warship-helm' : this.atDoor('turret') ? 'warship-load' : this.atDoor('aa') ? 'warship-aa' : this.armyRide ? (this.armyRide.kind === 'jet' ? 'army-fly' : 'army-drive') : rw ? (rw.kind === 'station' ? (this.openTrainAt(rw.st) !== null ? 'board' : this.activeRail?.stations[rw.st]?.transfer ? 'transfer' : 'platform') : t && doorsOpen(t) > 0 ? 'train-stop' : null) : this.boating ? 'boating' : this.nearBoat() || this.nearPeerBoat() ? 'boat' : this.flying ? 'flying' : this.nearPlane() ? 'plane' : this.piloting ? 'pilot' : this.riding ? (this.riding.kind === 'car' ? 'carride' : 'ride') : this.nearHeli() || this.nearPeerHeli() ? 'heli' : this.nearPeerPlane() ? 'plane' : this.sweeping ? null : this.nearSpringBoard() ? 'spring-board' : (this.inOfficeRoom && !this.driving && atOfficeExit(this.eye) && !this.lying() ? 'office-exit' : this.inOfficeRoom && !this.driving && atClubSwitch(this.eye) ? 'office-screen' : this.inOfficeRoom && !this.driving && atBar(this.eye) && this.blackoutAt === null ? 'office-bar' : !this.inOfficeRoom && atOfficeDoor(this.officeAt, this.eye) ? 'office-door' : null) ?? this.costcoOrHomeHint() ?? (this.nearCityHall() ? 'civic' : null) ?? (this.nearLab() ? 'lab' : null) ?? (this.nearSchool() ? 'school' : null) ?? (this.cbPadHere() ? (this.cbRole ? 'combiner-wait' : 'combiner-pad') : null) ?? (this.nearGate() ? 'terminal' : this.nearCoach() ? 'coach' : this.nearMagicPortal() ? 'magic-portal' : this.nearCityGate() !== null ? 'city-gate' : null) ?? (this.leisureHere()?.kind === 'gossip' ? 'gossip' : null) ?? (cleaning ? cleaning : this.lying() ? 'lying' : this.loungerHere() ? (this.loungerHere()!.kind === 'lie' ? 'lounge' : this.inOfficeRoom ? 'office-seat' : 'cafe-seat') : this.riteSpot() ? `rite-${this.riteSpot()!.id}` : this.nearTemple() ? 'temple' : this.tower ? null : this.driving ? (isChair(this.driving.car.variant) ? 'chair' : 'drive') : this.nearPeerCar() || this.nearestCar() || this.nearCruiser() || this.nearArmyUnit() ? 'enter' : this.nearStation() ? 'station' : null);
+      hint = this.sailing ? null : this.cbPilot ? 'combiner-pilot' : this.cbRun ? 'combiner-run' : this.seaPilot ? 'sea-monster' : this.atHelm ? 'warship-steer' : this.aaGun ? 'aa-gun' : this.seaCombat?.active ? 'gunnery' : !this.warship && this.seaCombat?.near(this.eye, this.feet()) ? 'cannon' : this.interior ? this.roomHint() : this.atDoor('helm') ? 'warship-helm' : this.atDoor('turret') ? 'warship-load' : this.atDoor('aa') ? 'warship-aa' : this.armyRide ? (this.armyRide.kind === 'jet' ? 'army-fly' : 'army-drive') : rw ? (rw.kind === 'station' ? (this.openTrainAt(rw.st) !== null ? 'board' : this.activeRail?.stations[rw.st]?.transfer ? 'transfer' : 'platform') : t && doorsOpen(t) > 0 ? 'train-stop' : null) : this.boating ? 'boating' : this.nearBoat() || this.nearPeerBoat() ? 'boat' : this.flying ? 'flying' : this.nearPlane() ? 'plane' : this.piloting ? 'pilot' : this.riding ? (this.riding.kind === 'car' ? 'carride' : 'ride') : this.nearHeli() || this.nearPeerHeli() ? 'heli' : this.nearPeerPlane() ? 'plane' : this.sweeping ? null : this.nearSpringBoard() ? 'spring-board' : (this.inOfficeRoom && !this.driving && atOfficeExit(this.eye) && !this.lying() ? 'office-exit' : this.inOfficeRoom && !this.driving && atClubSwitch(this.eye) ? 'office-screen' : this.inOfficeRoom && !this.driving && atBar(this.eye) && this.blackoutAt === null ? 'office-bar' : !this.inOfficeRoom && atOfficeDoor(this.officeAt, this.eye) ? 'office-door' : null) ?? this.costcoOrHomeHint() ?? (this.nearCityHall() ? 'civic' : null) ?? (this.nearLab() ? 'lab' : null) ?? (this.nearSchool() ? 'school' : null) ?? (this.cbPadHere() ? (this.cbRole ? 'combiner-wait' : 'combiner-pad') : null) ?? (this.nearGate() ? 'terminal' : this.nearCoach() ? 'coach' : this.nearFerry() ? 'ferry' : this.nearMagicPortal() ? 'magic-portal' : this.nearCityGate() !== null ? 'city-gate' : null) ?? (this.leisureHere()?.kind === 'gossip' ? 'gossip' : null) ?? (cleaning ? cleaning : this.lying() ? 'lying' : this.loungerHere() ? (this.loungerHere()!.kind === 'lie' ? 'lounge' : this.inOfficeRoom ? 'office-seat' : 'cafe-seat') : this.riteSpot() ? `rite-${this.riteSpot()!.id}` : this.nearTemple() ? 'temple' : this.tower ? null : this.driving ? (isChair(this.driving.car.variant) ? 'chair' : 'drive') : this.nearPeerCar() || this.nearestCar() || this.nearCruiser() || this.nearArmyUnit() ? 'enter' : this.nearStation() ? 'station' : null);
     }
     const bay = this.inCarModBay();
     if (bay !== this.carModBayOn) {
@@ -21266,6 +21269,38 @@ export class CityScene {
     return this.eye.y - EYE_HEIGHT < 0.5 && nearCoach(this.titanWall, this.eye);
   }
 
+  /** 新人村碼頭的渡船售票處（S249，棧板上靠岸那頭）：只有巨人城有 */
+  private nearFerry() {
+    const pier = this.worldGeometry.pier;
+    if (!this.titanWall || !pier || this.mode !== 'walk' || this.driving || this.inVehicle || this.boating || this.flight || this.tower || this.dead !== null) return false;
+    return onPier(pier, this.eye) && nearFerry(pier, this.eye);
+  }
+
+  /** 搭渡船出港（S249，CityFlight 選好目的地後 CityView 呼叫）：船從碼頭尖端外直直往海開，SAIL_SECONDS 秒後呼叫 done（整頁換城）；不在碼頭或船的模型沒載好直接 done */
+  sail(done: () => void) {
+    const pier = this.worldGeometry.pier;
+    if (!pier || !this.boatKit || this.mode !== 'walk' || this.sailing) return done();
+    this.stopAiming(); this.keys.clear(); this.look.unlock();
+    if (this.odm) this.dropOdm();
+    const view = makeBoatView(this.boatKit, 'cruiser', 249);
+    this.scene.add(view.obj);
+    this.heliLook.yaw = this.heliLook.pitch = 0;
+    this.sailing = { t: 0, view, done };
+  }
+
+  // 出港中每格：船照 sailPose 開、鏡頭在船尾後上方；人不畫（坐在船上）、不吃按鍵；時間到交給 CityView（只呼叫一次，船留著等整頁重新載入）
+  private stepSail(dt: number) {
+    const sl = this.sailing!;
+    const pier = this.worldGeometry.pier;
+    if (!pier) { dropModel(this.scene, sl.view.obj); this.sailing = null; return; } // 重建後碼頭不見了：留在原地
+    sl.t += dt;
+    const p = sailPose(pier, sl.t);
+    placeBoatView(sl.view, p, Date.now() / 1000);
+    this.followHeli({ ...p, y: SEA_Y + 0.3 }, dt, BOAT_CAM.cruiser);
+    if (sl.t >= SAIL_SECONDS && sl.done) { const done = sl.done; sl.done = null; done(); }
+  }
+
+
   /** 站在新人村訓練所門口（S247）。 */
   private nearSchool() {
     if (!this.titanWall || !this.events.school || this.mode !== 'walk' || this.driving || this.inVehicle || this.flight || this.tower || this.dead !== null) return false;
@@ -21288,7 +21323,7 @@ export class CityScene {
 
   private openGate() {
     if (this.paused || !this.events.flight) return false;
-    const departure = this.nearMagicPortal() ? 'portal' : this.nearCoach() ? 'coach' : this.nearGate() ? 'airport' : null;
+    const departure = this.nearMagicPortal() ? 'portal' : this.nearCoach() ? 'coach' : this.nearFerry() ? 'ferry' : this.nearGate() ? 'airport' : null;
     if (!departure) return false;
     if (this.stayIn) { this.say(null, this.stayIn); return true; }
     this.stopAiming(); this.keys.clear(); this.look.unlock();
@@ -23190,6 +23225,7 @@ export class CityScene {
   }
 
   dispose() {
+    if (this.sailing) dropModel(this.scene, this.sailing.view.obj);
     this.cyber?.dispose();
     if (this.cyberKit) disposeCyberKit(this.cyberKit);
     this.magic?.dispose();
@@ -27702,6 +27738,7 @@ export class CityScene {
     if(this.mode==='walk'&&this.hopRiding)this.rideHop(dt);
     else if (this.flight) this.updateFlight(now);
     else if (this.mode === 'walk' && this.cbRun) this.runCombiner(dt); // 合體出擊中（S207）
+    else if (this.mode === 'walk' && this.sailing) this.stepSail(dt); // 渡船出港（S249）：不吃按鍵
     else if (this.mode === 'walk' && this.shove) this.updateShove(dt); // 被夜店保鏢推倒（S195）：不吃按鍵
     else if (this.mode === 'walk' && this.rebuildPlay) this.stepRebuild(dt);
     else if (this.mode === 'walk' && this.lift) this.stepLift(dt); // 搭升降平台（S222）：不吃按鍵
