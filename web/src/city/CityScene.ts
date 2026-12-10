@@ -517,7 +517,9 @@ const BAIL_SAFE_KMH = 20;
 const BAIL_MAX_DAMAGE = 0.9; // 剛好低於致死時速時扣幾成血
 const TUMBLE_KEEP = 0.5;
 const TUMBLE_FRICTION = 4;
-const ODM_SLIDE_FRICTION = 8; // 鉤索沒繩子貼地滑行的減速（每秒少多少速度；最快 20 約 2.5 秒滑停）
+const ODM_SLIDE_FRICTION = 16; // 鉤索沒繩子貼地滑行的減速（每秒少多少速度；2026-12-10 使用者：落地要減速，8 → 16）
+const ODM_LAND_KEEP = 0.4; // 沒繩子從空中落到地面或頂上的那一下，水平速度只留這麼多（2026-12-10 使用者：沒有人在地上跑這麼快）
+const ODM_LAND_VY = 1; // 往下比這快才算落地那一下（貼地滑行每格只有重力的一點點，不算）
 const ODM_SLIDE_STOP = 0.5; // 滑到比這慢才停下、回到走路／停在屋頂
 const LEVI_PULL = 6; // 旋轉斬時後頸在這麼近內才會被吸過去（約 22 公尺，比砍得到的 NAPE_REACH 多一點；2026-11-27 使用者：太遠就吸很怪）
 const LEVI_PULL_ACCEL = 30; // 吸過去的加速度
@@ -2339,6 +2341,24 @@ export class CityScene {
   private stayInSaid = 0; // 拉回城裡的話多久講一次
   private sailing: { t: number; view: BoatView; done: (() => void) | null } | null = null; // 新人村渡船出港中（S249）：船直直往海開，SAIL_SECONDS 秒後交給 CityView 換城
   private odm: { vel: THREE.Vector3; anchor: THREE.Vector3 | null; rope: number; on: { id: number; off: THREE.Vector3 } | null} | null = null;
+  // 鉤索手感除錯 log（2026-12-10 使用者：調飛行手感時對照用；只在開發環境、console 篩 [odm]）
+  private odmLogT = 0;
+  private odmLog(what: string, extra: Record<string, unknown> = {}) {
+    if (!import.meta.env.DEV) return;
+    const r = (n: number) => Math.round(n * 100) / 100;
+    const o = this.odm;
+    const v = o?.vel;
+    console.log(`[odm] ${what}`, {
+      t: r(performance.now() / 1000),
+      pos: [r(this.eye.x), r(this.eye.y - EYE_HEIGHT), r(this.eye.z)],
+      vel: v ? [r(v.x), r(v.y), r(v.z)] : null,
+      speed: v ? r(v.length()) : 0,
+      hspeed: v ? r(Math.hypot(v.x, v.z)) : 0,
+      anchorDist: o?.anchor ? r(o.anchor.distanceTo(this.eye)) : null,
+      rope: o?.anchor ? r(o.rope) : null,
+      ...extra,
+    });
+  }
   private odmPrevWeapon: Weapon | null = null; // 換成刀之前拿的武器，巨人不見了換回來
   private odmFx: { rope: THREE.Mesh; tip: THREE.Mesh; aim: THREE.Mesh; napes: THREE.Mesh[]; blades: THREE.Group[]; aimAt: number } | null = null; // 繩子、釘點、落點提示、後頸標記、雙刀
   // breath：左鍵按著噴光束（tick／boom 是下次拆樓、爆炸的倒數，to 是這格光束終點，送給別人畫）
@@ -16475,17 +16495,22 @@ export class CityScene {
   private fireHook() {
     if (!this.odmGear() || this.tower || !this.look.isLocked) return;
     const t = this.hookTarget(ODM_RANGE);
-    if (!t || t.at.distanceTo(this.eye) > ODM_RANGE) return;
+    if (!t || t.at.distanceTo(this.eye) > ODM_RANGE) {
+      this.odmLog('射繩：沒打到', { hit: t ? Math.round(t.at.distanceTo(this.eye) * 100) / 100 : null, range: ODM_RANGE });
+      return;
+    }
     if (this.driving) this.getOut(false, false); // 騎馬時射繩（S197）：直接從馬上飛走，馬留在原地（人飛遠了就消失，updateHorses）
     const o = this.startOdm();
     o.anchor = t.at;
     o.on = t.on;
     o.rope = t.at.distanceTo(this.eye);
+    this.odmLog('射繩：釘住', { onTitan: !!t.on, anchorY: Math.round(t.at.y * 100) / 100 });
   }
 
   // 放開右鍵：繩子收掉，照當下的速度（切線）飛出去
   private releaseHook() {
     if (!this.odm) return;
+    this.odmLog('放繩');
     this.odm.anchor = null;
     this.odm.on = null;
   }
@@ -16580,6 +16605,7 @@ export class CityScene {
   }
 
   private dropOdm() {
+    this.odmLog('落地（回走路）');
     this.odm = null;
     if (this.avatar) clearLeviSpin(this.avatar.root);
     this.leviT = null;
@@ -16625,13 +16651,18 @@ export class CityScene {
       const a = this.world.walkArea!;
       const nx = THREE.MathUtils.clamp(r.pos.x, a.minX, a.maxX);
       const nz = THREE.MathUtils.clamp(r.pos.z, a.minZ, a.maxZ);
-      if (!this.odmBlocked(solids, nx, feet, pos.z)) pos.x = nx;
+      const hitX = this.odmBlocked(solids, nx, feet, pos.z);
+      if (!hitX) pos.x = nx;
       else o.vel.x = 0;
-      if (!this.odmBlocked(solids, pos.x, feet, nz)) pos.z = nz;
+      const hitZ = this.odmBlocked(solids, pos.x, feet, nz);
+      if (!hitZ) pos.z = nz;
       else o.vel.z = 0;
       let y = r.pos.y;
-      if (this.odmBlocked(solids, pos.x, y, pos.z)) {
+      const hitY = this.odmBlocked(solids, pos.x, y, pos.z);
+      if (hitX || hitZ || (hitY && !standing)) this.odmLog('撞到', { x: hitX, z: hitZ, y: hitY, wantVel: [r.vel.x, r.vel.y, r.vel.z].map((n) => Math.round(n * 100) / 100) });
+      if (hitY) {
         const down = o.vel.y <= 0;
+        if (!o.anchor && o.vel.y < -ODM_LAND_VY) this.odmLand(o.vel);
         y = feet;
         o.vel.y = 0;
         if (!o.anchor && down) sliding = this.odmFriction(o.vel, dt, !!steer); // 落在頂上：同地上一樣摩擦滑停
@@ -16640,6 +16671,7 @@ export class CityScene {
       const ground = this.heliFloor({ x: pos.x, z: pos.z, y: feet }, ODM_FLOOR_CLIMB);
       if (y <= ground) {
         y = ground;
+        if (!o.anchor && o.vel.y < -ODM_LAND_VY) this.odmLand(o.vel);
         o.vel.y = Math.max(0, o.vel.y);
         // 沒繩子貼地：照摩擦慢慢停，滑夠慢才停下（2026-11-27 使用者：地上滑行放開右鍵會原地停住，沒有慣性）
         if (!o.anchor) {
@@ -16655,6 +16687,12 @@ export class CityScene {
       if (this.odm) pos.y = y + EYE_HEIGHT;
     }
     this.odmGasJets(dt, !!gasOn, sliding);
+    if ((this.odmLogT -= dt) <= 0 && this.odm && !(perched && !this.odm.vel.lengthSq())) {
+      this.odmLogT = 0.2;
+      const k = this.keys;
+      const keys = ['KeyW', 'KeyA', 'KeyS', 'KeyD', 'Space', 'ShiftLeft'].filter((c) => k.has(c)).map((c) => c.replace('Key', '').replace('Left', '')).join('') || '-';
+      this.odmLog('飛', { keys, standing, sliding, fps: Math.round(1 / Math.max(dt, 1e-3)) });
+    }
     // 繩子：從腰拉到釘點，有粗細、發亮
     const fx = this.odmView();
     const anchor = this.odm?.anchor ?? null;
@@ -16690,6 +16728,13 @@ export class CityScene {
     if (this.leviT !== null && !this.leviFlash) this.scene.add((this.leviFlash = makeLeviFlash()));
     if (this.leviFlash && this.avatar) placeLeviFlash(this.leviFlash, this.avatar.root, this.leviT);
     this.updateSigns();
+  }
+
+  // 從空中落地那一下：水平速度砍到 ODM_LAND_KEEP
+  private odmLand(vel: THREE.Vector3) {
+    this.odmLog('落地減速', { from: Math.round(Math.hypot(vel.x, vel.z) * 100) / 100, vy: Math.round(vel.y * 100) / 100 });
+    vel.x *= ODM_LAND_KEEP;
+    vel.z *= ODM_LAND_KEEP;
   }
 
   // 沒繩子貼著地面或頂上滑：照摩擦慢下來，慢過 ODM_SLIDE_STOP 就停（在走 WASD 時不停在原地）；回傳 true＝在滑行

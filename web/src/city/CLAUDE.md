@@ -1,5 +1,7 @@
 # web/src/city/
 
+- 鉤索手感（2026-12-10 使用者）：`odm.ts` 的 `stepOdm` 玩家按 W／A／D 時在原本的速度上加速、不丟慣性（12-08 版只留按著方向的速度，按 A 盪完再按 W 會失速）；`CityScene` 沒繩子從空中落地那一下水平速度乘 `ODM_LAND_KEEP` 0.4（`odmLand`，往下快過 `ODM_LAND_VY` 才算），之後照 `ODM_SLIDE_FRICTION` 16 滑停。`odmLog` 是開發環境的除錯 log（console 篩 `[odm]`：射繩、放繩、撞到、落地減速、飛行中每 0.2 秒一筆）。
+
 - S242 A2：`world/cityWorld.ts` 管地面高度、碰撞方框、屋頂、航空器地面與區域查詢。佈局重建時更換世界資料和快取，停車、門與活動的碰撞由場景更新。契約見 `world/CLAUDE.md`。
 
 - CityScene A1：`cityEvents.ts` 是 HUD 事件型別入口，`cityMapPalette.ts` 給場景、版圖與圖例共用。模型與材質依領域分在 `cityHeldModel.ts`、`cityPoliceRig.ts`、`cityResidentRig.ts`、`cityVehicleModel.ts`、`cityCockpit.ts`、`cityBuildingMaterial.ts`，素材載入／釋放見 `cityModelAssets.ts`。場景各自持有槍械素材與窗光 uniform。`cityRuntime.ts` 管理當頁主題、畫質及俯瞰／步行光影。
