@@ -958,6 +958,7 @@ async function loadRig(name: Avatar): Promise<Rig> {
   const gltf = await new GLTFLoader().loadAsync(avatarModelUrl(name));
   const root = gltf.scene;
   root.scale.setScalar(AVATAR_HEIGHT / new THREE.Box3().setFromObject(root).getSize(new THREE.Vector3()).y);
+  root.userData.scale = root.scale.x; // 模型原始尺寸是巨人：別處重設縮放要照這個，不能寫 1
   root.traverse((o) => (o.castShadow = o instanceof THREE.Mesh));
   const mixer = new THREE.AnimationMixer(root);
   const action = (clip: string) => mixer.clipAction(THREE.AnimationClip.findByName(gltf.animations, clip)!);
@@ -3480,7 +3481,7 @@ export class CityScene {
         const vp = p.state.voidPos!;
         if (p.rig) {
           p.rig.root.visible = true;
-          p.rig.root.scale.setScalar(1);
+          p.rig.root.scale.setScalar(p.rig.root.userData.scale as number);
           p.rig.root.position.set(vp.x, vp.y - 0.35, vp.z);
           p.rig.root.rotation.set(
             (tNow * 1.15 + id) % (Math.PI * 2),
@@ -3523,11 +3524,11 @@ export class CityScene {
           p.rig.root.visible = true;
           p.rig.root.position.set(pilotPeerAbduct.x, pilotPeerAbduct.y, pilotPeerAbduct.z);
           p.rig.root.rotation.set(0, pilotPeerAbduct.spin, Math.sin(pilotPeerAbduct.spin * 2.2) * 0.28);
-          p.rig.root.scale.setScalar(pilotPeerAbduct.scale);
+          p.rig.root.scale.setScalar((p.rig.root.userData.scale as number) * pilotPeerAbduct.scale);
           p.rig.mixer.update(dt * 2.2);
           continue;
         }
-        p.rig.root.scale.setScalar(1);
+        p.rig.root.scale.setScalar(p.rig.root.userData.scale as number);
         p.rig.root.position.set(x, ground + p.lift, z);
         setSwimRing(p.rig.root, p.state.mode === 'walk' && p.state.pose !== 'die' && this.world.swimmingAt(p.shown, ground + p.lift), p.state.swim?.ring, p.state.swim?.breakAge);
         p.rig.root.rotation.set(0, heading, 0);
@@ -6246,7 +6247,7 @@ export class CityScene {
           npc.x = sp.x;
           npc.z = sp.z;
           const rig = this.resRigs.get(npc.id);
-          if (rig) { rig.shown.x = sp.x; rig.shown.z = sp.z; rig.root.scale.setScalar(1); rig.root.rotation.z = 0; }
+          if (rig) { rig.shown.x = sp.x; rig.shown.z = sp.z; rig.root.scale.setScalar(rig.root.userData.scale as number); rig.root.rotation.z = 0; }
         }
         this.events.pigReact?.('happy', toVoid ? '🟣 強烈紫光把 NPC 丟進「異世界無重力蟲洞」漂浮了！' : '🛸 成功把 NPC 吸進飛碟帶走！地圖他處已自動補上新 NPC');
       } else if (done.kind === 'pig' && this.homePigPen) {
