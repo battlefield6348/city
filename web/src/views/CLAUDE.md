@@ -1,5 +1,6 @@
 # web/src/views/
 
+- S245 外部展示版（`STATIC`）：`CityView` 加 `city-page--demo`，不顯示篩選與統計、圖例、工單提示框（`hover` 不設 `tip`）、子母畫面、鍵盤說明，`pick` 不開工單。
 - S245：`CityView` 在 `TOUCH`、走路假鎖、沒死時掛 `CityTouchControls`（`z-index: 3`，只蓋下方七成，右上工具列照常點得到）；窄／矮螢幕（`max-width: 700px`、`max-height: 500px`）城市頁高度用 `100dvh`、不設最小高度，工具列橫向捲動、篩選往下讓、說明文字與圖例收掉；觸控裝置藏鍵盤說明（保留 `walk-hint--choose`）。
 
 - 城市頁建立場景前透過 `cityRuntime.ts` 設定團隊主題。HUD 型別從 `cityEvents.ts` 匯入。

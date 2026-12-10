@@ -1,5 +1,6 @@
 # web/src/
 
+- S245 外部展示版（`STATIC`）：`App.vue` 不畫頁首、`guide-tour-host`、`guide-announcement`，並把 `--iini-header-h` 設成 0px。
 - S245：`App.vue` 600px 以下的頁首導覽改一排橫向捲動（不換行），手機直向時頁首不再吃掉半個畫面。
 
 - S242：城市地形與碰撞查詢入口是 `city/world/cityWorld.ts`。

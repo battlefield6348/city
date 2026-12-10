@@ -792,8 +792,8 @@ onMounted(async () => {
   setCityTheme(selectedTheme);
   scene.value = new CityScene(host.value, {
     loading: (done, total) => (kits.value = { done, total }),
-    pick: (key) => key && router.push({ name: 'city-issue', params: { key }, query: route.query }),
-    hover: (b, x, y) => (tip.value = b ? { b, x, y } : null),
+    pick: (key) => !STATIC && key && router.push({ name: 'city-issue', params: { key }, query: route.query }),
+    hover: (b, x, y) => (tip.value = b && !STATIC ? { b, x, y } : null), // 展示版不顯示工單提示框
     policeLock: (lv) => setLockedBy(POLICE_LOCK_ID, lv), // S179 警方戰鬥機鎖你，跟別人鎖你同一套警告
     mode: (m, l) => {
       cityMode.value = m;
@@ -2179,7 +2179,7 @@ onBeforeUnmount(offChange);
 </script>
 
 <template>
-  <div class="city-page">
+  <div class="city-page" :class="{ 'city-page--demo': STATIC }">
     <!-- 第一次載入由下面的載入畫面蓋住；之後即時同步重抓才用轉圈 -->
     <n-spin :show="loading && booted" class="stage-wrap">
       <div ref="host" class="stage" :class="{ 'stage--dead': dead, 'stage--elevator': riding, 'stage--immersive': immersive }" data-testid="city-stage">
@@ -2242,7 +2242,7 @@ onBeforeUnmount(offChange);
           <n-dropdown trigger="click" :options="qualityOptions" @select="pickQuality">
             <n-button :theme-overrides="cityButtonTheme" size="small" data-testid="city-quality">畫質：{{ QUALITY_LABELS[quality] }}</n-button>
           </n-dropdown>
-          <n-button :theme-overrides="cityButtonTheme" v-if="pipSupported" size="small" :aria-pressed="pipOn" data-testid="city-pip" @click="togglePip">{{ pipOn ? '子母畫面：開' : '子母畫面' }}</n-button>
+          <n-button :theme-overrides="cityButtonTheme" v-if="pipSupported && !STATIC" size="small" :aria-pressed="pipOn" data-testid="city-pip" @click="togglePip">{{ pipOn ? '子母畫面：開' : '子母畫面' }}</n-button>
           <n-button :theme-overrides="cityButtonTheme" v-if="PLAY" size="small" :aria-pressed="soundMuted" data-testid="city-sound" @click="toggleSound">{{ soundMuted ? '聲音：關' : '聲音：開' }}</n-button>
           <n-button v-if="PLAY" :theme-overrides="cityButtonTheme" size="small" @click="cityHelpOpen=true">城市玩法</n-button>
           <n-dropdown v-if="STATIC" trigger="click" :options="DEMO_CITIES" @select="(team: number) => router.replace({ query: { ...route.query, team } })">
@@ -2743,7 +2743,7 @@ onBeforeUnmount(offChange);
 
         <!-- 左上角（S75 城市填滿視窗，標題列拿掉）：俯瞰時篩選與統計，下面接在線名單 -->
         <div class="top-left">
-          <div v-if="cityMode === 'orbit'" class="city-bar" data-testid="city-bar">
+          <div v-if="cityMode === 'orbit' && !STATIC" class="city-bar" data-testid="city-bar">
             <div class="city-filters">
               <n-select v-model:value="sprintFilter" :options="sprintOptions" clearable placeholder="全部 Sprint" size="small" style="width: 180px" />
               <n-select v-model:value="assigneeFilter" :options="assigneeOptions" :render-label="renderPersonLabel" clearable filterable placeholder="全部負責人" size="small" style="width: 150px" />
@@ -2773,7 +2773,7 @@ onBeforeUnmount(offChange);
         </div>
 
         <!-- 走路時左下角換成小地圖，圖例在手機的「圖例」分頁 -->
-        <aside v-if="cityMode !== 'walk'" class="legend" aria-label="圖例">
+        <aside v-if="cityMode !== 'walk' && !STATIC" class="legend" aria-label="圖例">
           <city-legend />
         </aside>
 
@@ -3115,11 +3115,14 @@ onBeforeUnmount(offChange);
     display: none;
   }
 }
-/* 觸控裝置沒有鍵盤：鍵盤操作說明收掉，只留「點地面選落腳處」 */
+/* 觸控裝置沒有鍵盤：鍵盤操作說明收掉，只留「點地面選落腳處」；外部展示版一律收掉（操作看「城市玩法」） */
 @media (pointer: coarse) {
   .walk-hint:not(.walk-hint--choose) {
     display: none;
   }
+}
+.city-page--demo .walk-hint:not(.walk-hint--choose) {
+  display: none;
 }
 .walk-bar :deep(.n-button) {
   box-shadow: 0 2px 6px var(--iini-shadow);
