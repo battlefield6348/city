@@ -2943,25 +2943,26 @@ export class CityScene {
   }
 
   // 變身（S229，2026-12-09 使用者：畫 C 打到誰就變成誰，角色、名字、別人看到的樣子都抄；反向 C 變回來）
-  private disguise: { avatar: Avatar; name: string; scout: boolean } | null = null;
+  private disguise: { avatar: Avatar; name: string; scout: boolean; of: number | null } | null = null; // of：變成的玩家連線編號（居民 null），他講話我頭上也冒
+
   private realAvatar: Avatar | null = null;
   private disguiseAt(at: THREE.Vector3) {
-    let best: { avatar: Avatar; name: string; scout: boolean } | null = null;
+    let best: { avatar: Avatar; name: string; scout: boolean; of: number | null } | null = null;
     let bestD = 1.2;
-    for (const [, p] of this.fighters()) {
+    for (const [id, p] of this.fighters()) {
       const d = Math.hypot(p.shown.x - at.x, p.shown.z - at.z);
-      if (d < bestD) (bestD = d, best = { avatar: p.rigName ?? AVATARS[0]!, name: p.who ?? '', scout: !!p.state.scout });
+      if (d < bestD) (bestD = d, best = { avatar: p.rigName ?? AVATARS[0]!, name: p.who ?? '', scout: !!p.state.scout, of: id });
     }
     for (const r of this.residents?.list ?? []) {
       const d = Math.hypot(r.x - at.x, r.z - at.z);
-      if (r.state !== 'down' && d < bestD) (bestD = d, best = { avatar: AVATARS[r.model % AVATARS.length]!, name: '', scout: false });
+      if (r.state !== 'down' && d < bestD) (bestD = d, best = { avatar: AVATARS[r.model % AVATARS.length]!, name: '', scout: false, of: null });
     }
     if (!best) return;
     if (!this.disguise) this.realAvatar = this.avatarName;
     this.disguise = best;
     this.loadAvatarRig(best.avatar);
+    if (best.of === null) this.clearWanted(); // 變成居民：警察認不出來，通緝跟著消失（2026-12-09 使用者）
     this.spellFx?.spark(new THREE.Vector3(this.eye.x, this.feet() + 0.3, this.eye.z), SPELLS.cee.color, 30, 1.5);
-    this.say(null, best.name ? `（變成 ${best.name}）` : '（變成居民）');
   }
   private undisguise() {
     if (!this.disguise) return;
@@ -3017,6 +3018,7 @@ export class CityScene {
     if (wh) w.wh = wh;
     if ((w.m === 'walk' || this.onBroom) && this.magicBits()) w.mg = this.magicBits(); // 騎掃帚也送（2026-12-09 使用者：騎上掃帚別人就看不到轟炸） // 魔法城：護盾、轟炸開著（S229）
     if (this.disguise) w.dg = this.disguise.name; // 變身（S229 C）：別人照這個名字畫，'' 是居民（不畫名牌）
+    if (this.disguise?.of != null) w.di = this.disguise.of; // 變成哪位玩家：他講話，別人畫面上我頭上也冒同樣的氣泡
     if (this.disguise ? this.disguise.scout : this.scoutUniform) w.sc = 1; // 選了調查兵團角色：別人也畫成一直穿制服（S197）
     if (w.m === 'walk' && this.pigForm) {
       w.pg = packPigKind(this.pigFormKind);
@@ -3242,12 +3244,19 @@ export class CityScene {
    * 留多久：玩家 `BUBBLE_SECONDS`；NPC 是 `npcBubbleSeconds(字數)`（短、不停留，但長的台詞要讀得完）
    */
   say(id: number | null | SiteKind, text: string) {
-    const el = typeof id === 'string' ? this.npcs.get(id)?.bubble : id === null ? (this.selfBubble.element.firstChild as HTMLElement) : this.peers.get(id)?.bubble;
+    const self = this.selfBubble.element.firstChild as HTMLElement;
+    if (typeof id === 'number') { // 變身（S229 C）成他的人（自己與別人）頭上也冒一樣的
+      if (this.disguise?.of === id) this.showBubble(self, text, BUBBLE_SECONDS);
+      for (const p of this.peers.values()) if (p.state.disguiseOf === id && p.bubble) this.showBubble(p.bubble, text, BUBBLE_SECONDS);
+    }
+    const el = typeof id === 'string' ? this.npcs.get(id)?.bubble : id === null ? self : this.peers.get(id)?.bubble;
     if (!el) return;
+    this.showBubble(el, text, typeof id === 'string' ? npcBubbleSeconds(text) : BUBBLE_SECONDS);
+  }
+  private showBubble(el: HTMLElement, text: string, seconds: number) {
     el.textContent = text; // 別人送的，不當 HTML
     el.hidden = false;
     clearTimeout(this.bubbleTimers.get(el));
-    const seconds = typeof id === 'string' ? npcBubbleSeconds(text) : BUBBLE_SECONDS;
     this.bubbleTimers.set(el, window.setTimeout(() => (el.hidden = true), seconds * 1000));
   }
 
@@ -11537,6 +11546,7 @@ export class CityScene {
     const now = performance.now() / 1000;
     const left = this.ammo[gun] ?? 0;
     const wand = cityRuntime.theme.wand && gun === 'pistol'; // S229 魔杖：不用子彈、判定照手槍，飛出去的是魔法
+    const cee = wand && spell?.kind === 'cee'; // 變身（C）只找打到誰，不傷人、不嚇人、不算犯罪（原本先被當手槍打倒居民，變身就找不到人）
     if (!this.canShoot() || (left <= 0 && !wand) || this.reloading || now - this.attackAt < WEAPONS[gun].cooldown) return;
     this.attackAt = now;
     if (this.avatar?.pose === 'shoot') this.avatar.actions.shoot.reset().play();
@@ -11545,7 +11555,7 @@ export class CityScene {
       this.throwGrenade(power);
       return this.spend(gun, left);
     }
-    this.resThreats.push({ x: this.eye.x, z: this.eye.z, r: SCARE.shot }); // 槍聲嚇到附近的居民（S53）
+    if (!cee) this.resThreats.push({ x: this.eye.x, z: this.eye.z, r: SCARE.shot }); // 槍聲嚇到附近的居民（S53）
     const { range } = WEAPONS[gun];
     const { origin, dir } = this.aimRay();
     const broomRiders = wand ? [...this.peers].flatMap(([id, p]) =>
@@ -11728,7 +11738,7 @@ export class CityScene {
     consider(this.rayFloor(origin, dir), 'ground', new THREE.Vector3(0, 1, 0));
     const hitBird = !!birdHit && gun !== 'rocket' && hit.dist === birdHit.dist;
     // 射擊鳥類不會被警方追究、不加通緝星號；其他街頭開槍照舊通緝
-    if (!this.rushHolding() && !hitBird) {
+    if (!this.rushHolding() && !hitBird && !cee) {
       this.crime(this.worldGeometry.suburbs && inSea(this.worldGeometry.suburbs, this.eye) ? 'seaAttack' : 'gunfire');
     }
     const k = kaijuId, r = rid, c = cid, pc = pcid; // 給 land 用（閉包裡要非 null 的值）
@@ -11754,7 +11764,7 @@ export class CityScene {
     this.flash.position.copy(this.muzzle());
     this.flash.visible = true;
     this.flashAge = 0;
-    if (wand) this.castSpell(spell ?? { kind: 'tap', stroke: [], power: 0, start: null }, this.muzzle(), end, dir, () => land.forEach((f) => f())); // S229 畫什麼飛什麼
+    if (wand) this.castSpell(spell ?? { kind: 'tap', stroke: [], power: 0, start: null }, this.muzzle(), end, dir, () => cee || land.forEach((f) => f())); // S229 畫什麼飛什麼
     else if (gun !== 'rocket') {
       const from = this.muzzle();
       this.addTracer(from, end, () => land.forEach((f) => f()), cityRuntime.theme.neon && (gun === 'pistol' || gun === 'sniper')); // AI 城的雷射手槍、磁軌砲是光束

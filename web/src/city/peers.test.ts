@@ -10,6 +10,13 @@ describe('parsePeer', () => {
     // 開小飛機（S40-3）：仰角、傾斜夾住，只算飛機的
     expect(parsePeer({ m: 'plane', x: 0, z: 0, h: 0, j: 20, pi: 0.3, ro: -9 }, 7)).toMatchObject({ mode: 'plane', jump: 20, pitch: 0.3, roll: -1.2 });
     expect(parsePeer({ m: 'walk', x: 0, z: 0, h: 0, pi: 0.3 }, 7)).toMatchObject({ pitch: 0 });
+  });
+
+  it('變身（S229 C）：dg 名字、di 變成的玩家連線編號；di 要配 dg、非負整數才收', () => {
+    expect(parsePeer({ m: 'walk', x: 0, z: 0, h: 0, dg: '小明', di: 3 }, 7)).toMatchObject({ disguise: '小明', disguiseOf: 3 });
+    expect(parsePeer({ m: 'walk', x: 0, z: 0, h: 0, dg: '', di: 3 }, 7)).toMatchObject({ disguise: '', disguiseOf: 3 });
+    expect(parsePeer({ m: 'walk', x: 0, z: 0, h: 0, di: 3 }, 7)?.disguiseOf).toBeUndefined();
+    for (const di of [-1, 1.5, '3', null]) expect(parsePeer({ m: 'walk', x: 0, z: 0, h: 0, dg: '小明', di }, 7)?.disguiseOf).toBeUndefined();
     // 鉤索噴瓦斯 og：只收走路時的 1、2
     expect(parsePeer({ m: 'walk', x: 0, z: 0, h: 0, og: 2 }, 7)?.gas).toBe(2);
     expect(parsePeer({ m: 'walk', x: 0, z: 0, h: 0, og: 5 }, 7)?.gas).toBeUndefined();
