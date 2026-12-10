@@ -242,6 +242,7 @@ import { TRACK_ROAD_W, type TrackKind } from './raceTrack';
 const TRACK_CARS = 2; // 賽道入口停車場（S134）：前兩格停跑車（updateLots 補），後兩格是機車停車點（bikes）
 const TITAN_GONE_MS = 1500; // 巨人變身的音樂（S188）：別人的巨人一時沒收到狀態多久才算消失（毫秒）
 import { inPolygon, roadDist, siteToWorld, underLowDeck } from './suburbs';
+import { pullBack } from './newcomer';
 import { FOREST_DEPTH, nearCoach, nearSchool, SCHOOL_HALF, titanWallFor, WALL_GAP, wallBoxes as titanWallBoxes, type TitanWall } from './titanWall';
 import { makeTitanWall, setGateState, stepGates, type GateState } from './titanWallModel';
 import { createRaid, GATE_HP, openRaidGate, SMALL_SCALE, packRaid, parseRaid, raidAttackHits, raidFromView, raidOfPeer, raidPeerId, raidSpawns, hitRaidTitan, stepRaid, stompedBy, SMASH_HURT_R, STRIKE_R, VENT_R, type Raid, type RaidAttack, type RaidView, type RaidWire } from './titanRaid';
@@ -2333,6 +2334,8 @@ export class CityScene {
   private kaijuKit: KaijuKit | null = null;
   private titanKit: KaijuKit | null = null; // 巨人（S188）：市民模型放大
   // 鉤索裝置（S188）：城裡有別人變成巨人時，武器換成刀、右鍵射釘擺盪（odm.ts）；odm 不是 null 就是在空中（或站在屋頂上等下一次射釘）
+  private stayIn: string | null = null; // 新人村（S247）：還沒結業的新人出城被擋時講的話（還差哪幾課）；null 是放行
+  private stayInSaid = 0; // 拉回城裡的話多久講一次
   private odm: { vel: THREE.Vector3; anchor: THREE.Vector3 | null; rope: number; on: { id: number; off: THREE.Vector3 } | null} | null = null;
   private odmPrevWeapon: Weapon | null = null; // 換成刀之前拿的武器，巨人不見了換回來
   private odmFx: { rope: THREE.Mesh; tip: THREE.Mesh; aim: THREE.Mesh; napes: THREE.Mesh[]; blades: THREE.Group[]; aimAt: number } | null = null; // 繩子、釘點、落點提示、後頸標記、雙刀
@@ -21287,6 +21290,7 @@ export class CityScene {
     if (this.paused || !this.events.flight) return false;
     const departure = this.nearMagicPortal() ? 'portal' : this.nearCoach() ? 'coach' : this.nearGate() ? 'airport' : null;
     if (!departure) return false;
+    if (this.stayIn) { this.say(null, this.stayIn); return true; }
     this.stopAiming(); this.keys.clear(); this.look.unlock();
     this.events.flight(departure);
     return true;
@@ -21302,9 +21306,30 @@ export class CityScene {
   }
 
   // 門口按 E 開城門（S236）：主機直接開，不是主機送 gate 事件請主機開（攻城巨人在門外時主機不開，提示一下）
+  /** 新人村（S247，CityView 照 /me 給）：text 是擋下時講的話，null 放行 */
+  setStayIn(text: string | null) { this.stayIn = text; }
+
+  /** 還沒結業的新人跑到牆上、門洞或牆外（鉤索翻牆、跟著別人穿過開著的門、騎馬）：牆頂瞭望兵把人拉回城裡 */
+  private keepNewcomerIn() {
+    if (!this.stayIn || !this.titanWall || this.mode !== 'walk' || this.dead !== null || this.inVehicle) return;
+    const p = pullBack(this.titanWall, this.eye);
+    if (!p) return;
+    if (this.odm) this.dropOdm();
+    this.jumpY = this.jumpV = 0;
+    if (this.driving) this.driving.state = { ...this.driving.state, speed: 0 };
+    this.eye.set(p.x, this.world.groundAt(p, 0) + EYE_HEIGHT, p.z);
+    this.settle();
+    const now = performance.now();
+    if (now - this.stayInSaid > 4000) {
+      this.stayInSaid = now;
+      this.say(null, `瞭望兵把你拉回城裡了。${this.stayIn}`);
+    }
+  }
+
   private openCityGate() {
     const i = this.nearCityGate();
     if (this.paused || i === null) return false;
+    if (this.stayIn) { this.say(null, this.stayIn); return true; }
     if (!this.trafficHost) this.trafficEvents.push({ k: 'gate', i });
     else if (!this.raid || !openRaidGate(this.raid, i, this.titanWall!)) this.say(null, '巨人就在門外，開不了！');
     else this.refreshRaidView(this.raid);
@@ -27726,6 +27751,7 @@ export class CityScene {
     this.fadeTracers(dt);
     if (this.npc) this.stepNpc(dt);
     if (cityRuntime.theme.walled && PLAY && this.titanWall && this.layout) this.updateRaid(dt);
+    this.keepNewcomerIn();
     this.updateLock(dt);
     this.updateEffects(dt);
     this.updateReapers();

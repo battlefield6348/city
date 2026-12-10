@@ -94,7 +94,7 @@ import type { TrackKind } from '@/city/raceTrack';
 import { useCityRace } from '@/city/useCityRace';
 import { layoutCity, type Building } from '@/city/layout';
 import { cityTeamFromQuery, resolveTeamCity, teamIssues } from '@/city/teamCity';
-import { cityFor, missingLessons } from '@/city/newcomer';
+import { canLeave, cityFor, missingLessons } from '@/city/newcomer';
 import { getMyTraining, type Training } from '@/api/lab';
 import { lessonById } from '@/lab/lessons';
 import { CITY_THEMES, type CityTheme } from '@/city/cityThemes';
@@ -1197,10 +1197,24 @@ watch(labOpen, async (on) => {
   schoolOpen.value = false;
   if (auth.user?.role !== 'newcomer') return;
   const t = await getMyTraining().catch(() => null);
-  if (!t?.graduated) return;
+  if (t) training.value = t;
+  if (!t?.graduated) return updateStayIn();
   await auth.refreshUser();
   message.success('恭喜結業！城門、驛馬車站都能出去了');
 });
+// 出城限制（S247-3）：還沒結業的新人開城門、搭驛馬車、翻牆都被擋，場景講這句（列出還差的課）
+function stayInText(t: Training | null) {
+  const left = t ? missingLessons(t).map((id) => lessonById(id)?.title.split('：')[0] ?? id) : [];
+  return `還沒結業，出不了城${left.length ? `，還差：${left.join('、')}` : ''}（北門旁的訓練所按 E 上課）`;
+}
+function updateStayIn() {
+  scene.value?.setStayIn(canLeave(auth.user) ? null : stayInText(training.value));
+}
+watch([scene, () => auth.user?.role], async ([sc]) => {
+  if (!sc) return;
+  if (!canLeave(auth.user) && !training.value) training.value = await getMyTraining().catch(() => null);
+  updateStayIn();
+}, { immediate: true });
 const guildOpen = ref(false);
 const ps6Open = ref(false);
 const workOpen = ref(false);

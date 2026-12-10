@@ -251,6 +251,6 @@ CityView 載入時 `loadRebuilds`（`GET /api/city/rebuilds`，`parseRebuilds`�
 
 - S229 噬光幽影：`CityView` 收場景 `redStars`（給 `CityWanted` 的 `red`，通緝星後面的紅星）與 `chill`（`.wraith-chill` 全畫面四周結霜，`opacity` 照它、只在走路時顯示）。
 
-- S247 新人村：`CityView` 掛載時先抓 `/teams`，登入者是新人先 `auth.refreshUser()`，`cityFor` 算出的城市跟網址的 `cityTeam` 不同就 `window.location.replace` 到 `?team=`（主題是編譯期常數，要整頁載入）；場景 `school` 事件走 `openSchool`：同一個 `.city-lab` 疊層、上面多一排 `school-bar`（`city-school`，`GET /me/training` 的必修課，點了換課；開啟時跳到第一門還沒完成的課），關掉時新人重查一次，結業了就 `refreshUser` 並恭喜；提示文字 `school`。
+- S247 新人村：`CityView` 掛載時先抓 `/teams`，登入者是新人先 `auth.refreshUser()`，`cityFor` 算出的城市跟網址的 `cityTeam` 不同就 `window.location.replace` 到 `?team=`（主題是編譯期常數，要整頁載入）；場景 `school` 事件走 `openSchool`：同一個 `.city-lab` 疊層、上面多一排 `school-bar`（`city-school`，`GET /me/training` 的必修課，點了換課；開啟時跳到第一門還沒完成的課），關掉時新人重查一次，結業了就 `refreshUser` 並恭喜；提示文字 `school`。 S247-3：`updateStayIn` 照 `canLeave(auth.user)` 給 `scene.setStayIn`（`stayInText`：還差的課取 `lessonById` 標題冒號前那段），watch `[scene, 角色]`（immediate；新人且還沒抓過時先 `getMyTraining`），訓練所關掉沒結業也重算一次。
 
 - S246 新人：`MembersView` 角色多「新人」（`ROLE_LABELS`／`ROLE_TAG_TYPES` 綠色），選了才出現職類下拉（`member-track`，`TRACK_LABELS`：前端／後端／App／維運／UIUX／AI）；清單角色欄新人寫「新人・職類」（`roleText`）；職類只在角色是新人時送（空字串清掉），改回成員時不送、後端保留原本的職類；新增時直接帶 `track`。
