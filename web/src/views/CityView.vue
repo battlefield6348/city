@@ -3211,7 +3211,7 @@ onBeforeUnmount(offChange);
   background: #8a6cff;
   transition: width 0.15s;
 }
-.weapon-label--wand {
+.weapon-label.weapon-label--wand { /* 要比後面的 .weapon-label 優先，不然壓到魔力條 */
   bottom: 48px;
 }
 /* 手上的槍與子彈：血條上方 */
