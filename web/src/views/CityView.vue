@@ -94,6 +94,9 @@ import type { TrackKind } from '@/city/raceTrack';
 import { useCityRace } from '@/city/useCityRace';
 import { layoutCity, type Building } from '@/city/layout';
 import { cityTeamFromQuery, resolveTeamCity, teamIssues } from '@/city/teamCity';
+import { cityFor, missingLessons } from '@/city/newcomer';
+import { getMyTraining, type Training } from '@/api/lab';
+import { lessonById } from '@/lab/lessons';
 import { CITY_THEMES, type CityTheme } from '@/city/cityThemes';
 import { CYBER_LABELS } from '@/city/cyberArms';
 import { MUSOU_CHARGE, MUSOU_SECONDS } from '@/city/magicGuards';
@@ -571,6 +574,7 @@ const CAR_HINT_TEXT: Record<NonNullable<CarHint>, string> = {
   gossip: '山頂傳聞板 · 按 E 看傳聞／留紙條',
   civic: '市政大樓大門口 · 按 E 進去看看',
   lab: '高級實驗室 · 按 E 進入課程',
+  school: '訓練所 · 按 E 上必修課',
   terminal: '機場航廈 · 按 E 選航線（景點、其他團隊城市）',
   coach: '驛馬車站 · 按 E 搭車前往其他團隊的城市',
   'magic-portal': '魔法傳送門 · 按 E 選擇目的地',
@@ -784,6 +788,13 @@ onMounted(async () => {
   // 團隊城市主題（S225）：著色器在建場景後編譯，所以先讀到這座城市的主題；讀不到照一般主題
   const teams = await api<Team[]>('GET', '/teams').catch(() => [] as Team[]);
   if (!host.value) return; // 等 /teams 時離開了頁面
+  // 新人村（S247）：還沒結業的新人一律去新人村；先重抓 /me（可能剛在別的分頁結業）
+  if (auth.user?.role === 'newcomer') await auth.refreshUser();
+  const target = cityFor(auth.user, teams, cityTeam);
+  if (target !== cityTeam) {
+    window.location.replace(router.resolve({ name: route.name ?? 'city', params: route.params, query: { ...route.query, team: String(target ?? 0) } }).href);
+    return;
+  }
   const { theme: selectedTheme, aiCityTeamId } = resolveTeamCity(teams, cityTeam);
   aiCityTeamIdRef.value = aiCityTeamId;
   cityTheme.value = selectedTheme;
@@ -826,6 +837,7 @@ onMounted(async () => {
     gossip: () => { gossipOpen.value = true; },
     civic: () => { civicOpen.value = true; },
     lab: () => { labOpen.value = true; },
+    school: () => void openSchool(),
     flight: (departure) => { flightDeparture.value = departure; flightOpen.value = true; },
     ps6: () => { ps6Open.value = true; },
     work: () => { workOpen.value = true; },
@@ -1171,6 +1183,24 @@ const flightOpen = ref(false); // 機場景點航線（S205）
 const flightDeparture = ref<CityDeparture>('airport');
 watch(flightOpen, (on) => scene.value?.setSuspended(on)); // 搭機時城市整個停掉，下飛機接著跑、人還在航廈入口
 const labAt = ref({ lesson: 'http', step: 0 });
+// 新人村訓練所（S247）：同一個課程疊層，上面多一排自己的必修；關掉時重查，剛結業就重抓 /me 並恭喜
+const schoolOpen = ref(false);
+const training = ref<Training | null>(null);
+async function openSchool() {
+  schoolOpen.value = labOpen.value = true;
+  training.value = await getMyTraining().catch(() => null);
+  const missing = training.value ? missingLessons(training.value) : [];
+  if (missing.length && !missing.includes(labAt.value.lesson)) labAt.value = { lesson: missing[0]!, step: 0 };
+}
+watch(labOpen, async (on) => {
+  if (on || !schoolOpen.value) return;
+  schoolOpen.value = false;
+  if (auth.user?.role !== 'newcomer') return;
+  const t = await getMyTraining().catch(() => null);
+  if (!t?.graduated) return;
+  await auth.refreshUser();
+  message.success('恭喜結業！城門、驛馬車站都能出去了');
+});
 const guildOpen = ref(false);
 const ps6Open = ref(false);
 const workOpen = ref(false);
@@ -2500,6 +2530,16 @@ onBeforeUnmount(offChange);
         <CityFlight v-if="flightOpen" :team="cityTeam" :departure="flightDeparture" :backdrop="(r, q, f) => scene?.flightBackdrop(r, q, f) ?? false" @close="flightOpen = false" />
         <div v-if="labOpen" class="city-lab" role="dialog" aria-label="實驗室課程" data-testid="city-lab">
           <button type="button" class="city-lab-close" aria-label="離開實驗室" @click="labOpen = false">✕ 離開實驗室（Esc）</button>
+          <div v-if="schoolOpen" class="school-bar" data-testid="city-school">
+            <strong>訓練所 · 必修課</strong>
+            <span v-if="!training" class="school-note">讀不到必修進度</span>
+            <template v-else>
+              <span class="school-note">{{ training.newcomer ? '全部完成就結業，可以出城' : '你不是新人，可以自由出城；課程照樣能看' }}</span>
+              <button v-for="l in training.lessons" :key="l.lesson" type="button" class="school-lesson" :class="{ done: l.complete, on: l.lesson === labAt.lesson }" @click="labAt = { lesson: l.lesson, step: 0 }">
+                {{ l.complete ? '✓' : '○' }} {{ lessonById(l.lesson)?.title ?? l.lesson }}<template v-if="l.need"> · 練習 {{ l.solved }}/{{ l.need }}</template>
+              </button>
+            </template>
+          </div>
           <LabCourse :lesson-id="labAt.lesson" :step="labAt.step" @go="(lesson, step) => (labAt = { lesson, step })" />
         </div>
         <CityPs6Modal
@@ -2821,7 +2861,12 @@ onBeforeUnmount(offChange);
 
 <style scoped>
 .city-lab { position: absolute; inset: 0; z-index: 40; overflow: auto; background: var(--iini-page); }
-.city-lab-close { position: absolute; top: 14px; right: 18px; z-index: 1; border: 1px solid var(--iini-border); background: var(--iini-card); color: var(--iini-text-strong); border-radius: 8px; padding: 6px 12px; cursor: pointer; font: inherit; }
+.school-bar { position: sticky; top: 0; z-index: 1; display: flex; flex-wrap: wrap; align-items: center; gap: 6px 10px; padding: 10px 200px 10px 18px; background: var(--iini-card); border-bottom: 1px solid var(--iini-border); color: var(--iini-text-strong); }
+.school-note { color: var(--iini-text-muted); font-size: 13px; }
+.school-lesson { border: 1px solid var(--iini-border); background: var(--iini-sunken); color: var(--iini-text-strong); border-radius: 999px; padding: 3px 10px; cursor: pointer; font: inherit; font-size: 13px; }
+.school-lesson.done { color: var(--iini-accent); }
+.school-lesson.on { border-color: var(--iini-accent); }
+.city-lab-close { position: absolute; top: 14px; right: 18px; z-index: 2; border: 1px solid var(--iini-border); background: var(--iini-card); color: var(--iini-text-strong); border-radius: 8px; padding: 6px 12px; cursor: pointer; font: inherit; }
 .city-lab :deep(.lab) { min-height: 100%; padding-top: 52px; }
 .swim-status { position: absolute; bottom: 100px; left: 50%; transform: translateX(-50%); z-index: 4; width: max-content; max-width: calc(100% - 32px); padding: 8px 14px; border: 1px solid #8ed5e2; border-radius: 8px; background: #11384deb; color: #ecfaff; text-align: center; pointer-events: none; font-size: 13px; }
 .swim-danger { border-color: #ff9975; background: #512a22ed; }

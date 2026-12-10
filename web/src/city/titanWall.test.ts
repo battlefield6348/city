@@ -3,7 +3,7 @@ import { describe, expect, it } from 'vitest';
 import { layoutCity } from './layout';
 import { suburbsFor } from './suburbs';
 import { walkBounds, type Box, type Point } from './walk';
-import { COACH_R, ENCLOSE_PAD, FOREST_DEPTH, GATE_W, nearCoach, titanWallFor, WALL_GAP, wallBoxes, WALL_H } from './titanWall';
+import { COACH_R, ENCLOSE_PAD, FOREST_DEPTH, GATE_W, nearCoach, nearSchool, titanWallFor, WALL_GAP, wallBoxes, WALL_H } from './titanWall';
 import type { IssueSummary } from '@/api/issues';
 
 function issue(n: number): IssueSummary {
@@ -76,6 +76,18 @@ describe('巨人城的城牆（S231）', () => {
       const g = w.gates.find((q) => q.side === c.side)!;
       // 離出城道路中心線夠遠（路寬 2.2）
       expect(Math.abs((c.at.x - g.at.x) * g.out.z - (c.at.z - g.at.z) * g.out.x)).toBeGreaterThan(2.5);
+    });
+
+    it(`${n} 棟：新人村訓練所在北門內側、不壓城市、牆與出城道路（S247）`, () => {
+      const { at, hall } = w.school;
+      const overlap = (a: Box, b: Box) => a.minX < b.maxX && a.maxX > b.minX && a.minZ < b.maxZ && a.maxZ > b.minZ;
+      expect(inBox(w.line, at)).toBe(true);
+      expect(overlap(hall, city)).toBe(false);
+      expect(ground.some((b) => overlap(b, hall) || inBox(b, at))).toBe(false);
+      expect(nearSchool(w, at)).toBe(true);
+      expect(nearSchool(w, { x: at.x + COACH_R + 2, z: at.z })).toBe(false);
+      const g = w.gates.find((q) => q.side === 'n')!;
+      expect(Math.abs(at.x - g.at.x)).toBeGreaterThan(2.5);
     });
   }
 

@@ -22,7 +22,7 @@ describe('新人村（S247）', () => {
     expect(cityFor(rookie, teams, 1)).toBe(4);
     expect(cityFor(rookie, teams, null)).toBe(4);
     expect(cityFor(vet, teams, 2)).toBe(2);
-    expect(cityFor({ role: 'member', team_id: 1 }, teams, 4)).toBe(4); // 老員工可以參觀新人村
+    expect(cityFor({ role: 'member' as const }, teams, 4)).toBe(4); // 老員工可以參觀新人村
     expect(cityFor(rookie, [{ id: 1, theme: 'default' }], 1)).toBe(1); // 沒有新人村就不擋
   });
 
