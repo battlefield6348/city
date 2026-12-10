@@ -319,6 +319,10 @@
 | S243 | Backlog 區塊全選與懸浮批次操作列 | 已實作並以 Chromium 驗證 | — | 各區塊可全選，勾選後在底部批次操作，Sprint 選單標示進行中 | `2138acd3` 起 |
 | S244 | 魔法學院城交通與空戰 | 已實作，待遊玩驗收 | S229 | 移除現代交通，加入傳送門、飛天掃把、魔法兵空戰及建築倒塌復原 | `502a9e9e` 起 |
 | S245 | 留言點了就編輯、複製留言連結 | IN_PROGRESS（待使用者檢查） | S241 | 自己的留言點內容就進編輯（點連結、附件、選取文字不算）；每則留言「複製連結」（`/issues/<單號>/full?comment=<id>`，打開捲到那則並框起來，檢視者也能複製）；指南影響：已更新 `guide/articles.ts` 常見問題（點描述／留言即編輯、新增「怎麼把某則留言傳給別人？」） | `5d3c3a0` 起 |
+| S246 | 新人角色與結業規則 | TODO | — | 管理員在成員管理把人設成角色「新人」並選職類；curl `GET /api/me/training` 看到必修課與進度；必修全完成（看完＋有練習的全對）後角色自動變 member、記 `graduated_at` | |
+| S247 | 新人村訓練所與出牆限制 | TODO | S246 | 新人進城市一律到新人村（主題巨人、id 最小的團隊）；城內訓練所按 E 上課；沒結業開城門、驛馬車站、鉤索翻牆都被擋並列出還差的課；結業後放行、回原本團隊城市 | |
+| S248 | 新人村牆外海岸與海 | TODO | S247 | 巨人城森林外面看得到沙灘、海、碼頭與船（截圖） | |
+| S249 | 渡海到其他城市 | TODO | S248 | 碼頭按 E 選目的地，船出港約 10 秒後讀取並整頁載入那座城市；沒結業的新人上不了船 | |
 
 ## 段落與小任務
 
@@ -3673,3 +3677,43 @@ headless（SwiftShader）基準：3D 城中心 4.5 FPS（每格 209 ms，其中 
 - 「複製連結」放每則留言右上角，所有人（含檢視者）都看得到；網址用完整頁 `issue-full` 加 `?comment=<id>`，跟工單單號的複製連結同一種頁面。`CommentThread` 載入留言後、或 query 變了，找到那則就 `scrollIntoView` 並加 `linked` 框線；找不到（刪掉了）就只開工單。
 - 沒做：@ 標記通知點了直接跳到留言（通知目前只帶單號）。
 
+
+### S246～S249 新人村（2026-12-10 規劃）
+
+- 需求（使用者 2026-12-10）：把巨人城改成給新人用的新人村；新人（前端、後端、App、維運、UIUX、AI）要通過教學或課程才能離開城牆，出牆後發現海、海對面的其他城市，像離開新手村。
+- 決策（使用者 2026-12-10）：
+  - 成員管理的角色多一個「新人」；管理員建一個主題選巨人城的新人團隊（線上的「巨人測試」改名即可，不寫自動建立）；新人進城市一律進新人村＝主題為 `titan` 的團隊（多個取 id 最小）；結業後回自己原本的團隊城市（新人的 `team_id` 照填原本團隊）。
+  - 必修課先用現有的課把概念做出來，實際課程與教學內容之後跟團隊討論再調整：共同必修 Scrum（`scrum`）、Git（`git-rebase`）、網域與存取（`http`）；後端加 `sql`、`load-balance`；前端加 `nginx`；維運加 `load-balance`、`nginx`；AI 加第六章 AI 技術；App、UIUX 暫時只有共同必修。必修表寫在後端程式裡。
+  - 結業：每門必修看完、有練習的課練習全對，達成自動結業（角色改 member）；管理員手動把角色改成 member 也算結業。「看完」是前端回報的（信任制）。
+  - 渡海：碼頭按 E 選目的地，船出港約 10 秒、讀取畫面、整頁重新載入（S225 換城方式），不做橫越整片海的航行。
+- 假設（使用者 2026-12-10 同意）：攻城巨人保留；老員工可參觀新人村、進出不受限；鉤索翻牆時牆頂瞭望兵把沒結業的人拉回城內；新人權限同 member（後端權限判斷都是「是不是 admin／viewer」）；新手指南把新人當 member 看。
+
+#### S246 新人角色與結業規則
+
+- **S246-1** 角色與職類：`api/internal/user/user.go` 加 `RoleNewcomer`、`Track`（`frontend`／`backend`／`app`／`ops`／`uiux`／`ai`）、`GraduatedAt`；migration `users.track`、`users.graduated_at`；`api/internal/user/training.go` 職類必修表（課 id 對 `web/src/lab/lessons.ts`，第六章用 `ai-` 開頭的課）與 `Training(user, progress)` 純函式。驗證：先寫失敗的 Go 測試（`newcomer` 存得進去、職類只接受六種、必修沒完成不結業、練習沒全對不結業、全完成結業、非新人不受影響），`cd api && go test ./internal/user/`。commit `feat: 新增新人角色與職類必修表（S246-1）`
+- **S246-2** 結業 API：`GET /api/me/training`（必修課、各課看完／練習、是否結業）；`PUT /api/lab/progress/:lesson` 合併後檢查，新人全完成就改 member、記 `graduated_at`；管理員 PATCH 角色從新人改 member 也記結業。驗證：先寫失敗的測試（`labprogress` 或 `user` 套件：最後一課完成後角色變 member）；`go test ./...`；`docker compose up -d --build api` 後 curl 走一次。commit `feat: 新人完成必修自動結業（S246-2）`
+- **S246-3** 成員管理與文件：`web/src/views/MembersView.vue` 角色選單加「新人」、選了出現職類；`web/src/api/types.ts`；新手指南 `stepsForRole`／`roles` 把 `newcomer` 當 `member`；`docs/api.md` 補角色與 `/me/training`；跑 `node tools/check-guide-impact.mjs --base <起點>`。驗證：`cd web && npm test && npm run build`；Chromium 在成員管理設新人與職類、`docker compose logs api` 看到 PATCH。commit `feat: 成員管理可設新人與職類（S246-3）`
+
+#### S247 新人村訓練所與出牆限制
+
+- **S247-1** 規則：`web/src/city/newcomer.ts` 純函式（`newcomerCity(teams)` 找新人村、`cityFor(user, teams, wanted)` 新人結業前一律回新人村、`canLeave(user)`、`missingLessons(training)`）。驗證：先寫失敗的 `newcomer.test.ts`；`npm test -- newcomer`。commit `feat: 新人村出城規則（S247-1）`
+- **S247-2** 訓練所與導城：巨人城城內蓋訓練所（Fantasy Town Kit 零件拼），按 E 開 `LabCourse` 並列出自己的必修與進度；`CityView` 新人進城導到新人村（`?team=` 換掉）。驗證：build＋Chromium 新人帳號進 `/city` 落在新人村、訓練所按 E 開課程截圖。commit `feat: 新人村訓練所與新人導城（S247-2）`
+- **S247-3** 出牆限制：城門按 E、驛馬車站、鉤索釘到牆外或牆頂時，沒結業就擋下並提示還差哪幾課（翻牆被瞭望兵拉回城內）；結業後照舊。驗證：build＋Chromium 新人帳號試三種出城都被擋、改 member 後都能出。commit `feat: 新人結業前出不了城（S247-3）`
+
+#### S248 新人村牆外海岸與海
+
+- 開工前提：讀 `beach.ts`、`seaLayout.ts`、`beachModel.ts`，確認能不能照巨人城的城牆與森林重用（巨人城沒有外環景點）。
+- **S248-1** 海岸配置：`web/src/city/titanShore.ts` 純函式（森林外圍一側是沙灘與海、碼頭位置、船停靠點）。驗證：先寫失敗的 `titanShore.test.ts`（海在森林外、碼頭不壓到路、碼頭連到出城的路）。commit `feat: 新人村海岸配置（S248-1）`
+- **S248-2** 場景：畫沙灘、海面、木碼頭與帆船（沿用海面著色器，帆船用現有或 CC0 模型），走得到碼頭。驗證：build＋Chromium 截圖海岸、碼頭。commit `feat: 新人村牆外的海與碼頭（S248-2）`
+
+#### S249 渡海到其他城市
+
+- **S249-1** 渡海選單：碼頭按 E 開目的地選單（`CityFlight.vue` 換城清單沿用，排除自己所在城市；新人沒結業上不了船）。驗證：先寫失敗的測試（目的地清單排除自己這座城）；`npm test`。commit `feat: 碼頭渡海選單（S249-1）`
+- **S249-2** 出港與換城：選了船出港約 10 秒（鏡頭跟船、海面）、讀取畫面、整頁載入目標城市。驗證：build＋Chromium 結業帳號從碼頭到別的城市截圖。commit `feat: 搭船出港前往其他城市（S249-2）`
+
+#### S246～S249 要新增的測試（使用者 2026-12-10 批准）
+
+- Go：角色 `newcomer` 存得進去、職類只接受六種、必修沒完成不結業、有練習的課練習沒全對不結業、全完成自動變 member 並記結業時間、非新人不受影響
+- `newcomer.test.ts`（`canLeave` 等）：新人擋城門、驛馬車站、翻牆；結業後與非新人放行
+- `titanShore.test.ts`：海在森林外、碼頭不壓到路
+- 渡海選單：排除自己所在城市
