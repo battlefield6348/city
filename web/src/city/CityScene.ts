@@ -21272,7 +21272,7 @@ export class CityScene {
   /** 新人村碼頭的渡船售票處（S249，棧板上靠岸那頭）：只有巨人城有 */
   private nearFerry() {
     const pier = this.worldGeometry.pier;
-    if (!this.titanWall || !pier || this.mode !== 'walk' || this.driving || this.inVehicle || this.boating || this.flight || this.tower || this.dead !== null) return false;
+    if (!this.titanWall || !pier || this.mode !== 'walk' || this.driving || this.inVehicle || this.flight || this.tower || this.dead !== null) return false;
     return onPier(pier, this.eye) && nearFerry(pier, this.eye);
   }
 
@@ -21292,14 +21292,14 @@ export class CityScene {
   private stepSail(dt: number) {
     const sl = this.sailing!;
     const pier = this.worldGeometry.pier;
-    if (!pier) { dropModel(this.scene, sl.view.obj); this.sailing = null; return; } // 重建後碼頭不見了：留在原地
     sl.t += dt;
-    const p = sailPose(pier, sl.t);
-    placeBoatView(sl.view, p, Date.now() / 1000);
-    this.followHeli({ ...p, y: SEA_Y + 0.3 }, dt, BOAT_CAM.cruiser);
+    if (pier) { // 重建後碼頭不見了：不畫船，時間到照樣換城（已經選好目的地）
+      const p = sailPose(pier, sl.t);
+      placeBoatView(sl.view, p, Date.now() / 1000);
+      this.followHeli({ ...p, y: SEA_Y + 0.3 }, dt, BOAT_CAM.cruiser);
+    }
     if (sl.t >= SAIL_SECONDS && sl.done) { const done = sl.done; sl.done = null; done(); }
   }
-
 
   /** 站在新人村訓練所門口（S247）。 */
   private nearSchool() {
@@ -21468,6 +21468,7 @@ export class CityScene {
     }
     // 搭升降平台中（S222）：只收 Q（回俯瞰）；下車、跳、開槍都等到了再說（搭到一半下車，車停的層會是半空中的小數，主機一送整包車流都不收）
     if (this.lift && e.code !== 'KeyQ') { e.preventDefault(); return; }
+    if (this.sailing) { e.preventDefault(); return; } // 渡船出港中（S249）：等換城，按鍵都不理
     if(this.hopRiding&&e.code!=='KeyT'&&e.code!=='Escape'){e.preventDefault();return;}
     // 擺盪重蓋（S189）：空白鍵鬆鉤、Esc 放棄，其他鍵不理
     if (this.rebuildPlay) {
