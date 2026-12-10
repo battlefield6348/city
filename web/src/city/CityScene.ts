@@ -8262,7 +8262,7 @@ export class CityScene {
 
   private updateSeaLife(dt:number) {
     const b=this.worldGeometry.suburbs?.beach,area=this.world.walkArea;
-    if(!PLAY||!b||!area)return;
+    if(!PLAY||!b||!area||cityRuntime.theme.walled)return; // 巨人城（新人村）海上沒有海怪：沒有海軍、軍艦可打（2026-12-10 使用者決定關掉）
     if(!this.seaLife){
       this.seaLife=new SeaLife(this.container,e=>this.seaAction(e),(name,killer)=>this.events.seaDefeated?.(name,killer),kind=>{if(this.nearBeach&&!this.covered)this.events.seaSound?.(kind);},(kind,monster)=>{if(this.nearBeach&&!this.covered)this.events.seaAlert?.(kind,monster);});
       this.scene.add(this.seaLife.root);
