@@ -8,6 +8,16 @@ export const GUARD_SPAWN_EVERY = 1.2; // 不夠人時隔幾秒補一個（一個
 export const GUARD_SPAWN_MIN = 6; // 現身離你多遠（視線外優先）
 export const GUARD_SPAWN_MAX = 12;
 export const GUARD_PORTAL_SECONDS = 1.4; // 傳送光圈留多久
+export const MUSOU_CHARGE = 5;
+export const MUSOU_SECONDS = 8;
+// 守護靈衝鋒：按住左鍵每 MUSOU_OWL_INTERVAL 放一隻，自己追最近的魔法兵、撞倒一個轉向 MUSOU_OWL_CHAIN 內下一個，每個打 MUSOU_OWL_DAMAGE（一般魔法兵一下倒）
+export const MUSOU_OWL_INTERVAL = 0.6;
+export const MUSOU_OWL_RANGE = 30; // 一隻總共飛多遠（追著轉彎會比直線多）
+export const MUSOU_OWL_CHAIN = 10;
+export const MUSOU_OWL_SPEED = 16;
+export const MUSOU_OWL_RADIUS = 1.1;
+export const MUSOU_OWL_DAMAGE = 100;
+
 export const GUARD_CAST_INTERVAL = 1.9;
 export const GUARD_HIT_RADIUS = 0.27;
 export const guardHitChance = (distance: number, riding: boolean) =>

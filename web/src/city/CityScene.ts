@@ -1,8 +1,9 @@
 import { onHome } from './costco';
 import { HEAT_COOL, OVERHEAT_SECONDS, PLASMA_BLAST, heatUp, seekStep, smartAim } from './cyberArms';
 import { SpellFx, SpellInk } from './spellView'; // S229 魔杖
+import { GuardianCharge } from './guardianCharge'; // 召喚守護靈的衝鋒
 import { castOf, COOLDOWN, HEAL_AMOUNT, SHIELD_CENTER_Y, shieldEntry, spellDamage, MANA_MAX, MANA_IDLE, MANA_REFILL, BARRAGE_TICK, BARRAGE_RANGE, BARRAGE_DAMAGE, BARRAGE_FLUSH, BARRAGE_PER_TICK, barrageBeams, shieldCost, inkStep, inReach, isSelfSpell, MAX_SPELLS, packSpell, PUSH_SECONDS as SPELL_PUSH, pushDist, pushVector, spellRadius, SPELLS, spellSize, STUN_SECONDS as SPELL_STUN, type SpellKind, type SpellShot } from './spells/wandSpell';
-import { GUARD_BOLT, GUARD_CAST_INTERVAL, GUARD_HIT_RADIUS, GUARD_PORTAL_SECONDS, GUARD_SPAWN_EVERY, guardHitChance, guardsFor, guardSpawnSpot } from './magicGuards'; // S229 魔法衛兵
+import { GUARD_BOLT, GUARD_CAST_INTERVAL, GUARD_HIT_RADIUS, GUARD_PORTAL_SECONDS, GUARD_SPAWN_EVERY, MUSOU_CHARGE, MUSOU_OWL_DAMAGE, MUSOU_OWL_INTERVAL, MUSOU_OWL_RANGE, MUSOU_SECONDS, guardHitChance, guardsFor, guardSpawnSpot } from './magicGuards'; // S229 魔法衛兵
 import type { Point as InkPoint } from './spells/recognizer';
 import {IncidentOcclusion} from './hop/incidentOcclusion';
 import {driftTarget,incidentFrame} from './hop/presentation';
@@ -2272,6 +2273,12 @@ export class CityScene {
   private pointerAt: { x: number; y: number } | null = null;
   private held: Held | null = null;
   // S229 魔杖：畫符中（按住右鍵，累加滑鼠位移當畫筆）、2D 光痕、飛出去的魔法、自己剛放的（送給別人）、被定身／推飛的 NPC、自己被定身到幾點（performance 秒）
+  private guardKills = 0;
+  private guardian: GuardianCharge | null = null; // 召喚出去的守護靈（第一次放才建）
+  private nextMusouOwlAt = 0;
+  private musouCharge = 0;
+  private musouUntil = 0;
+  private musouSeconds = 0;
   private ink: { pts: InkPoint[]; pen: InkPoint; quat: THREE.Quaternion; at: number } | null = null;
   private spellReadyAt: Partial<Record<SpellKind, number>> = {}; // 有冷卻的招式（COOLDOWN）可以再放的時間（performance 秒）
   private shield: { until: number; r: number; follow: () => THREE.Vector3 } | null = null; // 自己的絕對防禦（盾牌，S229）
@@ -7592,6 +7599,7 @@ export class CityScene {
     this.events.kill(kill);
     this.dropOdm();
     this.dead = 0;
+    this.resetMusou();
     this.tumble = null;
     this.clearWanted(); // 死掉就不通緝了（S56）
     this.resetLoot(true); // 手上沒結帳的掉了，零元購來的也沒了（S160）
@@ -12297,6 +12305,15 @@ export class CityScene {
 
   // 每格：魔法飛行與特效、被推飛的 NPC 滑出去、被定身的 NPC 釘在原地（只在本機；居民的主機下一包會蓋過來）
   private updateSpells(dt: number) {
+    if (this.musouSeconds > 0) {
+      const left = Math.max(0, Math.ceil((this.musouUntil - performance.now()) / 1000));
+      if (left !== this.musouSeconds) {
+        this.musouSeconds = left;
+        this.events.musou?.(this.musouCharge, left);
+        if (!left) this.musouHealAll(); // 時間到（死亡清掉的不算）：血補滿
+      }
+    }
+    if (this.guardian || this.musouSeconds > 0) this.updateMusouOwls(dt);
     this.spellFx?.update(dt);
     this.healTags = this.healTags.filter((h) => {
       h.age += dt;
@@ -21383,6 +21400,10 @@ export class CityScene {
       this.toggleHomeCurtains();
       return;
     }
+    if (cityRuntime.theme.guards && e.code === 'KeyX' && !e.repeat && this.activateMusou()) {
+      e.preventDefault();
+      return;
+    }
     if (this.pigForm && e.code === 'KeyX') {
       e.preventDefault();
       this.keys.add('KeyX');
@@ -22111,6 +22132,68 @@ export class CityScene {
     return [...cops, ...guards];
   }
 
+  private activateMusou(): boolean {
+    if (this.musouCharge !== MUSOU_CHARGE || !this.canShoot()) return false;
+    this.musouCharge = 0;
+    this.musouUntil = performance.now() + MUSOU_SECONDS * 1000;
+    this.musouSeconds = MUSOU_SECONDS;
+    this.nextMusouOwlAt = 0;
+    this.events.musou?.(0, MUSOU_SECONDS);
+    const at = this.eye.clone().setY(this.feet());
+    const fx = (this.spellFx ??= new SpellFx(this.scene, this.glowMap));
+    fx.flash(at, 'tap', '#ffd481', 1.2);
+    playSpellSound('cast', 0.8);
+    return true;
+  }
+
+  /** 召喚守護靈時間結束：血補滿，腳下放一次治療光環。 */
+  private musouHealAll() {
+    if (this.dead !== null) return;
+    const before = this.hp;
+    this.hp = MAX_HP;
+    if (this.hp !== before) this.events.hp(this.hp, false);
+    const at = new THREE.Vector3(this.eye.x, this.feet(), this.eye.z);
+    this.healFx(at, 1.2);
+    if (this.hp !== before) this.healNumber(at, this.hp - before);
+  }
+
+  private resetMusou() {
+    if (this.guardKills) {
+      this.guardKills = 0;
+      this.events.guardKills?.(0);
+    }
+    if (!this.musouCharge && !this.musouSeconds) return;
+    this.musouCharge = this.musouUntil = this.musouSeconds = 0;
+    this.events.musou?.(0, 0);
+  }
+
+  /** 召喚守護靈：按住左鍵每 MUSOU_OWL_INTERVAL 從胸口往準心放一隻守護靈，沿路撞到的魔法兵各打一次。 */
+  private updateMusouOwls(dt: number) {
+    const now = performance.now() / 1000;
+    if (this.musouSeconds && now >= this.nextMusouOwlAt && this.firing && !this.ink && this.aiming() && this.canShoot()) {
+      const { origin, dir } = this.aimRay();
+      const wall = this.wallAlong(origin, dir, MUSOU_OWL_RANGE) ?? Infinity;
+      const aim = origin.clone().addScaledVector(dir, Math.min(MUSOU_OWL_RANGE, wall, this.rayFloor(origin, dir) ?? Infinity));
+      // 從胸口前方出發、飛向準心對到的那一點（第三人稱鏡頭在身後，照鏡頭方向直飛會偏）
+      const from = this.eye.clone().setY(this.eye.y - 0.15).addScaledVector(dir, 0.6);
+      const toward = aim.sub(from);
+      const fx = (this.spellFx ??= new SpellFx(this.scene, this.glowMap));
+      (this.guardian ??= new GuardianCharge(this.scene, this.magicKit?.owl ?? null, fx)).launch(from, toward.lengthSq() > 0.25 ? toward : dir, this.copTargets(), (a, d, far) => this.wallAlong(a, d, far)); // 自己追最近的魔法兵，沒有才往準心
+      this.nextMusouOwlAt = now + MUSOU_OWL_INTERVAL;
+      playSpellSound('cast', 0.7);
+    }
+    this.guardian?.update(dt, this.copTargets(), (id) => this.hitCop(id, MUSOU_OWL_DAMAGE), (p) => this.world.groundAt(p, p.y), (from, d, far) => this.wallAlong(from, d, far));
+  }
+
+  /** 從 from 沿 dir 走 far 內最先碰到的建築距離，沒碰到回 null。 */
+  private wallAlong(from: { x: number; y: number; z: number }, dir: { x: number; y: number; z: number }, far: number) {
+    this.raycaster.set(new THREE.Vector3(from.x, from.y, from.z), new THREE.Vector3(dir.x, dir.y, dir.z).normalize());
+    this.raycaster.far = far;
+    const hit = this.raycaster.intersectObjects(this.solidMeshes(), false)[0]?.distance ?? null;
+    this.raycaster.far = Infinity;
+    return hit;
+  }
+
   // 打到警察：扣血、倒地；每次都算攻擊警察（加星）
   // mine：自己打的（算犯罪）；別人打的照扣，不算自己犯罪
   private hitCop(id: number, damage: number, mine = true) {
@@ -22123,7 +22206,16 @@ export class CityScene {
     if (cop.hp <= 0) {
       Object.assign(cop, { hp: 0, state: 'down', t: 0 });
       if (cityRuntime.theme.guards) cop.drop = undefined;
-      if (mine) this.crime('police');
+      if (mine) {
+        this.crime('police');
+        if (cityRuntime.theme.guards && this.dead === null && this.mode === 'walk') {
+          this.events.guardKills?.(++this.guardKills);
+          if (performance.now() >= this.musouUntil && this.musouCharge < MUSOU_CHARGE) {
+            this.musouCharge++;
+            this.events.musou?.(this.musouCharge, 0);
+          }
+        }
+      }
     }
     this.resThreats.push({ x: cop.x, z: cop.z, r: SCARE.down });
   }
@@ -23141,6 +23233,7 @@ export class CityScene {
     for (const b of this.booms) dropModel(this.scene, b.group);
     for (const b of this.bolts) disposeBolt(b.group);
     this.bolts = [];
+    this.guardian?.dispose();
     this.spellFx?.dispose(); // S229
     this.spellInk?.dispose();
     for (const r of this.rockets) dropModel(this.scene, r.obj);
@@ -26113,7 +26206,7 @@ export class CityScene {
           this.cancelGrenade();
           if (this.aiming()) this.shoot('grenade', power);
         }
-      } else if (down) this.attack();
+      } else if (down && !this.musouSeconds) this.attack();
     } else if (button === 2 && this.odmGear()) {
       if (down) this.fireHook();
       else this.releaseHook();

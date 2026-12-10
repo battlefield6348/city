@@ -38,6 +38,8 @@ export interface LapTimer {
 }
 
 export interface CitySceneEvents {
+  guardKills?: (total: number) => void;
+  musou?: (charge: number, seconds: number) => void;
   spell?: (kind: SpellKind, cooldownLeft: number) => void;
   mana?: (percent: number, shield: boolean, barrage: boolean) => void; // 魔法城魔力（S229）
   combiner?: (view: { mine: Role | null; names: (string | null)[]; left: number | null; running: boolean; title: boolean }) => void; // 合體出擊報到名單與倒數（S207）
