@@ -1,4 +1,4 @@
-// 分享 04 Docker 的練習（S246，使用者 2026-12-10：練習題目也要做完）。問答只考觀念；終端機任務模擬 docker ps／logs／exec，
+// 分享 04 Docker 的練習（S246，使用者 2026-12-10：練習題目也要做完）。問答只考基礎觀念；終端機任務模擬 docker ps／logs／exec，
 // 照任務的 boxes（這台主機上有哪些容器、各自的狀態、log、檔案）產生輸出，不連真的 docker。輸出格式照 2026-12-10 本機 docker 28.4 實跑（ps 欄位節錄）。
 // 容器名字、映像檔都是虛構的；log 內容取自實跑（nginx 設定打錯字、admin-api 連不上 DB）。
 import type { Practice } from './practice';
@@ -95,43 +95,43 @@ const NGINX_BOOT = ['/docker-entrypoint.sh: Configuration complete; ready for st
 const webFiles = { '/usr/share/nginx/html/index.html': ['<!DOCTYPE html>'], '/usr/share/nginx/html/50x.html': ['<!DOCTYPE html>'], '/usr/share/nginx/html/favicon.ico': [''], '/usr/share/nginx/html/assets/index.js': [''] };
 const apiConfig = ['[server]', 'address = ":62003"', '', '[database.default]', 'link = "pgsql:test:test@tcp(postgres:5432)/test?sslmode=disable"', '', '[redis.default]', 'address = "redis:6379"'];
 
-// 問答只考觀念（看指令輸出才答得出來的放終端機任務），對象有非工程師，用課裡的比喻問
+// 問答只考觀念（看指令輸出才答得出來的放終端機任務）；對象有非工程師，白話問、不考 Dockerfile（使用者 2026-12-10：那是進階）
 export const DOCKER_PRACTICE: Practice = {
   quiz: [
-    { q: 'image 和 container 的關係比較像？', choices: [
-      { text: '冷凍調理包，和加熱好正在吃的那一份', ok: true, why: 'image 做好就不變；container 是拿它跑起來的那一份，同一個 image 可以跑好幾個。' },
-      { text: '同一個東西的兩種叫法', why: 'image 是不會變的範本，container 是跑起來的那一份，刪掉 container 不影響 image。' },
+    { q: 'image 和 container 的差別是？', choices: [
+      { text: 'image 是打包好的檔案，container 是用它跑起來的程式', ok: true, why: 'image 做好就不變；同一個 image 可以跑好幾個 container。' },
+      { text: '同一個東西的兩種叫法', why: 'container 刪掉了 image 還在，兩個是不同的東西。' },
       { text: 'image 是程式碼，container 是資料庫', why: '兩個都跟資料庫無關：image 是打包好的程式＋環境，container 是把它跑起來。' },
     ] },
+    { q: '部署的時候，主機上的 image 從哪裡來？', choices: [
+      { text: '從映像檔倉庫（registry）pull 下來', ok: true, why: '做好的 image 先 push 到倉庫，主機再 pull 下來跑，主機不自己做。' },
+      { text: '在主機上用 docker build 做', why: '主機只拿倉庫裡做好的版本，不在主機上做。' },
+      { text: '從工程師的電腦直接複製過去', why: '中間會經過倉庫：push 上去、pull 下來。' },
+    ] },
     { q: '`docker run -p 8080:80 …` 的意思是？', choices: [
-      { text: '打主機的 8080，轉到容器裡的 80', ok: true, why: '左邊是外面（主機）、右邊是裡面（容器），像總機轉分機。' },
-      { text: '打主機的 80，轉到容器裡的 8080', why: '方向反了：左邊才是主機。' },
-      { text: '容器同時開 8080 和 80 兩個埠', why: '冒號是「轉接」，不是開兩個埠。' },
+      { text: '把主機的 8080 接到 container 裡的 80', ok: true, why: '左邊是主機、右邊是 container，所以瀏覽器打主機的 8080。' },
+      { text: '把主機的 80 接到 container 裡的 8080', why: '方向反了：左邊才是主機。' },
+      { text: 'container 同時開 8080 和 80 兩個埠', why: '冒號是「接到」，不是開兩個埠。' },
     ] },
-    { q: '刪掉容器之後，哪個 **還在**？', choices: [
-      { text: '用 volume 掛在主機上的設定檔和 log', ok: true, why: 'volume 放在主機上，容器刪了、換新版都還在。' },
-      { text: '在容器裡面直接改過的設定檔', why: '容器裡寫的東西跟著容器一起刪掉；要留下來的請放 volume。' },
-      { text: '都不在了，要重新設定', why: '掛進去的 volume 留在主機上，不會被刪。' },
+    { q: 'container 刪掉之後，哪個 **還在**？', choices: [
+      { text: '用 volume 接進去、放在主機上的設定檔和 log', ok: true, why: 'volume 放在主機上，container 刪了、換新版本都還在。' },
+      { text: '在 container 裡直接改過的設定檔', why: 'container 裡寫的東西跟著 container 一起不見。' },
+      { text: '都不在了，要重新設定', why: '接進去的 volume 留在主機上，不會被刪。' },
     ] },
-    { q: '為什麼兩段式（先在廚房做、再裝便當盒）的 image 比較小？', choices: [
-      { text: '最後的 image 只留最後一段的東西，工具和套件留在第一段', ok: true, why: 'web-admin 實測從 4.58GB 變 115MB：node 和 node_modules 都沒跟出門。' },
-      { text: 'Docker 會自動壓縮第二段', why: '沒有額外壓縮，是第一段的東西根本沒被放進最後的 image。' },
-      { text: '第二段把程式碼刪短了', why: '程式一行都沒少，只是做網頁的工具不用帶走。' },
+    { q: '`docker ps` 沒看到你的 container，最可能是？', choices: [
+      { text: '它停了；用 `docker ps -a` 才看得到', ok: true, why: '`docker ps` 只列在跑的，停掉的要加 `-a`，STATUS 會寫 `Exited`。' },
+      { text: '它被刪掉了，image 也跟著沒了', why: '先用 `docker ps -a` 確認；就算 container 刪了，image 也還在。' },
+      { text: 'docker ps 只列最近 10 分鐘開的', why: 'docker ps 列出所有在跑的，跟開了多久無關。' },
     ] },
-    { q: '用 `--build-arg` 把 token 傳進去做 image，有什麼風險？', choices: [
-      { text: '拿到 image 的人用 docker history 就看得到 token', ok: true, why: 'build-arg 的值會記在 image 的歷史裡；改用 `--secret` 用完就收回。' },
-      { text: 'token 會讓 image 變很大', why: 'token 只有幾十個字，問題是被記下來、別人看得到。' },
-      { text: '沒有風險，build 完 token 就自動刪掉', why: '不會自動刪：實測用 docker history 就查得到。' },
+    { q: '只想看 web 這個 container **最後 50 行** log，要打？', choices: [
+      { text: '`docker logs --tail 50 web`', ok: true, why: '`--tail 50` 只印最後 50 行；要一直跟著看新的再加 `-f`。' },
+      { text: '`docker ps --tail 50 web`', why: '`docker ps` 是看有哪些 container，log 要用 `docker logs`。' },
+      { text: '`docker exec web 50`', why: '`exec` 是在 container 裡跑指令，看 log 用 `docker logs`。' },
     ] },
-    { q: 'Dockerfile 的註解寫 8888、設定檔寫 62003，程式實際聽哪個埠？', choices: [
-      { text: '62003，以設定檔為準', ok: true, why: '註解很容易忘了改；啟動 log 也會印出 `listening on [:62003]`。' },
-      { text: '8888，註解是作者寫的說明', why: '註解不會被執行，程式只讀設定檔。' },
-      { text: '兩個都會聽', why: '程式只聽設定檔寫的那一個。' },
-    ] },
-    { q: 'compose 寫了 `depends_on: postgres`，保證了什麼？', choices: [
-      { text: '先開資料庫的容器，但不保證它已經能連', ok: true, why: '要等它能用，要加 healthcheck 並寫 `condition: service_healthy`。' },
-      { text: '資料庫準備好才開 API', why: '只寫 depends_on 只管先後；實測 API 比資料庫早 2 秒開始收請求。' },
-      { text: '資料庫掛了 API 會自動重開', why: 'depends_on 只管啟動順序，不管重開。' },
+    { q: '用 `docker exec -it web sh` 進去改了設定檔，下次部署之後？', choices: [
+      { text: '改的不見了，要改主機上接進去的那份才會留下', ok: true, why: '部署會重建 container，裡面改的東西會變回原樣。' },
+      { text: '一直有效，跟著 container 走', why: 'container 重建就變回 image 原本的樣子。' },
+      { text: '會自動同步回專案的程式碼', why: 'container 裡的修改不會回到程式碼或主機上。' },
     ] },
   ],
   cases: [
@@ -162,7 +162,7 @@ export const DOCKER_PRACTICE: Practice = {
       asks: [
         { q: '瀏覽器要打主機的哪個埠，才看得到網頁？', answers: ['60066'], hint: '`docker ps`，看 web 那列的 PORTS：箭頭 **左邊** 是主機。', why: '`60066->80`：打主機的 60066，轉到容器的 80。' },
         { q: '網頁容器裡的 Nginx 自己聽哪個埠？', answers: ['80'], hint: '同一欄箭頭 **右邊** 是容器裡面。', why: '容器裡的 Nginx 聽 80，外面靠 60066 轉進去。' },
-        { q: '網頁檔案 `index.html` 放在容器裡的哪個資料夾？', answers: ['/usr/share/nginx/html'], hint: '`docker exec web ls /usr/share/nginx/html` 看看有沒有 `index.html`。', why: 'Dockerfile 把做好的 dist 複製到 `/usr/share/nginx/html`，Nginx 從這裡送檔案。' },
+        { q: '網頁檔案 `index.html` 放在容器裡的哪個資料夾？', answers: ['/usr/share/nginx/html'], hint: '`docker exec web ls /usr/share/nginx/html` 看看有沒有 `index.html`。', why: '做好的網頁放在 `/usr/share/nginx/html`，Nginx 從這裡把檔案送給瀏覽器。' },
       ],
     },
     {
@@ -175,7 +175,7 @@ export const DOCKER_PRACTICE: Practice = {
       ],
       asks: [
         { q: 'API 的 log 說連不上哪個埠？（填數字）', answers: ['5432'], hint: '`docker logs --tail 5 api`，看 `connection refused` 那行冒號後面的數字。', why: '5432 是 PostgreSQL 資料庫的埠：API 連不上資料庫。' },
-        { q: 'API 的設定檔裡，它自己聽哪個埠？（填數字）', answers: ['62003', ':62003'], hint: '`docker exec api cat /app/manifest/config/config.toml`，看 `[server]` 底下的 `address`。', why: '以設定檔為準，就算 Dockerfile 註解寫別的也一樣。' },
+        { q: 'API 的設定檔裡，它自己聽哪個埠？（填數字）', answers: ['62003', ':62003'], hint: '`docker exec api cat /app/manifest/config/config.toml`，看 `[server]` 底下的 `address`。', why: '`address = ":62003"` 就是它聽的埠；看設定檔最準。' },
         { q: '原因是什麼？', choices: [
           { text: '資料庫容器停了，先把 postgres 開起來', ok: true, why: '`docker ps -a` 看得到 postgres 是 `Exited`；API 連不上它，所以查不到帳號。' },
           { text: 'API 的埠號設錯了', why: 'API 有收到請求、也回了錯誤，埠號沒問題；它是往後連資料庫時失敗。' },

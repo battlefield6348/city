@@ -111,9 +111,5 @@ export interface AiScene { kind: 'ai'; lesson: number; step: number }
 export interface TermLine { t: string; cmd?: boolean; prompt?: string; hl?: boolean; dim?: boolean }
 export interface TermScene { kind: 'term'; title: string; lines: TermLine[] }
 
-/** 長條圖（S246）：照 value 對最大值的比例畫寬度，text 是右邊的數字；accent 重點、ghost 被丟掉的。 */
-export interface BarRow { id: string; label: string; value: number; text: string; tone?: 'accent' | 'ghost' }
-export interface BarsScene { kind: 'bars'; title: string; rows: BarRow[] }
-
-export type AnyScene = Scene | UrlScene | TableScene | CycleScene | AiScene | TermScene | BarsScene;
+export type AnyScene = Scene | UrlScene | TableScene | CycleScene | AiScene | TermScene;
 export const isIso = (s: AnyScene): s is Scene => !('kind' in s);
