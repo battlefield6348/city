@@ -54,6 +54,7 @@ import IssueAttachments from '@/issues/IssueAttachments.vue';
 import CommentThread from '@/issues/CommentThread.vue';
 import { renderMarkdown } from '@/issues/markdown';
 import { useAttachmentImages } from '@/issues/attachmentImages';
+import MarkdownPreview from '@/issues/MarkdownPreview.vue';
 import { handleAttachmentClick } from '@/issues/attachments';
 import { useAttachmentInsert } from '@/issues/useAttachmentInsert';
 import AttachmentViewer from '@/issues/AttachmentViewer.vue';
@@ -655,6 +656,7 @@ async function remove() {
                 @submit="saveDescription"
                 @escape="editingDescription = false"
               />
+              <markdown-preview :source="descriptionDraft" />
               <n-space style="margin-top: 8px" align="center">
                 <n-button size="small" type="primary" :disabled="pasting > 0" @click="saveDescription">{{ pasting ? '上傳中…' : '儲存' }}</n-button>
                 <n-button size="small" @click="editingDescription = false">取消</n-button>

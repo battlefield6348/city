@@ -5,6 +5,7 @@ import { NButton, NPopconfirm, NSpace, useMessage } from 'naive-ui';
 
 import { api } from '@/api/client';
 import { copyText } from '@/clipboard';
+import MarkdownPreview from '@/issues/MarkdownPreview.vue';
 import MentionInput from '@/issues/MentionInput.vue';
 import { keepFocus, leftEditor } from '@/issues/blurSave';
 import { renderMarkdown } from '@/issues/markdown';
@@ -194,6 +195,7 @@ const fmt = (s: string) => new Date(s).toLocaleString('zh-TW', { hour12: false }
       </n-space>
       <div v-if="editingId === c.id" data-editing @focusout="onEditBlur($event, c)" @mousedown="keepFocus">
         <mention-input v-model:value="editDraft" autofocus escape v-on="editInput" @submit="saveEdit(c)" @escape="editingId = null" />
+        <markdown-preview :source="editDraft" />
         <n-space style="margin-top: 6px" align="center">
           <n-button size="small" type="primary" :disabled="uploading > 0" @click="saveEdit(c)">{{ uploading ? '上傳中…' : '儲存' }}</n-button>
           <n-button size="small" @click="editingId = null">取消</n-button>
@@ -210,6 +212,7 @@ const fmt = (s: string) => new Date(s).toLocaleString('zh-TW', { hour12: false }
         placeholder="寫下留言（支援 Markdown、@ 標記人，可直接貼上或拖進圖片、檔案）"
         v-on="draftInput"
       />
+      <markdown-preview :source="draft" />
       <n-button size="small" type="primary" style="margin-top: 6px" :loading="posting" :disabled="!draft.trim() || uploading > 0" @click="post">
         {{ uploading ? '上傳中…' : '送出留言' }}
       </n-button>
