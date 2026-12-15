@@ -7,7 +7,7 @@ import { api } from '@/api/client';
 import { copyText } from '@/clipboard';
 import MarkdownPreview from '@/issues/MarkdownPreview.vue';
 import MentionInput from '@/issues/MentionInput.vue';
-import { keepFocus, leftEditor } from '@/issues/blurSave';
+import { keepFocus, leftEditor, togglePreview } from '@/issues/blurSave';
 import { renderMarkdown } from '@/issues/markdown';
 import { handleAttachmentClick } from '@/issues/attachments';
 import { useAttachmentImages } from '@/issues/attachmentImages';
@@ -37,6 +37,9 @@ const posting = ref(false);
 // 正在編輯的留言 id 與草稿；存檔失敗時保留草稿
 const editingId = ref<number | null>(null);
 const editDraft = ref('');
+// 新留言、改留言各自的「預覽」切換
+const draftPreview = ref(false);
+const editPreview = ref(false);
 
 async function load() {
   const key = props.issueKey;
@@ -54,6 +57,7 @@ watch(
   () => props.issueKey,
   () => {
     draft.value = '';
+    draftPreview.value = false;
     editingId.value = null;
     load();
   },
@@ -73,6 +77,7 @@ async function post() {
     if (key !== props.issueKey) return;
     comments.value.push(c);
     draft.value = '';
+    draftPreview.value = false;
   } catch (e) {
     message.error((e as Error).message);
   } finally {
@@ -86,6 +91,7 @@ async function startEdit(c: Comment) {
   if (editingId.value !== null) return;
   editingId.value = c.id;
   editDraft.value = c.body;
+  editPreview.value = false;
 }
 
 // 沒改就直接結束編輯；儲存中不重送（失焦和按「儲存」可能接連觸發）；上傳中不存（佔位文字還在）
@@ -193,30 +199,35 @@ const fmt = (s: string) => new Date(s).toLocaleString('zh-TW', { hour12: false }
           </n-popconfirm>
         </n-space>
       </n-space>
-      <div v-if="editingId === c.id" data-editing @focusout="onEditBlur($event, c)" @mousedown="keepFocus">
-        <mention-input v-model:value="editDraft" autofocus escape v-on="editInput" @submit="saveEdit(c)" @escape="editingId = null" />
-        <markdown-preview :source="editDraft" />
+      <div v-if="editingId === c.id" data-editing data-editor @focusout="onEditBlur($event, c)" @mousedown="keepFocus">
+        <mention-input v-show="!editPreview" v-model:value="editDraft" autofocus escape v-on="editInput" @submit="saveEdit(c)" @escape="editingId = null" />
+        <markdown-preview v-if="editPreview" :source="editDraft" />
         <n-space style="margin-top: 6px" align="center">
           <n-button size="small" type="primary" :disabled="uploading > 0" @click="saveEdit(c)">{{ uploading ? '上傳中…' : '儲存' }}</n-button>
           <n-button size="small" @click="editingId = null">取消</n-button>
+          <n-button size="small" quaternary @click="togglePreview($event, editPreview, (v: boolean) => (editPreview = v))">{{ editPreview ? '繼續編輯' : '預覽' }}</n-button>
           <span class="muted">點到別處自動儲存，Esc 取消</span>
         </n-space>
       </div>
       <!-- renderMarkdown 已跳脫原始 HTML -->
       <div v-else class="markdown" :class="{ editable: auth.canEdit && isMine(c) }" @click="onBodyClick($event, c)" v-html="html.get(c.id)" />
     </div>
-    <template v-if="auth.canEdit">
+    <div v-if="auth.canEdit" data-editor>
       <mention-input
+        v-show="!draftPreview"
         v-model:value="draft"
         @submit="post"
         placeholder="寫下留言（支援 Markdown、@ 標記人，可直接貼上或拖進圖片、檔案）"
         v-on="draftInput"
       />
-      <markdown-preview :source="draft" />
-      <n-button size="small" type="primary" style="margin-top: 6px" :loading="posting" :disabled="!draft.trim() || uploading > 0" @click="post">
-        {{ uploading ? '上傳中…' : '送出留言' }}
-      </n-button>
-    </template>
+      <markdown-preview v-if="draftPreview" :source="draft" />
+      <n-space style="margin-top: 6px">
+        <n-button size="small" type="primary" :loading="posting" :disabled="!draft.trim() || uploading > 0" @click="post">
+          {{ uploading ? '上傳中…' : '送出留言' }}
+        </n-button>
+        <n-button size="small" quaternary @click="togglePreview($event, draftPreview, (v: boolean) => (draftPreview = v))">{{ draftPreview ? '繼續編輯' : '預覽' }}</n-button>
+      </n-space>
+    </div>
   </section>
 </template>
 

@@ -5,7 +5,7 @@ import IssueTypeHelp from '@/guide/IssueTypeHelp.vue';
 import IssueDetailRow from './IssueDetailRow.vue';
 import IssueSectionHeading from './IssueSectionHeading.vue';
 import MentionInput from './MentionInput.vue';
-import { keepFocus, leftEditor } from './blurSave';
+import { keepFocus, leftEditor, togglePreview } from './blurSave';
 import { computed, h, nextTick, onBeforeUnmount, ref, watch } from 'vue';
 import { useRoute, useRouter } from 'vue-router';
 import {
@@ -336,6 +336,7 @@ const pasting = attach.uploading;
 const descriptionInput = attach.on(descriptionDraft);
 function startEditDescription() {
   descriptionDraft.value = issue.value?.description ?? '';
+  descriptionPreview.value = false;
   editingDescription.value = true;
 }
 // 存檔失敗時留在編輯狀態，草稿不會不見；沒改就直接結束編輯；儲存中不重送（失焦和按「儲存」可能接連觸發）
@@ -358,6 +359,7 @@ async function saveDescription() {
 }
 // 描述失去焦點就存（S241，使用者要求）
 const descriptionEditor = ref<HTMLElement | null>(null);
+const descriptionPreview = ref(false);
 function onDescriptionBlur(e: FocusEvent) {
   if (leftEditor(e)) saveDescription();
 }
@@ -644,9 +646,10 @@ async function remove() {
                 <n-button v-if="!editingDescription && auth.canEdit" size="tiny" quaternary @click="startEditDescription">編輯</n-button>
               </template>
             </issue-section-heading>
-            <div v-if="editingDescription" ref="descriptionEditor" @focusout="onDescriptionBlur" @mousedown="keepFocus">
+            <div v-if="editingDescription" ref="descriptionEditor" data-editor @focusout="onDescriptionBlur" @mousedown="keepFocus">
               <issue-type-help :type="issue.type" />
               <mention-input
+                v-show="!descriptionPreview"
                 v-model:value="descriptionDraft"
                 :min-rows="6"
                 placeholder="支援 Markdown、@ 標記人，可直接貼上或拖進圖片、檔案"
@@ -656,10 +659,11 @@ async function remove() {
                 @submit="saveDescription"
                 @escape="editingDescription = false"
               />
-              <markdown-preview :source="descriptionDraft" />
+              <markdown-preview v-if="descriptionPreview" :source="descriptionDraft" />
               <n-space style="margin-top: 8px" align="center">
                 <n-button size="small" type="primary" :disabled="pasting > 0" @click="saveDescription">{{ pasting ? '上傳中…' : '儲存' }}</n-button>
                 <n-button size="small" @click="editingDescription = false">取消</n-button>
+                <n-button size="small" quaternary @click="togglePreview($event, descriptionPreview, (v: boolean) => (descriptionPreview = v))">{{ descriptionPreview ? '繼續編輯' : '預覽' }}</n-button>
                 <span class="hint">點到別處自動儲存，Esc 取消</span>
               </n-space>
             </div>

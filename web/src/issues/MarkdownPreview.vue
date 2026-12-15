@@ -4,7 +4,7 @@ import { computed, ref } from 'vue';
 import { useAttachmentImages } from '@/issues/attachmentImages';
 import { renderMarkdown } from '@/issues/markdown';
 
-// 編輯描述、留言時下方即時預覽存起來會長怎樣（2026-12-15 使用者要求，避免存了才發現格式壞掉）；空白不顯示
+// 編輯描述、留言時按「預覽」換成這個，看存起來會長怎樣（2026-12-15 使用者要求，照 Jira 用按鈕切換）
 const props = defineProps<{ source: string }>();
 const html = computed(() => renderMarkdown(props.source));
 const el = ref<HTMLElement | null>(null);
@@ -12,23 +12,23 @@ useAttachmentImages(el, () => html.value);
 </script>
 
 <template>
-  <div v-if="source.trim()" class="preview" data-testid="markdown-preview">
-    <div class="label">預覽</div>
+  <div class="preview" data-testid="markdown-preview">
     <!-- renderMarkdown 已跳脫原始 HTML -->
-    <div ref="el" class="markdown" v-html="html" />
+    <div v-if="source.trim()" ref="el" class="markdown" v-html="html" />
+    <span v-else class="empty">沒有內容</span>
   </div>
 </template>
 
 <style scoped>
 .preview {
-  margin-top: 6px;
-  padding: 6px 10px;
+  min-height: 54px;
+  padding: 4px 12px;
   border: 1px dashed var(--iini-border);
-  border-radius: 6px;
+  border-radius: 3px;
 }
-.label {
+.empty {
   color: var(--iini-text-muted);
-  font-size: 12px;
+  font-size: 13px;
 }
 /* 樣式同 CommentThread／IssueDetail 的 .markdown */
 .markdown { overflow-wrap: anywhere; min-width: 0; }
