@@ -127,6 +127,7 @@ const MISSILE_SPEED = 9;
 const MISSILE_TURN = 4; // 一開始每秒轉向的力道，之後越來越大
 const MISSILE_LIFE = 2.5;
 interface Aura { obj: THREE.Group; bubble: THREE.Mesh; glyphs: THREE.Group; start: number; age: number; life: number; follow: () => V3 | null }
+const SLASH_FADE = 0.35; // 斬擊掃過的光面
 const PILLAR_SECONDS = 1.6; // 治療光柱
 
 /** 連續圖第 frame 格的四角 UV（左下、右下、右上、左上）。 */
@@ -151,6 +152,7 @@ export class SpellFx {
   private beams: Beam[] = [];
   private missiles: Missile[] = [];
   private pixels: Pixel[] = [];
+  private slashes: Pillar[] = [];
   private pixelMats = new Map<PixelName, THREE.SpriteMaterial>();
   private beamGeo = new THREE.BoxGeometry(1, 1, 1).translate(0, 0, 0.5);
   private beamMat = new THREE.MeshBasicMaterial({ color: '#e9b8ff', transparent: true, opacity: 0.9, depthWrite: false, blending: THREE.AdditiveBlending });
@@ -369,6 +371,18 @@ export class SpellFx {
     this.pixels.push({ obj, name, age: 0 });
   }
 
+  /** 斬擊掃過的面：從眼前到遠處一片淡光，外加一條亮的刀痕，很快淡掉（S250）。 */
+  slash(eye: V3, d0: V3, d1: V3, range: number) {
+    const p = (d: V3, k: number) => new THREE.Vector3(eye.x + d.x * k, eye.y + d.y * k, eye.z + d.z * k);
+    const color = SPELLS.slash.color;
+    const geo = new THREE.BufferGeometry().setFromPoints([p(d0, 1.2), p(d1, 1.2), p(d1, range), p(d0, range)]).setIndex([0, 1, 2, 0, 2, 3]);
+    const obj = new THREE.Mesh(geo, new THREE.MeshBasicMaterial({ color, transparent: true, opacity: 0.35, depthWrite: false, side: THREE.DoubleSide, blending: THREE.AdditiveBlending }));
+    obj.frustumCulled = false;
+    obj.renderOrder = 2;
+    this.scene.add(obj);
+    this.slashes.push({ obj, age: 0 });
+  }
+
   /** 命中閃一下。 */
   flash(at: V3, kind: SpellKind, color = SPELLS[kind].color, scale = 0.5) {
     const obj = this.orb(color, scale);
@@ -451,6 +465,13 @@ export class SpellFx {
       this.spark(m.pos, '#f3d2ff', 14, 2.2, { life: 0.35, size: 0.05 }); // 打中：一小團火花加閃光
       this.flash(m.pos, 'star', undefined, 0.5);
       this.pixel('mana', m.pos, 0.35);
+      return false;
+    });
+    this.slashes = this.slashes.filter((s) => {
+      s.age += dt;
+      (s.obj.material as THREE.MeshBasicMaterial).opacity = 0.35 * Math.max(0, 1 - s.age / SLASH_FADE);
+      if (s.age < SLASH_FADE) return true;
+      this.dropSlash(s);
       return false;
     });
     this.pixels = this.pixels.filter((p) => {
@@ -553,6 +574,12 @@ export class SpellFx {
     });
   }
 
+  private dropSlash(s: Pillar) {
+    s.obj.removeFromParent();
+    s.obj.geometry.dispose();
+    (s.obj.material as THREE.Material).dispose();
+  }
+
   private dropAura(a: Aura) {
     (a.bubble.material as THREE.Material).dispose();
     this.drop(a.obj);
@@ -565,6 +592,8 @@ export class SpellFx {
     this.missiles = [];
     for (const p of this.pixels) (p.obj.removeFromParent(), p.obj.geometry.dispose());
     this.pixels = [];
+    for (const s of this.slashes) this.dropSlash(s);
+    this.slashes = [];
     for (const m of this.pixelMats.values()) (m.map?.dispose(), m.dispose());
     this.beamGeo.dispose();
     this.beamMat.dispose();

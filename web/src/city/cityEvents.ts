@@ -40,6 +40,7 @@ export interface LapTimer {
 export interface CitySceneEvents {
   guardKills?: (total: number) => void;
   musou?: (charge: number, seconds: number) => void;
+  restored?: () => void; // S250 魔法城這一輪的破壞復原了
   redStars?: (n: number) => void; // 魔法城擊破滿 50 名的紅星（噬光幽影）
   chill?: (level: number) => void; // 噬光幽影靠近，畫面變冷（0～1）
   spell?: (kind: SpellKind, cooldownLeft: number) => void;

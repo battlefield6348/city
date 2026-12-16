@@ -107,6 +107,8 @@ export interface MagicCity {
   /** 每格：燈籠上下飄（t 是秒） */
   update(t: number): void;
   collapse(shapes: ReadonlyMap<string, THREE.Matrix4 | null>): void;
+  /** 被魔法打掉的燈籠不畫（S250）；復原時給永遠回 false 的。 */
+  breakLanterns(hit: (x: number, z: number) => boolean): void;
   dispose(): void;
 }
 
@@ -238,12 +240,13 @@ export function makeMagicCity(layout: CityLayout, kit: MagicKit, plate: number):
     }
   }
   let lastT: number | null = null;
+  let broken = new Set<number>();
 
   const update = (t: number) => {
     lanterns.forEach((l, i) => {
       const y = lanternBob(l, t) + plate;
-      if (lanternMesh) lanternMesh.setMatrixAt(i, m4.compose(pos.set(l.x, y, l.z), q.setFromAxisAngle(up, l.phase + t * 0.15), scl.set(LANTERN_SCALE, LANTERN_SCALE, LANTERN_SCALE)));
-      haloPos?.setXYZ(i, l.x, y + LANTERN_MID, l.z);
+      if (lanternMesh) lanternMesh.setMatrixAt(i, m4.compose(pos.set(l.x, y, l.z), q.setFromAxisAngle(up, l.phase + t * 0.15), scl.setScalar(broken.has(i) ? 0 : LANTERN_SCALE)));
+      haloPos?.setXYZ(i, l.x, broken.has(i) ? -999 : y + LANTERN_MID, l.z);
     });
     if (lanternMesh) lanternMesh.instanceMatrix.needsUpdate = true;
     if (haloPos) haloPos.needsUpdate = true;
@@ -273,6 +276,9 @@ export function makeMagicCity(layout: CityLayout, kit: MagicKit, plate: number):
   return {
     root,
     update,
+    breakLanterns(hit) {
+      broken = new Set(lanterns.flatMap((l, i) => (hit(l.x, l.z) ? [i] : [])));
+    },
     collapse(shapes) {
       const changed = new Set<THREE.InstancedMesh>();
       for (const [key, shape] of shapes) {

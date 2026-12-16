@@ -35,3 +35,8 @@ S229 畫符施法的純函式核心（不碰 Three.js 物件、不碰 DOM），�
 - 變身（2026-12-09 使用者）：`recognizer.ts` 多 `cee`（C，開口朝右）、`uncee`（反向 C），範本 `arcStroke(開口, 起筆端, 弧度)`，上下兩端起筆 × 240／290 度；`uncee` 是 `isSelfSpell`。
 
 - 命中像素特效（2026-12-16 使用者：融合 pixelfx）：`pixelFx.json` 是 `web/scripts/pixelfx.mjs` 從 pixelfx（MIT）烤出來的連續圖表（圖在 `public/textures/pixelfx/`），**不要手改**，要換特效、剪輯起點、大小改腳本的 `TABLE` 再跑。`spellView.ts` 的 `SpellFx.pixel(name, at, r)` 播一輪（面向鏡頭、15 fps、材質共用只換 UV），大小照招式範圍 `spellRadius`；哪一招用哪個在場景 `spellVisual`（自己與別人放的都走這裡，不用另外同步）。雷電原本的 3D 閃電線、光明與冰霜命中時的金色光環由它取代；被定身的人身上那圈照舊。治癒、護盾、傳送不是攻擊，沒換。
+
+- 破壞與斬擊（S250，2026-12-16 使用者）：規則在 `ruin.ts`（純函式）、畫面在 `../ruinModel.ts`。`nextRuin(招式, 目前樣子)` 決定變成什麼、`ruinShape(樣子, 秒)` 是每一刻的變形；`RUIN_STYLES`、`MARK_KINDS` 是同步用索引，**只往後加**。`standing` 的（推歪、冰封、還在燒）還擋子彈、有屋頂，場景放 `leans`，倒了的放 `collapses`（帶 `style`，動完 `settled` 就不再每格算）。
+  - 場景入口：`spellEffect` → `ruinAt`（自己的招式）、`castSlash`（斬擊，不走準心 `shoot`）、`setRuin`（自己與別人的都走這裡）、`updateRuins`、`placeRuins`（有變動或城市重建才擺一次）、`restoreCity`。`ghostSpell` **不算破壞**：別人的招式結果由他自己送 `{ru}`，重算會兩邊不一樣。
+  - `{ru}` 要在 CityView 的 `parsePeer` 之前攔下，不然會被當成壞的狀態。
+  - 斬擊：`castOf` 第三個參數是畫了幾秒，`SLASH_SECONDS` 內的直線（或認不出來的）是 `slash`，慢的是推飛。切開的樓是把那一棟複製成兩份、各用一個裁切面；材質 `clone()` 不會帶 `onBeforeCompile`，要自己搬。

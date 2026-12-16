@@ -4,9 +4,9 @@ import { isTap, recognize, type Point, type SpellShape } from './recognizer';
 import { decodeStroke, encodeStroke, normalizeStroke } from './strokeShape';
 
 /** 放出去的種類：點一下的光彈、認得的圖形、認不出來的（照原形狀飛、只有基本傷害）。 */
-export type SpellKind = 'tap' | SpellShape | 'none';
+export type SpellKind = 'tap' | SpellShape | 'none' | 'slash';
 // 同步封包用索引：新的只往後加（舊索引不換意思）
-export const SPELL_KINDS: SpellKind[] = ['tap', 'line', 'circle', 'zigzag', 'triangle', 'star', 'none', 'spiral', 'diamond', 'infinity', 'shield', 'heart', 'cee', 'uncee'];
+export const SPELL_KINDS: SpellKind[] = ['tap', 'line', 'circle', 'zigzag', 'triangle', 'star', 'none', 'spiral', 'diamond', 'infinity', 'shield', 'heart', 'cee', 'uncee', 'slash'];
 
 /**
  * 招式表（2026-12-08 使用者九格圖，取代之前的定義；顏色照圖）：顏色、飛多快（單位／秒，0 是不飛）、形狀預設大小、每秒轉幾圈（弧度）、名稱。
@@ -27,6 +27,7 @@ export const SPELLS: Record<SpellKind, { color: string; speed: number; size: num
   star: { color: '#c084fc', speed: 0, size: 0.45, spin: 0, label: '轟炸' },
   cee: { color: '#a3e635', speed: 50, size: 0.45, spin: 3, label: '變身' },
   uncee: { color: '#a3e635', speed: 0, size: 0.45, spin: 0, label: '變回' },
+  slash: { color: '#e6fbff', speed: 90, size: 0.45, spin: 0, label: '斬擊' },
   none: { color: '#e8e2ff', speed: 45, size: 0.4, spin: 2, label: '光痕' }
 };
 
@@ -128,10 +129,12 @@ export function spellRadius(kind: SpellKind, power: number): number {
 export const pushDist = (power: number) => lerp(1.4, 3, Math.min(1, Math.max(0, power)));
 
 /** 放開右鍵：點一下（或幾乎沒畫）是光彈；不然辨識，認不出來是 none。stroke 是正規化後的形狀（光彈沒有），power 照畫的大小。 */
-export function castOf(points: Point[], screenH = 800): { kind: SpellKind; stroke: Point[]; power: number } {
+export const SLASH_SECONDS = 0.35; // 直直一劃在這麼短的時間內放開是斬擊，慢的直線是推飛（S250）
+export const SLASH_RANGE = 25; // 斬擊掃多遠
+export function castOf(points: Point[], screenH = 800, seconds = Infinity): { kind: SpellKind; stroke: Point[]; power: number } {
   if (isTap(points)) return { kind: 'tap', stroke: [], power: 0 };
   const { shape } = recognize(points);
-  const kind: SpellKind = shape ?? 'none';
+  const kind: SpellKind = seconds <= SLASH_SECONDS && (shape === 'line' || shape === null) ? 'slash' : shape ?? 'none';
   return { kind, stroke: noStroke(kind) ? [] : normalizeStroke(points), power: powerOf(points, screenH) };
 }
 

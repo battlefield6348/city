@@ -1,9 +1,11 @@
 import { onHome } from './costco';
 import { HEAT_COOL, OVERHEAT_SECONDS, PLASMA_BLAST, heatUp, seekStep, smartAim } from './cyberArms';
-import { SpellFx, SpellInk, type PixelName } from './spellView'; // S229 魔杖
+import { SpellFx, SpellInk, type PixelName } from './spellView';
+import { applyTreeRuin, pieceMatrix, ruinMatrix, RuinView } from './ruinModel';
+import { breaksLantern, BURN_SECONDS, CHIP_HP, cutHeight, fells, markKey, MARK_KINDS, MAX_MARKS, nextRuin, overrides, packRuins, parseRuins, planeOf, ruinEpoch, ruinLimit, ruinSeconds, slashHits, slashOf, standing, type CutPlane, type Ruin, type RuinMark, type RuinStyle } from './spells/ruin'; // S229 魔杖
 import { GuardianCharge } from './guardianCharge'; // 召喚守護靈的衝鋒
 import { isWraith, RED_STARS, WRAITH_DRAIN, WRAITH_DRAIN_R, WRAITH_HURT, WRAITH_KILLS, WRAITH_SOFT, WraithSwarm } from './shadowWraith'; // 擊破 50 名後的噬光幽影
-import { castOf, COOLDOWN, HEAL_AMOUNT, SHIELD_CENTER_Y, shieldEntry, spellDamage, MANA_MAX, MANA_IDLE, MANA_REFILL, BARRAGE_TICK, BARRAGE_RANGE, BARRAGE_DAMAGE, BARRAGE_FLUSH, BARRAGE_PER_TICK, barrageBeams, shieldCost, inkStep, inReach, isSelfSpell, MAX_SPELLS, packSpell, PUSH_SECONDS as SPELL_PUSH, pushDist, pushVector, spellRadius, SPELLS, spellSize, STUN_SECONDS as SPELL_STUN, type SpellKind, type SpellShot } from './spells/wandSpell';
+import { castOf, COOLDOWN, HEAL_AMOUNT, SHIELD_CENTER_Y, shieldEntry, spellDamage, MANA_MAX, MANA_IDLE, MANA_REFILL, BARRAGE_TICK, BARRAGE_RANGE, BARRAGE_DAMAGE, BARRAGE_FLUSH, BARRAGE_PER_TICK, barrageBeams, shieldCost, inkStep, inReach, isSelfSpell, MAX_SPELLS, SLASH_RANGE, packSpell, PUSH_SECONDS as SPELL_PUSH, pushDist, pushVector, spellRadius, SPELLS, spellSize, STUN_SECONDS as SPELL_STUN, type SpellKind, type SpellShot } from './spells/wandSpell';
 import { GUARD_BOLT, GUARD_CAST_INTERVAL, GUARD_HIT_RADIUS, GUARD_PORTAL_SECONDS, GUARD_SPAWN_EVERY, MUSOU_CHARGE, MUSOU_OWL_DAMAGE, MUSOU_OWL_INTERVAL, MUSOU_OWL_RANGE, MUSOU_SECONDS, guardHitChance, guardsFor, guardSpawnSpot } from './magicGuards'; // S229 魔法衛兵
 import type { Point as InkPoint } from './spells/recognizer';
 import {IncidentOcclusion} from './hop/incidentOcclusion';
@@ -2523,9 +2525,28 @@ export class CityScene {
   private puffs = new PuffCloud(); // 煙團全部共用一個 InstancedMesh（2026-11-12 效能，見 puffs.ts）
   // 倒塌中的建築（S63）：單號 → 開始時間（performance.now 秒）與往哪邊歪；重建好就移掉
   // hold（S126）：變身怪獸拆的樓，倒下後一直是瓦礫，等那隻怪獸（−1 是自己，其他是連線編號）變回人才長回來
-  private collapses = new Map<string, { at: number; dir: number; hold?: number }>();
+  // style（S250 魔法城）：照招式倒、倒完停住（settled）等整輪復原；沒有 style 是原本的 60 秒後長回來
+  private collapses = new Map<string, { at: number; dir: number; hold?: number; style?: RuinStyle; settled?: boolean }>();
+  // S250 魔法城破壞：這一輪每棟的樣子與地面痕跡（整輪同步）；leans 是還站著但在動的（推歪、燃燒），ruinDelta 是還沒送出去的
+  private ruins = new Map<string, Ruin>();
+  private ruinMarks: RuinMark[] = [];
+  private ruinRound = ruinEpoch(Date.now() / 1000);
+  private ruinDelta: { ruins: Map<string, Ruin>; marks: RuinMark[] } = { ruins: new Map(), marks: [] };
+  private leans = new Map<string, { at: number; dir: number; hold?: number; style?: RuinStyle; settled?: boolean }>();
+  private ruinBy = new Map<string, number | null>(); // 燒垮時壓到人算誰的
+  private ruinView: RuinView | null = null;
+  private ruinStale = false; // 樹、燈籠、冰殼、切開的樓、擋路方框要重擺
+  private chips = new Map<string, number>(); // 光彈打了幾下（只記在打的人這邊）
+  private burnFx = 0;
+  private collapseMoving = false;
+  private treeMeshes: THREE.InstancedMesh[] = [];
+  private propBase: { prop: Box[]; drive: Box[] } = { prop: [], drive: [] };
   private worldGeometry = new WorldGeometry();
-  private world = new CityWorld(this.worldGeometry, this.collapses);
+  private stumpOf = (b: Building): number | undefined => {
+    const r = this.ruins.get(b.key);
+    return r?.style === 'cut' && r.cut ? cutHeight(r.cut, b, this.world.groundAt(b, 0), b.builtFloors * FLOOR_HEIGHT) : undefined;
+  };
+  private world: CityWorld = new CityWorld(this.worldGeometry, this.collapses, this.stumpOf);
   // 城外拆得倒的地標（使用者 2026-11-12 要求怪獸也能拆聖地那些景點）：五座聖地（site:種類）、基地的瞭望塔與建築（base:i）；
   // 跟城裡的建築共用 collapses（倒塌、瓦礫、怪獸變回人才長回來、cl 同步），畫法是整組壓扁。shortcut：倒了照樣擋人擋車
   private landmarks = new Map<string, { obj: THREE.Object3D; x: number; y: number; z: number; r: number; box: Box; top: number }>();
@@ -3911,7 +3932,7 @@ export class CityScene {
 
   private resetWorld(layout: CityLayout | null = null) {
     this.worldGeometry = new WorldGeometry(layout);
-    this.world = new CityWorld(this.worldGeometry, this.collapses);
+    this.world = new CityWorld(this.worldGeometry, this.collapses, this.stumpOf);
   }
 
   private buildCity(layout: CityLayout, fitCamera: boolean) {
@@ -4009,6 +4030,7 @@ export class CityScene {
     this.worldGeometry.propBoxes = [...propBlockers(layout), ...vendBoxes(this.vends, PLAYER_RADIUS), ...wallPipeBoxes(pipes, PLAYER_RADIUS)];
     this.cushions = cushions(layout, PLATE_TOP);
     this.worldGeometry.driveBoxes = [...blockers(layout, 0), ...propBlockers(layout, 0), ...vendBoxes(this.vends, 0), ...wallPipeBoxes(pipes, 0)];
+    this.propBase = { prop: this.worldGeometry.propBoxes, drive: this.worldGeometry.driveBoxes };
     this.worldGeometry.walkArea = walkBounds(layout);
     // 車行地下道（S35）：開車時上層擋洞口、下層擋路口下面兩側，坑道兩側都擋（driveCar 依層加）；
     // 走路一樣（2026-11-04 起走得進去，從坑道口沿路走下去；原本整段坑道不能走）：上層的牆在 walkBoxes，下層的在 walkBoxesUnder
@@ -8048,13 +8070,19 @@ export class CityScene {
     }
     const b = this.layout?.buildings.find((x) => x.key === key);
     if (!b || b.builtFloors <= 0 || this.collapses.has(key)) return;
+    if (cityRuntime.theme.wand) return this.setRuin(key, { style: 'fall', dir: heading, at: Date.now() / 1000 }, by, send); // S250：魔法城倒了就等整輪復原
     this.collapses.set(key, { at: performance.now() / 1000, dir: heading, hold });
     if (send) this.myCollapses.push(key);
+    this.crumble(b, by);
+  }
+
+  // 樓垮下來：揚灰、嚇人、砸到旁邊的人
+  private crumble(b: Building, by: number | null, dust = '#a89f92', puffs = 14) {
     const h = b.builtFloors * FLOOR_HEIGHT;
-    for (let i = 0; i < 14; i++) {
+    for (let i = 0; i < puffs; i++) {
       const a = Math.random() * Math.PI * 2;
       const r = b.size * (0.3 + Math.random() * 0.5);
-      this.addPuff(new THREE.Vector3(b.x + Math.cos(a) * r, PLATE_TOP + Math.random() * Math.min(h, 2), b.z + Math.sin(a) * r), 0.3 + Math.random() * 0.3, 4 + Math.random() * 2, '#a89f92');
+      this.addPuff(new THREE.Vector3(b.x + Math.cos(a) * r, PLATE_TOP + Math.random() * Math.min(h, 2), b.z + Math.sin(a) * r), 0.3 + Math.random() * 0.3, 4 + Math.random() * 2, dust);
     }
     this.resThreats.push({ x: b.x, z: b.z, r: b.size / 2 + HURT_REACH * 2 });
     if (this.trafficHost) for (const p of this.residentTargets()) if (crushDamage(b, p)) this.hitResident(p.id, false); // 居民由主機定案
@@ -8096,10 +8124,13 @@ export class CityScene {
 
   // 每格照 collapseShape 把倒塌中那幾棟的 instance 壓扁（以地面為軸、往 dir 歪）；重建好放回原本的矩陣、移掉
   private updateCollapses() {
-    if (!this.collapses.size) return;
+    this.collapseMoving = false;
+    if (!this.collapses.size && !this.leans.size) return;
     const now = performance.now() / 1000;
     const shapes = new Map<string, THREE.Matrix4 | null>();
-    for (const [key, c] of this.collapses) {
+    const roofs = new Map<string, THREE.Matrix4>(); // 被斬斷的：本體藏起來（ruinModel 另外畫兩半），屋頂裝飾跟著上半截
+    for (const [key, c] of [...this.collapses, ...this.leans]) {
+      if (c.settled) continue;
       const b = this.layout?.buildings.find((x) => x.key === key);
       if (c.hold !== undefined) {
         // 怪獸還在：停在瓦礫；變回人（或離開）了就從瓦礫開始長回來
@@ -8109,6 +8140,14 @@ export class CityScene {
           c.at = Math.min(c.at, now - COLLAPSE_FALL - RUBBLE_SECONDS);
           c.hold = undefined;
         }
+      }
+      if (c.style && b) {
+        const at = { x: b.x, y: PLATE_TOP, z: b.z }, h = b.builtFloors * FLOOR_HEIGHT, age = now - c.at;
+        c.settled = age > ruinSeconds(c.style); // 動完最後一格就不再算
+        const cut = c.style === 'cut' ? this.ruins.get(key)?.cut : undefined;
+        shapes.set(key, cut ? new THREE.Matrix4().makeScale(0, 0, 0) : ruinMatrix({ style: c.style, dir: c.dir }, age, at, h));
+        if (cut && !c.settled) roofs.set(key, pieceMatrix(cut, c.dir, age, at, h));
+        continue;
       }
       const s = collapseShape(now - c.at);
       const lm = this.landmarks.get(key);
@@ -8147,7 +8186,8 @@ export class CityScene {
         mesh.computeBoundingSphere();
       }
     }
-    this.magic?.collapse(shapes);
+    this.magic?.collapse(roofs.size ? new Map([...shapes, ...roofs]) : shapes);
+    this.collapseMoving = shapes.size > 0;
     for (const p of this.props) p.visible = !this.dimmed.has(p.userData.owner) && !this.collapses.has(p.userData.owner); // 起重機、旗子跟著倒
     // 城外地標：整組照倒塌形狀壓扁（群組的父層是單位矩陣，形狀是世界座標），長回來就放回原本的矩陣
     for (const [key, shape] of shapes) {
@@ -11930,7 +11970,8 @@ export class CityScene {
     if (!this.wheel && !this.summonWheel && !this.pingWheel) this.look.enabled = true;
     if (!cast || !this.wandReady()) return;
     const { w, h } = this.spellInk!.size();
-    const c = { ...castOf(ink.pts, h), seconds: (performance.now() - ink.at) / 1000 };
+    const seconds = (performance.now() - ink.at) / 1000;
+    const c = { ...castOf(ink.pts, h, seconds), seconds };
     if (isSelfSpell(c.kind)) return this.castSelf(c.kind, c.power); // 治癒、傳送、護盾、召喚：不發射，在自己身上生效
     // 掃把可在畫符時轉向，放開時以當下準心瞄準，從魔杖發射。
     let start: THREE.Vector3 | null = null;
@@ -11945,6 +11986,7 @@ export class CityScene {
         start = this.raycaster.ray.at(1.6, new THREE.Vector3());
       }
     }
+    if (c.kind === 'slash') return this.castSlash(ink.pts, c.stroke, c.power, w, h);
     this.attackAt = -Infinity; // 畫符本身就要時間，不吃光彈的冷卻
     this.shoot('pistol', 0, { ...c, start });
     this.events.spell?.(c.kind, 0);
@@ -12238,6 +12280,12 @@ export class CityScene {
     const r = spellRadius(kind, power);
     const color = SPELLS[kind].color;
     const gain = this.spellGain(at);
+    if (kind === 'slash') {
+      fx.spark(at, color, 30, 3);
+      playSpellSound('push', gain);
+      this.shake = Math.max(this.shake, SHAKE * 0.6 * gain);
+      return;
+    }
     if (kind === 'tap' || kind === 'none') {
       fx.spark(at, color, 14, 1.6);
       fx.pixel(kind === 'tap' ? 'zap' : 'mana', at, kind === 'tap' ? 0.35 : 0.6);
@@ -12292,15 +12340,221 @@ export class CityScene {
       }
     } else if (kind === 'zigzag' || kind === 'triangle') {
       this.explode(at, 'grenade', false, r, kind === 'zigzag' ? 'spell-lightning' : 'spell-fire', damage);
-      for (const b of this.layout?.buildings ?? []) {
-        if (!b.builtFloors || this.collapses.has(b.key)) continue;
-        const half = b.size / 2;
-        const dx = Math.max(0, Math.abs(at.x - b.x) - half);
-        const dy = Math.max(0, PLATE_TOP - at.y, at.y - this.world.roofTop(b));
-        const dz = Math.max(0, Math.abs(at.z - b.z) - half);
-        if (Math.hypot(dx, dy, dz) <= r) this.collapse(b.key, null, true, Math.atan2(b.x - at.x, b.z - at.z));
+    }
+    this.ruinAt(kind, at, dir, r);
+  }
+
+  // ---- S250 魔法城破壞（規則在 spells/ruin.ts、畫面在 ruinModel.ts）----
+
+  // 自己的招式打中 at：範圍內的建築照招式變樣子、留地面痕跡（樹、燈籠照痕跡倒）
+  private ruinAt(kind: SpellKind, at: THREE.Vector3, dir: THREE.Vector3, r: number) {
+    if (!cityRuntime.theme.wand) return;
+    const reach = Math.max(r, 0.25); // 光彈沒有範圍：打在牆上就算
+    const near = (this.layout?.buildings ?? []).flatMap((b) => {
+      if (!b.builtFloors) return [];
+      const half = b.size / 2;
+      const d = Math.hypot(Math.max(0, Math.abs(at.x - b.x) - half), Math.max(0, PLATE_TOP - at.y, at.y - this.world.roofTop(b)), Math.max(0, Math.abs(at.z - b.z) - half));
+      return d <= reach ? [{ b, d }] : [];
+    }).sort((a, b) => a.d - b.d).slice(0, ruinLimit(kind));
+    const push = Math.atan2(dir.x, dir.z);
+    for (const { b } of near) {
+      const prev = this.ruins.get(b.key)?.style ?? null;
+      let style = nextRuin(kind, prev);
+      if (!style && prev === null && (kind === 'tap' || kind === 'none')) {
+        const n = (this.chips.get(b.key) ?? 0) + (kind === 'tap' ? 1 : 4);
+        this.chips.set(b.key, n);
+        if (n >= CHIP_HP) style = 'fall';
+      }
+      if (style) this.setRuin(b.key, { style, dir: kind === 'line' || style === 'topple' ? push : Math.atan2(b.x - at.x, b.z - at.z), at: Date.now() / 1000 }, null, true);
+    }
+    if (r > 0 && MARK_KINDS.includes(kind)) this.addRuinMark({ kind, x: at.x, y: at.y, z: at.z, r, dir: push });
+  }
+
+  private addRuinMark(m: RuinMark, send = true) {
+    if (this.ruinMarks.some((o) => markKey(o) === markKey(m))) return;
+    this.ruinMarks = [...this.ruinMarks, m].slice(-MAX_MARKS);
+    if (send) this.ruinDelta.marks.push(m);
+    this.ruinStale = true;
+  }
+
+  // 一棟變成某種樣子（自己打的、別人送的）；by 是誰打的（自己是 null），剛發生的才有揚灰、砸人
+  private setRuin(key: string, ruin: Ruin, by: number | null, send: boolean) {
+    const b = this.layout?.buildings.find((x) => x.key === key);
+    const prev = this.ruins.get(key);
+    if (!b || b.builtFloors <= 0 || !overrides(ruin, prev)) return;
+    this.ruins.set(key, ruin);
+    this.ruinBy.set(key, by);
+    if (send) this.ruinDelta.ruins.set(key, ruin);
+    this.ruinView?.drop(key);
+    this.leans.delete(key);
+    this.collapses.delete(key);
+    this.ruinStale = true;
+    const age = Date.now() / 1000 - ruin.at;
+    const entry = { at: performance.now() / 1000 - age, dir: ruin.dir, style: ruin.style };
+    if (standing(ruin.style, age)) {
+      if (ruin.style !== 'ice') this.leans.set(key, entry);
+      return;
+    }
+    this.collapses.set(key, entry);
+    if (age < ruinSeconds(ruin.style)) this.ruinDust(b, ruin.style, by);
+  }
+
+  private ruinDust(b: Building, style: RuinStyle, by: number | null) {
+    this.crumble(b, by, style === 'shatter' ? '#c9f4ff' : style === 'burn' || style === 'bolt' ? '#4a4542' : '#a89f92', style === 'cut' ? 0 : style === 'shatter' || style === 'lift' || style === 'sink' ? 6 : 14); // 斬擊不揚灰，不然切口整個被蓋住
+    const fx = (this.spellFx ??= new SpellFx(this.scene, this.glowMap));
+    const h = b.builtFloors * FLOOR_HEIGHT;
+    if (style === 'shatter') for (let i = 0; i < 4; i++) fx.spark({ x: b.x, y: PLATE_TOP + (h * (i + 0.5)) / 4, z: b.z }, '#c9f4ff', 40, 4, { spread: b.size / 2, size: 0.16, life: 1.2 }); // 整棟碎成冰屑
+    if (style === 'lift') fx.pixel('tornado', { x: b.x, y: PLATE_TOP, z: b.z }, b.size * 0.8);
+    this.shake = Math.max(this.shake, SHAKE * this.spellGain(new THREE.Vector3(b.x, 0, b.z)));
+  }
+
+  // 每格：換一輪就全部復原；燒完的垮下來、燒的時候冒火；有變動才重擺
+  private updateRuins(dt: number) {
+    if (!cityRuntime.theme.wand) return;
+    const wall = Date.now() / 1000;
+    if (ruinEpoch(wall) !== this.ruinRound) this.restoreCity(ruinEpoch(wall));
+    const flare = (this.burnFx -= dt) <= 0;
+    if (flare) this.burnFx = 0.45;
+    for (const [key, c] of this.leans) {
+      if (c.style !== 'burn') continue;
+      const b = this.layout?.buildings.find((x) => x.key === key);
+      if (!b) { this.leans.delete(key); continue; }
+      const age = performance.now() / 1000 - c.at;
+      if (age >= BURN_SECONDS) {
+        this.leans.delete(key);
+        this.collapses.set(key, c);
+        this.ruinDust(b, 'burn', this.ruinBy.get(key) ?? null);
+      } else if (flare) {
+        const h = b.builtFloors * FLOOR_HEIGHT, side = Math.floor(Math.random() * 4) * (Math.PI / 2), along = (Math.random() - 0.5) * b.size;
+        const x = b.x + Math.sin(side) * b.size * 0.55 + Math.cos(side) * along, z = b.z + Math.cos(side) * b.size * 0.55 - Math.sin(side) * along;
+        (this.spellFx ??= new SpellFx(this.scene, this.glowMap)).pixel('flame', { x, y: PLATE_TOP + Math.random() * h * 0.7, z }, 0.6 + Math.random() * 0.5);
+        this.addPuff(new THREE.Vector3(b.x, PLATE_TOP + h, b.z), 0.4 + Math.random() * 0.3, 3, '#2b2624');
       }
     }
+    if (this.ruinStale) this.placeRuins();
+    this.ruinView?.update(wall, ruinSeconds('cut'));
+  }
+
+  // 冰殼、切開的樓、地面痕跡、樹、燈籠、擋路方框照這一輪的破壞擺一次
+  private placeRuins() {
+    if (!this.layout) return;
+    this.ruinStale = false;
+    if (!this.ruins.size && !this.ruinMarks.length && !this.ruinView) return;
+    const view = (this.ruinView ??= new RuinView(this.scene));
+    for (const [key, r] of this.ruins) {
+      if (r.style !== 'ice' && r.style !== 'cut') continue;
+      const b = this.layout.buildings.find((x) => x.key === key);
+      if (!b) continue;
+      const at = { x: b.x, y: PLATE_TOP, z: b.z }, h = b.builtFloors * FLOOR_HEIGHT;
+      if (r.style === 'ice') { view.shell(key, at, b.size, h); continue; }
+      this.renderer.localClippingEnabled = true;
+      view.cut(key, r, at, b.size, h, this.layers.flatMap(({ mesh, owners }) => owners.flatMap((o, index) => {
+        if (o.key !== key) return [];
+        const base = this.collapseBase.get(mesh)?.get(index) ?? new THREE.Matrix4();
+        if (!this.collapseBase.get(mesh)?.has(index)) mesh.getMatrixAt(index, base);
+        return [{ mesh, index, base: base.clone() }];
+      })));
+    }
+    view.setMarks(this.ruinMarks, (p) => this.world.groundAt(p, 0));
+    applyTreeRuin(this.treeMeshes, this.ruinMarks);
+    this.magic?.breakLanterns((x, z) => this.ruinMarks.some((m) => breaksLantern(m, x, z)));
+    // 倒掉的樹不擋路（方框中心就是樹的位置）
+    const down = decorSpots(this.layout).filter((s) => this.ruinMarks.some((m) => fells(m, s.x, s.z)));
+    const clear = (boxes: Box[]) => (down.length ? boxes.filter((x) => !down.some((s) => Math.abs((x.minX + x.maxX) / 2 - s.x) < 0.01 && Math.abs((x.minZ + x.maxZ) / 2 - s.z) < 0.01)) : boxes);
+    this.worldGeometry.propBoxes = clear(this.propBase.prop);
+    this.worldGeometry.driveBoxes = clear(this.propBase.drive);
+    this.shadowDirty = true;
+  }
+
+  // 整座城復原：倒了的從瓦礫長回來（沿用 collapseShape 的重建段），其他直接放回原樣
+  private restoreCity(round: number) {
+    this.ruinRound = round;
+    const had = this.ruins.size + this.ruinMarks.length > 0;
+    const grow = performance.now() / 1000 - COLLAPSE_FALL - RUBBLE_SECONDS;
+    for (const key of this.ruins.keys()) {
+      this.ruinView?.drop(key);
+      if (this.collapses.has(key) || this.leans.has(key)) this.collapses.set(key, { at: grow, dir: 0 });
+    }
+    this.leans.clear();
+    this.ruins.clear();
+    this.ruinBy.clear();
+    this.chips.clear();
+    this.ruinMarks = [];
+    this.ruinDelta = { ruins: new Map(), marks: [] };
+    this.ruinStale = true;
+    if (had) this.events.restored?.();
+  }
+
+  /** 還沒送的破壞（S250）交給 send；送成功才清掉。full 是主機定期送的整份（晚進城的人靠它）。 */
+  flushRuins(send: (ru: unknown) => boolean, full = false) {
+    const d = full ? { ruins: this.ruins, marks: this.ruinMarks } : this.ruinDelta;
+    if (!d.ruins.size && !d.marks.length) return;
+    if (send(packRuins(this.ruinRound, d.ruins, d.marks)) && !full) this.ruinDelta = { ruins: new Map(), marks: [] };
+  }
+
+  /** 別人送的破壞（不可信，parseRuins 驗過）。 */
+  applyRuins(data: unknown, from: number) {
+    if (!cityRuntime.theme.wand) return;
+    const got = parseRuins(data, Date.now() / 1000, (key) => !!this.layout?.buildings.some((b) => b.key === key));
+    if (!got) return;
+    if (ruinEpoch(Date.now() / 1000) !== this.ruinRound) this.restoreCity(ruinEpoch(Date.now() / 1000));
+    for (const [key, r] of got.ruins) this.setRuin(key, r, from, false);
+    for (const m of got.marks) this.addRuinMark(m, false);
+  }
+
+  // 斬擊：筆畫頭尾兩點跟眼睛連成一個面，面掃過的建築（最近 3 棟）沿線切斷、樹倒、人受傷；第一棟後面的人被擋住
+  private castSlash(pts: InkPoint[], stroke: InkPoint[], power: number, w: number, h: number) {
+    this.camera.updateMatrixWorld();
+    const ray = (p: InkPoint) => {
+      this.raycaster.setFromCamera(new THREE.Vector2((p.x / w) * 2 - 1, -(p.y / h) * 2 + 1), this.camera);
+      return this.raycaster.ray.direction.clone();
+    };
+    const eye = this.camera.position.clone();
+    const d0 = ray(pts[0]!), d1 = ray(pts[pts.length - 1]!);
+    const s = slashOf(eye, d0, d1, SLASH_RANGE);
+    if (!s) return;
+    const mid = d0.clone().add(d1).normalize();
+    const hits: { b: Building; d: number }[] = [];
+    for (const b of this.layout?.buildings ?? []) {
+      if (!b.builtFloors) continue;
+      const e = b.size / 2, box = { minX: b.x - e, maxX: b.x + e, minZ: b.z - e, maxZ: b.z + e };
+      let best = Infinity;
+      for (let i = 0; i <= 16; i++) {
+        const v = d0.clone().lerp(d1, i / 16).normalize();
+        const hit = rayBox({ x: eye.x, y: eye.y - PLATE_TOP, z: eye.z }, v, box, this.world.roofTop(b) - PLATE_TOP);
+        if (hit) best = Math.min(best, hit.dist);
+      }
+      if (best <= SLASH_RANGE) hits.push({ b, d: best });
+    }
+    hits.sort((a, b) => a.d - b.d);
+    const wall = hits[0]?.d ?? SLASH_RANGE;
+    const floor = this.rayFloor(eye, mid) ?? Infinity;
+    const far = Math.max(1.8, Math.min(wall, floor, SLASH_RANGE * 0.6));
+    const from = eye.clone().addScaledVector(mid, 1.6), end = eye.clone().addScaledVector(mid, far);
+    const swept = (p: { x: number; y: number; z: number }, high: number) => { const d = slashHits(s, p, high); return d !== null && d < wall; };
+    const people = this.fighters().filter(([, p]) => swept({ x: p.shown.x, y: this.world.groundAt(p.shown, p.state.level ?? undefined) + p.lift, z: p.shown.z }, 0.45)).map(([id]) => id);
+    const residents = this.residentTargets().filter((t) => swept(t, 0.45)).map((t) => t.id);
+    const cops = this.copTargets().filter((t) => swept(t, 0.45)).map((t) => t.id);
+    const dir = Math.atan2(d1.x - d0.x, d1.z - d0.z); // 樹、切得很平的樓往刀劃的方向倒
+    const trees = this.layout ? decorSpots(this.layout).filter((t) => t.kind !== 'planter' && swept({ x: t.x, y: PLATE_TOP + 0.15, z: t.z }, 1.6)).slice(0, 20) : [];
+    const damage = Math.round(45 + 45 * power);
+    this.mySpells.push(packSpell('slash', from, end, stroke, power));
+    const fx = (this.spellFx ??= new SpellFx(this.scene, this.glowMap));
+    fx.slash(eye, d0, d1, far);
+    playSpellSound('cast', 0.8);
+    fx.cast('slash', stroke, from, end, () => {
+      const plane: CutPlane = planeOf(s);
+      for (const { b } of hits.slice(0, 3)) {
+        const style = nextRuin('slash', this.ruins.get(b.key)?.style ?? null);
+        if (style) this.setRuin(b.key, { style, dir, at: Date.now() / 1000, ...(style === 'cut' ? { cut: plane } : {}) }, null, true);
+      }
+      for (const t of trees) this.addRuinMark({ kind: 'slash', x: t.x, y: PLATE_TOP, z: t.z, r: 0.1, dir });
+      for (const id of people) { this.hits.push({ to: id, w: 'grenade', k: 'spell-slash', d: damage }); this.markHit(id); }
+      for (const id of residents) this.hitResident(id);
+      for (const id of cops) this.hitCop(id, damage);
+      this.spellVisual('slash', end, power);
+    }, SPELLS.slash.color, Math.min(4, Math.max(0.4, far * Math.tan(d0.angleTo(d1) / 2))));
+    this.events.spell?.('slash', 0);
   }
 
   /** 別人放的魔法（S229，CityView 收到 sp）：照他的形狀、大小飛一份；打中後的畫面照畫，自己在範圍內就被推飛、定身、回血（傷害照他送的 hit）。 */
@@ -12610,7 +12864,7 @@ export class CityScene {
   // 從 from 往 dir（單位向量）far 以內最先撞到的實體（建築、基地圍牆瞭望塔、路燈樹木花台）的距離；沒有是 null
   // 擋子彈、飛彈的建築：點得到的那些扣掉藍圖樓層
   private solidMeshes(): THREE.Object3D[] {
-    return [...this.layers.filter((l) => l.pickable && !l.ghost).map((l) => l.mesh), ...this.hallMeshes, ...this.wallMeshes];
+    return [...this.layers.filter((l) => l.pickable && !l.ghost).map((l) => l.mesh), ...this.hallMeshes, ...this.wallMeshes, ...(this.ruinView?.stumps() ?? [])];
   }
 
   private missileWall(from: THREE.Vector3, dir: THREE.Vector3, far: number): number | null {
@@ -23407,6 +23661,7 @@ export class CityScene {
     this.guardian?.dispose();
     this.wraiths?.dispose();
     this.spellFx?.dispose(); // S229
+    this.ruinView?.dispose();
     this.spellInk?.dispose();
     for (const r of this.rockets) dropModel(this.scene, r.obj);
     for (const g of this.grenades) dropModel(this.scene, g.obj);
@@ -25078,13 +25333,16 @@ export class CityScene {
         const season = this.bakedSeason ? dominantSeason(this.bakedSeason) : '';
         const first = this.bakedSeason ? seasonalGeometryCached(km, `${season}:0`, (hex) => this.tone(hex, 'leaf', 0)) : null;
         if (!first) {
-          this.addDecor(km.geo.clone(), mat(false), items, true); // 沒有季節、或這塊沒有綠色（樹幹、花盆）
+          const mesh = this.addDecor(km.geo.clone(), mat(false), items, true); // 沒有季節、或這塊沒有綠色（樹幹、花盆）
+          if (mesh) this.treeMeshes.push(mesh);
           continue;
         }
         for (let v = 0; v < variants; v++) {
           const geo = v === 0 ? first : seasonalGeometryCached(km, `${season}:${v}`, (hex) => this.tone(hex, 'leaf', v))!;
           const mine = variants === 1 ? items : items.filter((it) => Math.abs(Math.floor(it.x * 7 + it.z * 13)) % variants === v);
-          if (!this.addDecor(geo, mat(true), mine, true)) geo.dispose();
+          const mesh = this.addDecor(geo, mat(true), mine, true);
+          if (mesh) this.treeMeshes.push(mesh);
+          else geo.dispose();
         }
       }
     }
@@ -26179,6 +26437,11 @@ export class CityScene {
     });
     this.city.clear();
     this.layers = [];
+    // S250：建築、樹、燈籠是新的，這一輪的破壞要重擺上去
+    this.ruinView?.clearBuildings();
+    this.treeMeshes = [];
+    for (const c of [...this.collapses.values(), ...this.leans.values()]) c.settled = false;
+    this.ruinStale = true;
     this.props = [];
     this.signs = [];
     this.arrivalBoards.clear();
@@ -27289,7 +27552,7 @@ export class CityScene {
       Math.hypot(fx - this.shadowFocus.x, fz - this.shadowFocus.z) > R / 4 ||
       this.shadowSun.lengthSq() === 0 ||
       this.shadowSun.angleTo(this.sunBase) > 0.01 ||
-      this.collapses.size > 0 ||
+      this.collapseMoving ||
       now - this.shadowAt > SHADOW_EVERY;
     if (!due) return false;
     this.shadowDirty = false;
@@ -27881,6 +28144,7 @@ export class CityScene {
     this.updateBoats(dt);
     this.updateSeaCombat(dt);
     this.updateSeaLife(dt);
+    this.updateRuins(dt);
     this.updateCollapses();
     this.updateGrenades(dt);
     this.updateSpells(dt); // S229 魔杖

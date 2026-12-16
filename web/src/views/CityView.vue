@@ -940,6 +940,7 @@ onMounted(async () => {
     redStars: (n) => (redStars.value = n),
     chill: (level) => (chill.value = level),
     musou: (charge, seconds) => (musou.value = { charge, seconds }),
+    restored: () => message.info('✨ 魔法城復原了', { duration: 3000 }),
     charge: power => { grenadeCharge.value = power; },
     weapon: (w, a, re) => {
       weapon.value = w;
@@ -1933,6 +1934,10 @@ function receiveCityEvent(e: CityEvent) {
     if (typeof at === 'number' && Number.isFinite(at) && Math.abs(at - Date.now() / 1000) < 120) scene.value?.setRushAt(at);
     return;
   }
+  if (e.data && typeof e.data === 'object' && 'ru' in e.data) {
+    scene.value?.applyRuins((e.data as { ru: unknown }).ru, e.from); // S250 魔法城破壞
+    return;
+  }
   // PS5 搶購賽主機的整份（S180）：另外一則，不是狀態
   if (e.data && typeof e.data === 'object' && 'rush' in e.data) {
     const th = trafficHost();
@@ -2041,6 +2046,8 @@ function receiveCityEvent(e: CityEvent) {
 }
 let lastSent = '';
 let rushTick = false;
+const RUIN_FULL_MS = 10_000;
+let ruinFullAt = 0;
 let inGuild = false;
 let ufoAbductingOut = false; // 已經告訴大家自己進公會了（送過 off）
 let sentAt = 0;
@@ -2194,6 +2201,12 @@ function publishPresence() {
     const rush = sc.rushSnapshot();
     if (rush) sendCity({ rush });
   }
+  // S250 魔法城破壞：自己造成的馬上送；主機每 RUIN_FULL_MS 送整份，晚進城的人才看得到
+  sc.flushRuins((ru) => sendCity({ ru }));
+  if (host && online.size && performance.now() - ruinFullAt > RUIN_FULL_MS) {
+    ruinFullAt = performance.now();
+    sc.flushRuins((ru) => sendCity({ ru }), true);
+  }
   // 有打中人時一定送（兩拳的內容可能一模一樣，照「沒變就不送」會晚一秒才到）
   if (!traffic && !state.hit && !state.ph && !state.bm && !state.cl && !state.sh && !state.sp && !state.rv && state.lp === undefined && state.cp === undefined && json === lastSent && now - sentAt < IDLE_EVERY * 1000) return;
   if (!sendCity(traffic ? { ...state, t: traffic } : state)) return;
@@ -2286,7 +2299,7 @@ onBeforeUnmount(offChange);
             <template v-if="cookView" /><!-- 料理中按鍵說明在料理 HUD 右側，頂端這條會被訂單票蓋住 -->
             <span v-else-if="!cityTheme.broom && (view2d || viewRetro || retroLabOn)" class="walk-hint">WASD／方向鍵移動 · Shift 跑步 · 滾輪 縮放 · F 上下車 · 按住 C 叫車輪盤 · R 電梯／換彈 · T 手機 · M 地圖 · 左鍵 朝滑鼠攻擊 · 按住 Tab 換武器 · E 開滑鼠指的工單 · Enter 聊天 · 按住 Alt 標記（G 問號 · B 前往這裡）</span>
             <!-- S229 魔法城：只有魔杖，右鍵是畫符 -->
-            <span v-else-if="cityTheme.wand" class="walk-hint">WASD／方向鍵移動 · Shift 跑步 · 空白鍵 跳 · 按住 C 召喚掃把 · V 切換視角 · 左鍵 光彈 · 按住右鍵畫符、放開施法（直線推飛 · 菱形冰凍 · 閃電落雷 · 三角爆炸 · 愛心治癒 · 盾牌絕對防禦 · 星星轟炸，再畫一次停 · C 變成打到的人，反向 C 變回） · T 手機 · M 地圖 · E 開對到的工單 · Enter 聊天 · Esc 放開滑鼠</span>
+            <span v-else-if="cityTheme.wand" class="walk-hint">WASD／方向鍵移動 · Shift 跑步 · 空白鍵 跳 · 按住 C 召喚掃把 · V 切換視角 · 左鍵 光彈 · 按住右鍵畫符、放開施法（快速劃一刀斬擊 · 慢慢畫直線推飛 · 菱形冰凍 · 閃電落雷 · 三角爆炸 · 愛心治癒 · 盾牌絕對防禦 · 星星轟炸，再畫一次停 · C 變成打到的人，反向 C 變回） · T 手機 · M 地圖 · E 開對到的工單 · Enter 聊天 · Esc 放開滑鼠</span>
             <span v-else class="walk-hint">WASD／方向鍵移動 · Shift 跑步 · 空白鍵 跳 · V 切換視角 · F 上下車 · 按住 C 叫車輪盤 · R 電梯／換彈 · T 手機 · M 地圖 · 左鍵 攻擊 · 按住 Tab 換武器 · 右鍵 狙擊鏡 · E 開對到的工單 · Enter 聊天 · 按住 Alt 標記（G 問號 · B 前往這裡） · Esc 放開滑鼠</span>
             <n-button v-if="!cookView" :theme-overrides="cityButtonTheme" size="small" data-testid="walk-exit" @click="exitWalk">回到俯瞰（Q）</n-button>
           </template>

@@ -325,6 +325,7 @@
 | S249 | 渡海到其他城市 | DONE | S248 | 碼頭按 E 選目的地，船出港約 10 秒後讀取並整頁載入那座城市；沒結業的新人上不了船 | `7494aee..1fe0714` |
 | S246 | 實驗室第四課 Docker（分享 04） | IN_PROGRESS（待使用者檢查） | S193 | 照工單 IINI-1187 的基礎部分寫成 13 步（對象含非工程師、白話（不用廚房比喻）、不看 Dockerfile）：容器、image／container、build／run、映像檔倉庫、port、volume、實作、ps、停掉刪掉、查 log、從 log 找原因、進 container；ps／logs／exec 用終端機畫面；練習問答 7 題＋模擬 docker 終端機 3 個任務；工單裡講 Dockerfile 的四條使用者選進階先不做；指南影響：無需更新（`guide/articles.ts` 實驗室那句已列 Docker、仍有準備中的課） | `ab0c29ac` 起 |
 | S247 | 實驗室第六課 CI/CD（分享 06） | IN_PROGRESS（待使用者檢查） | S193 | 照工單 IINI-1189 的基礎部分寫成 15 步（使用者選「基礎：看懂 pipeline 畫面」，不逐行讀 .gitlab-ci.yml）：CI/CD 是什麼、pipeline／階段／job、lint、test 與等資料庫、develop 的 build 與手動部署、哪個分支跑什麼、紅了看 log、讀 lint／test 的 log、金鑰放 GitLab 設定、前後端 pipeline 對照；新的 pipeline 畫面 `PipelineScene`；練習問答 7 題＋模擬 pipeline 3 個任務（點格子看 log）；指南影響：無需更新（`guide/articles.ts` 實驗室那句已列 CI/CD、仍有準備中的課） |
+| S250 | 魔法城破壞效果與斬擊 | IN_PROGRESS（待使用者遊玩驗收） | S229 | 每招打到建築的樣子不同、樹與燈籠跟著壞，整 10 分鐘全城一起復原並同步給別人；快速劃一刀沿刀痕切斷建築 | `37b8ed60..`（未提交） |
 
 ## 段落與小任務
 
@@ -3736,6 +3737,26 @@ headless（SwiftShader）基準：3D 城中心 4.5 FPS（每格 209 ms，其中 
 - 本機實跑（docker 28.4）：web-admin build 後瀏覽器開得到「會員登入」（沒後端顯示「無法載入醫院列表」）；alpine 打 `bash` 是 `executable file not found`；`docker stop`／`rm` 各印一次名字、同名沒刪是 `Conflict. The container name … is already in use`。進階用：web-admin build-stage 4.58GB → 115MB、admin-api build-env 2.03GB → 152MB（私有庫用本機模組快取 `go mod vendor` 代替 token）；`--build-arg GITLAB_TOKEN` 在 build-env 的 `docker history` 與 `/root/.gitconfig` 看得到、最終 image 沒有，build 警告 `SecretsUsedInArgOrEnv`；團隊 CI 是 `docker:24.0.5`，內建 Dockerfile 1.5 不認 `RUN --mount=type=secret,...,env=`（實測 `unexpected key 'env'`），讀 `/run/secrets/gitlab_token` 並同一行 `rm /root/.gitconfig` 可以，secret 的 RUN 要放在 `ADD . /src`、`WORKDIR /src` 之後並取代原本的 `RUN ./build.sh`；compose 用 `build.secrets`＋頂層 `secrets: gitlab_token: environment: GITLAB_TOKEN` 實測可 build；`depends_on` 不加條件時 API 比 postgres 早約 2 秒收請求，期間 log 是 `dial tcp …:5432: connect: connection refused`，加 `healthcheck`＋`service_healthy` 後 0 筆；repo 的 `config.example.toml` 是 `:8888`、pd-config 的 `config.toml` 是 `:62003`；工單寫的 `docker-compose-local.yml` repo 全分支都沒有。
 - `LabCourse` 步驟圓點：步數多時圓點縮到 22px，還放不下就在軌道裡左右捲，上一步／下一步固定兩端，換步驟（含直接開某步的網址）自動捲到目前那顆；14 步以下的課外觀不變。
 - 沒做：`.dockerignore`（web-admin 沒有，`COPY . .` 會把本機 node_modules 帶進去）工單沒提；手機寬度下步驟圓點在畫面下方是原本就有的版面。
+
+### S250 魔法城破壞效果與斬擊（2026-12-16，起點 `37b8ed60`）
+
+使用者：「針對魔法的攻擊能力制定各種破壞效果，該魔法城每十分鐘復原一次」「想要多一個斬擊，可以劃一刀，然後畫過的地方會被切斷破壞」。
+
+| 招式 | 建築 | 再打一次 | 街上 |
+|---|---|---|---|
+| 光彈、光痕 | 累積 20 點（光彈 1、光痕 4，各人自己算）才垮 | — | — |
+| 推飛（慢慢畫直線） | 最近一棟往前推歪，停在那裡 | 往旁邊整棟倒下 | 樹往前倒 |
+| 斬擊（0.35 秒內劃一刀） | 刀痕掃過最近 3 棟沿線切斷，上半截滑落、留下半截 | 剩下的垮掉 | 掃到的樹倒、人受傷 |
+| 雷電 | 範圍內瞬間垮掉 | — | 焦痕、樹倒、附近一大圈燈籠熄掉 |
+| 火焰 | 範圍內燒 6 秒才垮 | — | 焦痕、樹燒剩樹樁 |
+| 冰霜 | 範圍內冰封 | 挨任何一下就碎成冰屑 | 地面結冰 |
+| 旋風 | 最近一棟捲上天、只剩地基 | — | 樹連根捲走 |
+| 光明 | 最近一棟被壓進地裡 | — | 焦痕、樹壓扁 |
+
+- 復原照電腦時間切（:00、:10、:20…），不是從打壞那刻算，每台不用對時就同時復原；所以剛好在整點前打壞的很快就長回來。復原時跳「魔法城復原了」。
+- 誰放的招式誰判定，結果用獨立訊息 `{ru}` 馬上送；主機每 10 秒送整份給晚進城的人。
+- 星光轟炸不打建築；城堡打不壞；只有 `wand` 主題生效，其他城市的倒塌照舊 60 秒。
+- 已知限制：子彈打得穿被切掉的那半；2D 與復古畫面不畫新效果。
 
 ### S247 實驗室第六課 CI/CD（分享 06）（2026-12-10，起點 `c679c1ec`）
 
