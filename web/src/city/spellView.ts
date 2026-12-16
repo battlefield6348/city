@@ -9,7 +9,7 @@ import { SHIELD_CENTER_Y, SPELLS, STAR_LIFE, starStep, type SpellKind } from './
 
 type V3 = { x: number; y: number; z: number };
 
-/** 按住右鍵時的 2D 光痕：蓋在城市畫面上的 canvas（不擋滑鼠），每加一點重畫整筆。 */
+/** 按住右鍵時（與畫好等發射時）的 2D 光痕：蓋在城市畫面上的 canvas（不擋滑鼠），每加一點重畫整筆。 */
 export class SpellInk {
   readonly canvas = document.createElement('canvas');
   private ctx = this.canvas.getContext('2d');
@@ -26,8 +26,9 @@ export class SpellInk {
     return { w: this.host.clientWidth, h: this.host.clientHeight };
   }
 
-  show(on: boolean) {
+  show(on: boolean, opacity = 1) {
     this.canvas.style.display = on ? 'block' : 'none';
+    this.canvas.style.opacity = String(opacity);
     if (!on) return;
     const { w, h } = this.size();
     this.dpr = Math.min(2, window.devicePixelRatio || 1);

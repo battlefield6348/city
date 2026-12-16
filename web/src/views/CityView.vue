@@ -691,6 +691,7 @@ const scoped = ref(false);
 // 命中標記（S35 射擊回饋）：每次打中加一（換 key 重播），kill 是打倒
 const hitMark = ref({ n: 0, kill: false });
 // S229 魔杖：放出去的招式名（準心下方閃一下）、愛心治癒冷卻到幾點（Date.now 毫秒）
+const spellLoaded = ref<SpellKind | null>(null); // 畫好、等左鍵發射
 const spellCast = ref<{ n: number; text: string; cool: boolean } | null>(null);
 const healUntil = ref(0);
 const healLeft = ref(0);
@@ -935,6 +936,7 @@ onMounted(async () => {
     scope: (on) => (scoped.value = on),
     hitMarker: (kill) => (hitMark.value = { n: hitMark.value.n + 1, kill }),
     spell: onSpell,
+    spellLoaded: (kind) => (spellLoaded.value = kind),
     mana: (pct: number, shield: boolean, barrage: boolean) => (mana.value = { pct, shield, barrage }),
     guardKills: onGuardKills,
     redStars: (n) => (redStars.value = n),
@@ -2299,7 +2301,7 @@ onBeforeUnmount(offChange);
             <template v-if="cookView" /><!-- 料理中按鍵說明在料理 HUD 右側，頂端這條會被訂單票蓋住 -->
             <span v-else-if="!cityTheme.broom && (view2d || viewRetro || retroLabOn)" class="walk-hint">WASD／方向鍵移動 · Shift 跑步 · 滾輪 縮放 · F 上下車 · 按住 C 叫車輪盤 · R 電梯／換彈 · T 手機 · M 地圖 · 左鍵 朝滑鼠攻擊 · 按住 Tab 換武器 · E 開滑鼠指的工單 · Enter 聊天 · 按住 Alt 標記（G 問號 · B 前往這裡）</span>
             <!-- S229 魔法城：只有魔杖，右鍵是畫符 -->
-            <span v-else-if="cityTheme.wand" class="walk-hint">WASD／方向鍵移動 · Shift 跑步 · 空白鍵 跳 · 按住 C 召喚掃把 · V 切換視角 · 左鍵 光彈 · 按住右鍵畫符、放開施法（快速劃一刀斬擊 · 慢慢畫直線推飛 · 菱形冰凍 · 閃電落雷 · 三角爆炸 · 愛心治癒 · 盾牌絕對防禦 · 星星轟炸，再畫一次停 · C 變成打到的人，反向 C 變回） · T 手機 · M 地圖 · E 開對到的工單 · Enter 聊天 · Esc 放開滑鼠</span>
+            <span v-else-if="cityTheme.wand" class="walk-hint">WASD／方向鍵移動 · Shift 跑步 · 空白鍵 跳 · 按住 C 召喚掃把 · V 切換視角 · 左鍵 光彈 · 按住右鍵畫符、放開後瞄準按左鍵發射，右鍵點一下取消（快速劃一刀斬擊 · 慢慢畫直線推飛 · 菱形冰凍 · 閃電落雷 · 三角爆炸 · 愛心治癒 · 盾牌絕對防禦 · 星星轟炸，再畫一次停，這幾招畫完直接生效 · C 變成打到的人，反向 C 變回） · T 手機 · M 地圖 · E 開對到的工單 · Enter 聊天 · Esc 放開滑鼠</span>
             <span v-else class="walk-hint">WASD／方向鍵移動 · Shift 跑步 · 空白鍵 跳 · V 切換視角 · F 上下車 · 按住 C 叫車輪盤 · R 電梯／換彈 · T 手機 · M 地圖 · 左鍵 攻擊 · 按住 Tab 換武器 · 右鍵 狙擊鏡 · E 開對到的工單 · Enter 聊天 · 按住 Alt 標記（G 問號 · B 前往這裡） · Esc 放開滑鼠</span>
             <n-button v-if="!cookView" :theme-overrides="cityButtonTheme" size="small" data-testid="walk-exit" @click="exitWalk">回到俯瞰（Q）</n-button>
           </template>
@@ -2482,6 +2484,7 @@ onBeforeUnmount(offChange);
         </div>
         <div v-if="chill > 0 && cityMode === 'walk'" class="wraith-chill" :style="{ opacity: chill }" aria-hidden="true" data-testid="city-chill" />
         <div v-if="hurtFlash" :key="hurtFlash" class="hurt-flash" :class="{ 'hurt-flash--crash': hurtByCrash }" aria-hidden="true" data-testid="city-hurt" />
+        <div v-if="spellLoaded && cityMode === 'walk'" class="spell-loaded" data-testid="city-spell-loaded">{{ SPELLS[spellLoaded].label }} · 左鍵發射</div>
         <div v-if="spellCast && cityMode === 'walk'" :key="'sp' + spellCast.n" class="spell-cast" :class="{ 'spell-cast--cool': spellCast.cool }" data-testid="city-spell-cast">{{ spellCast.text }}</div>
         <div v-if="hitMark.n && cityMode === 'walk'" :key="hitMark.n" class="hit-mark" :class="{ 'hit-mark--kill': hitMark.kill }" data-testid="city-hit" />
         <div v-if="healFlash" :key="`heal-${healFlash}`" class="heal-flash" />
@@ -3450,6 +3453,27 @@ onBeforeUnmount(offChange);
     linear-gradient(#ff4b3e, #ff4b3e) center / 100% 3px no-repeat;
   filter: drop-shadow(0 0 1px rgba(0, 0, 0, 0.9));
   animation: hit 0.3s ease-out forwards;
+}
+.spell-cast,
+.spell-loaded {
+  position: absolute;
+  z-index: 3;
+  top: calc(50% - 72px); /* 準心下面是工單卡片 */
+  left: 50%;
+  transform: translateX(-50%);
+  padding: 2px 10px;
+  border-radius: 999px;
+  color: #f4f8ff;
+  background: rgba(20, 24, 50, 0.72);
+  font-size: 14px;
+  white-space: nowrap;
+  pointer-events: none;
+}
+.spell-cast {
+  animation: hit 1.2s ease-in forwards;
+}
+.spell-cast--cool {
+  color: #ffc9a8;
 }
 .hit-mark--kill {
   width: 38px;

@@ -1,5 +1,5 @@
 // S229 魔杖施法：畫筆累加、施法種類、招式參數、星星分配目標、同步封包。純函式，不碰 Three.js 與 DOM。
-// 場景（CityScene）只做接線：按住右鍵把滑鼠位移丟進 inkStep，放開用 castOf 決定放什麼，打中後照 SPELLS 的參數做效果。
+// 場景（CityScene）只做接線：按住右鍵把滑鼠位移丟進 inkStep，放開用 castOf 決定是哪一招、按左鍵發射，打中後照 SPELLS 的參數做效果。
 import { isTap, recognize, type Point, type SpellShape } from './recognizer';
 import { decodeStroke, encodeStroke, normalizeStroke } from './strokeShape';
 
@@ -128,7 +128,7 @@ export function spellRadius(kind: SpellKind, power: number): number {
 /** 直線推多遠：威力 0～1 對應 1.4～3。 */
 export const pushDist = (power: number) => lerp(1.4, 3, Math.min(1, Math.max(0, power)));
 
-/** 放開右鍵：點一下（或幾乎沒畫）是光彈；不然辨識，認不出來是 none。stroke 是正規化後的形狀（光彈沒有），power 照畫的大小。 */
+/** 放開右鍵：點一下（或幾乎沒畫）是 tap（取消）；不然辨識，認不出來是 none。stroke 是正規化後的形狀（光彈沒有），power 照畫的大小。 */
 export const SLASH_SECONDS = 0.35; // 直直一劃在這麼短的時間內放開是斬擊，慢的直線是推飛（S250）
 export const SLASH_RANGE = 25; // 斬擊掃多遠
 export function castOf(points: Point[], screenH = 800, seconds = Infinity): { kind: SpellKind; stroke: Point[]; power: number } {

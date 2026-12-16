@@ -2293,7 +2293,8 @@ export class CityScene {
   private musouCharge = 0;
   private musouUntil = 0;
   private musouSeconds = 0;
-  private ink: { pts: InkPoint[]; pen: InkPoint; quat: THREE.Quaternion; at: number } | null = null;
+  private ink: { pts: InkPoint[]; pen: InkPoint; at: number } | null = null;
+  private loaded: { kind: SpellKind; stroke: InkPoint[]; power: number; seconds: number; pts: InkPoint[]; w: number; h: number } | null = null; // 畫好、等左鍵發射的（pts 是當時 w×h 畫面上的座標）
   private spellReadyAt: Partial<Record<SpellKind, number>> = {}; // 有冷卻的招式（COOLDOWN）可以再放的時間（performance 秒）
   private shield: { until: number; r: number; follow: () => THREE.Vector3 } | null = null; // 自己的絕對防禦（盾牌，S229）
   private peerShields = new Map<number, { until: number; r: number; follow: () => THREE.Vector3 | null }>(); // 別人開著的絕對防禦（照他的 sp）
@@ -11951,19 +11952,22 @@ export class CityScene {
     return cityRuntime.theme.wand && this.weapon === 'pistol' && this.canShoot() && this.look.isLocked && !this.pixelOn && !this.walkRetro;
   }
 
-  // 按下右鍵：鏡頭停住（WASD 照走），畫筆從準心（畫面中央）開始
+  // 按下右鍵：鏡頭停住（WASD 照走），畫筆從準心（畫面中央）開始；上一個沒發射的收掉
   private startInk() {
+    this.dropLoaded();
     const ink = (this.spellInk ??= new SpellInk(this.container));
     const { w, h } = ink.size();
-    this.ink = { pts: [{ x: w / 2, y: h / 2 }], pen: { x: w / 2, y: h / 2 }, quat: this.camera.quaternion.clone(), at: performance.now() }; // 按下當下的準心方向（命中、飛行都照它）
+    this.ink = { pts: [{ x: w / 2, y: h / 2 }], pen: { x: w / 2, y: h / 2 }, at: performance.now() };
     this.look.enabled = false;
     ink.show(true);
     ink.draw(this.ink.pts);
   }
 
-  // 放開右鍵：點一下當光彈、不然辨識（認不出來照樣飛）；cast false 是被打斷（失焦、死掉、放開游標），收掉不放
+  // 放開右鍵：畫好的留在畫面上（變淡）、鏡頭可以轉，按左鍵才發射（fireLoaded）；在自己身上生效的不用瞄準，直接放；
+  // 只點一下是取消。cast false 是被打斷（失焦、死掉、放開游標），畫好沒發射的也收掉
   private endInk(cast = true) {
     const ink = this.ink;
+    if (!cast) this.dropLoaded();
     if (!ink) return;
     this.ink = null;
     this.spellInk?.show(false);
@@ -11972,23 +11976,37 @@ export class CityScene {
     const { w, h } = this.spellInk!.size();
     const seconds = (performance.now() - ink.at) / 1000;
     const c = { ...castOf(ink.pts, h, seconds), seconds };
+    if (c.kind === 'tap') return;
     if (isSelfSpell(c.kind)) return this.castSelf(c.kind, c.power); // 治癒、傳送、護盾、召喚：不發射，在自己身上生效
-    // 掃把可在畫符時轉向，放開時以當下準心瞄準，從魔杖發射。
+    this.loaded = { ...c, pts: ink.pts, w, h };
+    this.spellInk!.show(true, 0.4);
+    this.spellInk!.draw(ink.pts);
+    this.events.spellLoaded?.(c.kind);
+  }
+
+  private dropLoaded() {
+    if (!this.loaded) return;
+    this.loaded = null;
+    this.spellInk?.show(false);
+    this.events.spellLoaded?.(null);
+  }
+
+  // 左鍵：把畫好的照現在的準心發射；光痕從畫面上那個位置飛出去，斬擊切的就是畫面上那一刀（掃把上從魔杖發射）
+  private fireLoaded() {
+    const c = this.loaded!;
+    this.dropLoaded();
+    if (c.kind === 'slash') return this.castSlash(c.pts, c.stroke, c.power, c.w, c.h);
     let start: THREE.Vector3 | null = null;
     if (!this.onBroom) {
-      this.camera.quaternion.copy(ink.quat);
-      if (c.kind !== 'tap') {
-        let cx = 0, cy = 0;
-        for (const p of ink.pts) [cx, cy] = [cx + p.x, cy + p.y];
-        const ndc = new THREE.Vector2(((cx / ink.pts.length) / w) * 2 - 1, -((cy / ink.pts.length) / h) * 2 + 1);
-        this.camera.updateMatrixWorld();
-        this.raycaster.setFromCamera(ndc, this.camera);
-        start = this.raycaster.ray.at(1.6, new THREE.Vector3());
-      }
+      let cx = 0, cy = 0;
+      for (const p of c.pts) [cx, cy] = [cx + p.x, cy + p.y];
+      const ndc = new THREE.Vector2((cx / c.pts.length / c.w) * 2 - 1, -(cy / c.pts.length / c.h) * 2 + 1);
+      this.camera.updateMatrixWorld();
+      this.raycaster.setFromCamera(ndc, this.camera);
+      start = this.raycaster.ray.at(1.6, new THREE.Vector3());
     }
-    if (c.kind === 'slash') return this.castSlash(ink.pts, c.stroke, c.power, w, h);
     this.attackAt = -Infinity; // 畫符本身就要時間，不吃光彈的冷卻
-    this.shoot('pistol', 0, { ...c, start });
+    this.shoot('pistol', 0, { kind: c.kind, stroke: c.stroke, power: c.power, seconds: c.seconds, start });
     this.events.spell?.(c.kind, 0);
   }
 
@@ -12605,6 +12623,7 @@ export class CityScene {
 
   // 每格：魔法飛行與特效、被推飛的 NPC 滑出去、被定身的 NPC 釘在原地（只在本機；居民的主機下一包會蓋過來）
   private updateSpells(dt: number) {
+    if (this.loaded && !this.wandReady()) this.dropLoaded(); // 進聖地、切 2D：畫好的收掉
     if (this.musouSeconds > 0) {
       const left = Math.max(0, Math.ceil((this.musouUntil - performance.now()) / 1000));
       if (left !== this.musouSeconds) {
@@ -26654,11 +26673,12 @@ export class CityScene {
           this.cancelGrenade();
           if (this.aiming()) this.shoot('grenade', power);
         }
-      } else if (down && !this.musouSeconds) this.attack();
+      } else if (down && !wasDown && this.loaded && this.wandReady()) this.fireLoaded();
+      else if (down && !this.musouSeconds) this.attack();
     } else if (button === 2 && this.odmGear()) {
       if (down) this.fireHook();
       else this.releaseHook();
-    } else if (button === 2 && cityRuntime.theme.wand) { // S229 魔杖：按住右鍵畫符、放開施法
+    } else if (button === 2 && cityRuntime.theme.wand) { // S229 魔杖：按住右鍵畫符，左鍵發射
       if (down && !this.ink && this.wandReady()) this.startInk();
       else if (!down) this.endInk();
     } else if (button === 2 && !this.pixelOn) this.setScope(down); // 2D 沒有狙擊鏡（俯視看不出拉近）
