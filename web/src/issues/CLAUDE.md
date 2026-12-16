@@ -121,3 +121,5 @@
 - S245：`CommentThread` 自己的留言點內容就 `startEdit`（`onBodyClick` 跟描述的 `clickDescription` 同規則：附件先處理、點連結或有選取不進）；每則留言「複製連結」產生 `issue-full` 加 `?comment=<id>`，載入後或 query 變了 `focusLinked` 捲到那則並加 `.linked` 框線。
 
 - `MarkdownPreview.vue`（2026-12-15 使用者要求，照 Jira 用按鈕切換、不常駐顯示）：prop `source`，描述、新留言、改留言的按鈕列有「預覽」，按了文字框藏起（`v-show`，草稿與上傳狀態保留）換成渲染結果（`renderMarkdown`＋`useAttachmentImages`），再按「繼續編輯」換回並聚焦文字框。切換走 `blurSave.ts` 的 `togglePreview`：進預覽前先把焦點移到按鈕（在編輯區裡），藏文字框才不會觸發失焦自動存；預覽中點別處按鈕失焦照樣自動存。編輯區要掛 `data-editor`。`.markdown` 樣式是 CommentThread／IssueDetail 的複本，改一處要三處一起改。
+
+- 任務清單（2026-12-16 使用者要求，像 Jira／GitHub 直接勾，不用進編輯打 x）：`markdown.ts` 的 `task_list` 核心規則把清單項目開頭的 `[ ]`／`[x]` 換成 `input.task`（帶 `data-task-line`＝原文行號，`li` 加 `task-item` 不顯示項目符號）；`renderMarkdown(text, tasks)` 的 `tasks` 決定能不能點，預設 disabled（指南、API 說明、預覽都是）。描述傳 `auth.canEdit`、留言傳「能編輯而且是自己的」。點擊走 `clickedTask(e)`（擋下瀏覽器自己的勾選，存完重畫才換狀態）→ `toggleTask(原文, 行號)` 改那一行 → 描述 `patch({ description })`、留言 PATCH `/comments/:id`；存的時候不收下一個勾（兩次都從舊原文改會互蓋）。點勾選框不進編輯。引用區塊（`> - [ ]`）裡的項目畫得出來但 `toggleTask` 不認，點了沒反應。有測試 `markdown.test.ts`。

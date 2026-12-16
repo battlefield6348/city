@@ -52,7 +52,7 @@ import IssueLinkSelect from '@/issues/IssueLinkSelect.vue';
 import IssueCreateModal from '@/issues/IssueCreateModal.vue';
 import IssueAttachments from '@/issues/IssueAttachments.vue';
 import CommentThread from '@/issues/CommentThread.vue';
-import { renderMarkdown } from '@/issues/markdown';
+import { clickedTask, renderMarkdown, toggleTask } from '@/issues/markdown';
 import { useAttachmentImages } from '@/issues/attachmentImages';
 import MarkdownPreview from '@/issues/MarkdownPreview.vue';
 import { handleAttachmentClick } from '@/issues/attachments';
@@ -314,14 +314,25 @@ function saveSummary() {
 }
 
 // 像 Jira 一樣點描述就進編輯；點連結、選取文字（要複製）時不進；點附件圖片放大檢視、點附件連結開檔（S87）
+// 描述裡的任務清單直接勾（存一次描述）；存的時候不收下一個，免得兩次都從舊描述改、後面蓋掉前面
+let togglingTask = false;
+async function toggleDescriptionTask(line: number) {
+  const next = toggleTask(issue.value?.description ?? '', line);
+  if (togglingTask || next === null) return;
+  togglingTask = true;
+  await patch({ description: next });
+  togglingTask = false;
+}
 function clickDescription(e: MouseEvent) {
+  const task = clickedTask(e);
+  if (task !== null) return void toggleDescriptionTask(task);
   if (handleAttachmentClick(e, (id) => (viewerId.value = id), (err) => message.error(err.message))) return;
   if (!auth.canEdit || (e.target as HTMLElement).closest('a') || window.getSelection()?.toString()) return;
   startEditDescription();
 }
 // 圖片放大檢視（AttachmentViewer）：附件區、描述、留言共用一個
 const viewerId = ref<number | null>(null);
-const descriptionHtml = computed(() => renderMarkdown(issue.value?.description ?? ''));
+const descriptionHtml = computed(() => renderMarkdown(issue.value?.description ?? '', auth.canEdit));
 const descriptionEl = ref<HTMLElement | null>(null);
 useAttachmentImages(descriptionEl, () => descriptionHtml.value);
 // 貼上、拖進檔案後附件區要重抓；不用 refreshSeq，那個會連留言一起重抓
@@ -1005,4 +1016,8 @@ h4 {
 .child-open { display: flex; align-items: center; gap: 16px; flex: 1; min-width: 0; padding: 0; border: 0; background: transparent; color: inherit; font: inherit; text-align: left; cursor: pointer; }
 .child-open .grow { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .hint { color: var(--iini-text-muted); font-size: 12px; }
+/* 任務清單（`- [ ]`）：勾選框取代項目符號 */
+.markdown :deep(li.task-item) { list-style: none; }
+.markdown :deep(input.task) { margin: 0 4px 0 -20px; vertical-align: middle; }
+.markdown :deep(input.task:not([disabled])) { cursor: pointer; }
 </style>

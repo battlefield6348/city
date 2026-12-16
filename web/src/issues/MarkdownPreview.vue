@@ -38,4 +38,8 @@ useAttachmentImages(el, () => html.value);
 .markdown :deep(td) { border: 1px solid var(--iini-border); padding: 6px 10px; text-align: left; vertical-align: top; }
 .markdown :deep(th) { background: var(--iini-sunken); }
 .markdown :deep(pre) { background: var(--iini-card); padding: 8px; overflow-x: auto; }
+/* 任務清單（`- [ ]`）：勾選框取代項目符號 */
+.markdown :deep(li.task-item) { list-style: none; }
+.markdown :deep(input.task) { margin: 0 4px 0 -20px; vertical-align: middle; }
+.markdown :deep(input.task:not([disabled])) { cursor: pointer; }
 </style>

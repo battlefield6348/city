@@ -8,7 +8,7 @@ import { copyText } from '@/clipboard';
 import MarkdownPreview from '@/issues/MarkdownPreview.vue';
 import MentionInput from '@/issues/MentionInput.vue';
 import { keepFocus, leftEditor, togglePreview } from '@/issues/blurSave';
-import { renderMarkdown } from '@/issues/markdown';
+import { clickedTask, renderMarkdown, toggleTask } from '@/issues/markdown';
 import { handleAttachmentClick } from '@/issues/attachments';
 import { useAttachmentImages } from '@/issues/attachmentImages';
 import { useAttachmentInsert } from '@/issues/useAttachmentInsert';
@@ -121,6 +121,21 @@ function onEditBlur(e: FocusEvent, c: Comment) {
   if (leftEditor(e) && editDraft.value.trim()) saveEdit(c);
 }
 
+// 自己留言裡的任務清單直接勾；存的時候不收下一個（同描述）
+let togglingTask = false;
+async function toggleCommentTask(c: Comment, line: number) {
+  const next = toggleTask(c.body, line);
+  if (togglingTask || next === null) return;
+  togglingTask = true;
+  try {
+    Object.assign(c, await api<Comment>('PATCH', `/comments/${c.id}`, { body: next }));
+  } catch (e) {
+    message.error((e as Error).message);
+  } finally {
+    togglingTask = false;
+  }
+}
+
 async function remove(c: Comment) {
   try {
     await api('DELETE', `/comments/${c.id}`);
@@ -148,9 +163,11 @@ watch(uploading, (n) => {
   if (n === 0 && c && box && !box.contains(document.activeElement) && editDraft.value.trim()) saveEdit(c);
 });
 useAttachmentImages(root, () => `${editingId.value}|${comments.value.map((c) => c.body).join('\u0000')}`);
-const html = computed(() => new Map(comments.value.map((c) => [c.id, renderMarkdown(c.body)])));
+const html = computed(() => new Map(comments.value.map((c) => [c.id, renderMarkdown(c.body, auth.canEdit && isMine(c))])));
 // 自己的留言像描述一樣點了就編輯；點附件、連結、選取文字（要複製）時不進
 function onBodyClick(e: MouseEvent, c: Comment) {
+  const task = clickedTask(e);
+  if (task !== null) return void toggleCommentTask(c, task);
   if (handleAttachmentClick(e, (id) => emit('preview', id), (err) => message.error(err.message))) return;
   if (!auth.canEdit || !isMine(c) || (e.target as HTMLElement).closest('a') || window.getSelection()?.toString()) return;
   startEdit(c);
@@ -266,4 +283,8 @@ h4 {
   padding: 8px;
   overflow-x: auto;
 }
+/* 任務清單（`- [ ]`）：勾選框取代項目符號 */
+.markdown :deep(li.task-item) { list-style: none; }
+.markdown :deep(input.task) { margin: 0 4px 0 -20px; vertical-align: middle; }
+.markdown :deep(input.task:not([disabled])) { cursor: pointer; }
 </style>
