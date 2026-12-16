@@ -85,7 +85,7 @@ export function inkStep(points: Point[], dx: number, dy: number, w: number, h: n
 // 畫越大、範圍越大（2026-12-08 使用者：圖案飛出去都變小、要範圍魔法）：
 // 威力 power 0～1 = 畫的外框較長邊佔畫面高的比例，從 POWER_MIN_FRAC（0）線性到 POWER_MAX_FRAC（1），夾在兩端
 export const POWER_MIN_FRAC = 0.08;
-export const POWER_MAX_FRAC = 0.6;
+export const POWER_MAX_FRAC = 0.9; // 畫滿畫面高的九成：整座城（S250）
 
 /** 畫的大小換成威力 0～1（screenH 是畫面高的像素）。 */
 export function powerOf(points: Point[], screenH: number): number {
@@ -113,6 +113,7 @@ export const spellSize = (kind: SpellKind, power: number) => (kind === 'tap' ? S
 
 /**
  * 命中後的範圍半徑（世界單位），照威力在兩端之間線性：
+ * 攻擊招式（CITY_WIDE）的上端是整座城 full（場景照佈局算，S250 使用者：等比例加大、最大到整個城市），下面的上端只在沒給 full 時用：
  * 直線＝推飛的寬度（打中點這麼近的都推）0.5～1.8；圓＝光明致盲 1～4；閃電＝落雷 0.5～2；三角＝爆炸與地上火 0.7～2.6；
  * 菱形＝冰凍 0.6～2.4；∞＝傳送最遠距離 8～16；螺旋＝旋風捲人的半徑 0.5～1.5；盾牌＝護盾大小 0.5～1；
  * 愛心＝腳下治療光環 1.2～4；星＝召喚幾隻貓頭鷹（2～5，取整）；光彈、認不出來的沒有範圍（0）。
@@ -121,21 +122,27 @@ export const RADIUS: Partial<Record<SpellKind, [number, number]>> = {
   line: [0.5, 1.8], circle: [1, 4], zigzag: [0.5, 2], triangle: [0.7, 2.6], diamond: [0.6, 2.4], infinity: [8, 16],
   spiral: [0.5, 1.5], shield: [0.5, 1], heart: [1.2, 4], star: [2, 5]
 };
-export function spellRadius(kind: SpellKind, power: number): number {
+const CITY_WIDE: SpellKind[] = ['line', 'circle', 'zigzag', 'triangle', 'diamond', 'spiral'];
+export function spellRadius(kind: SpellKind, power: number, full = 0): number {
   const r = RADIUS[kind];
-  return r ? lerp(r[0], r[1], Math.min(1, Math.max(0, power))) : 0;
+  return r ? lerp(r[0], CITY_WIDE.includes(kind) ? Math.max(r[1], full) : r[1], Math.min(1, Math.max(0, power))) : 0;
 }
 /** 直線推多遠：威力 0～1 對應 1.4～3。 */
 export const pushDist = (power: number) => lerp(1.4, 3, Math.min(1, Math.max(0, power)));
 
 /** 放開右鍵：點一下（或幾乎沒畫）是 tap（取消）；不然辨識，認不出來是 none。stroke 是正規化後的形狀（光彈沒有），power 照畫的大小。 */
 export const SLASH_SECONDS = 0.35; // 直直一劃在這麼短的時間內放開是斬擊，慢的直線是推飛（S250）
-export const SLASH_RANGE = 25; // 斬擊掃多遠
+/** 斬擊掃多遠：照畫的大小 8～整座城。 */
+export const slashRange = (power: number, full: number) => lerp(8, Math.max(8, full), power);
+/** 攻擊範圍的上端：中間大小照半條對角線，畫滿（power 1）時打中哪裡都蓋得到最遠的角落。 */
+export function cityReach(city: { width: number; depth: number }, at: { x: number; z: number }, power: number): number {
+  return power >= 1 ? Math.hypot(Math.abs(at.x) + city.width / 2, Math.abs(at.z) + city.depth / 2) : Math.hypot(city.width, city.depth) / 2;
+}
 export function castOf(points: Point[], screenH = 800, seconds = Infinity): { kind: SpellKind; stroke: Point[]; power: number } {
   if (isTap(points)) return { kind: 'tap', stroke: [], power: 0 };
   const { shape } = recognize(points);
   const kind: SpellKind = seconds <= SLASH_SECONDS && (shape === 'line' || shape === null) ? 'slash' : shape ?? 'none';
-  return { kind, stroke: noStroke(kind) ? [] : normalizeStroke(points), power: powerOf(points, screenH) };
+  return { kind, stroke: noStroke(kind) ? [] : normalizeStroke(points), power: Math.round(powerOf(points, screenH) * 100) / 100 }; // 跟同步的精度一樣，兩邊算出同一個範圍
 }
 
 type V3 = { x: number; y: number; z: number };
@@ -170,7 +177,7 @@ export function pushVector(dir: V3, at: V3, who: { x: number; z: number }, dist:
 }
 
 /** 水平距離在 r 內（招式範圍用；高度差太大不算，例如在橋上）。 */
-export const inReach = (at: V3, p: V3, r: number) => Math.hypot(p.x - at.x, p.z - at.z) < r && Math.abs(p.y - at.y) < 1.2;
+export const inReach = (at: V3, p: V3, r: number) => Math.hypot(p.x - at.x, p.z - at.z) < r && Math.abs(p.y - at.y) < Math.max(1.2, r); // 範圍大的打在高處也算得到街上
 
 /** 護盾泡泡的中心離腳多高（人約 0.47 高，中心放在腰）。 */
 export const SHIELD_CENTER_Y = 0.25;

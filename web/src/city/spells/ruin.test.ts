@@ -66,7 +66,7 @@ describe('同步與復原', () => {
     expect(got.marks).toEqual([mark]);
     expect(parseRuins(w, wall + RESTORE_SECONDS, () => true)).toBeNull();
     expect(parseRuins(w, wall, () => false)!.ruins).toEqual([]);
-    expect(parseRuins([ruinEpoch(wall), [['A-1', 9, 0, 1, 5, 5, 5, 5], ['A-1', 99, 0, 1], ['A-1', 0, 'x', 1], ['A-1', 0], 3], [[0, 1, 1, 1, 99, 0], null]], wall, () => true)).toEqual({ ruins: [], marks: [] });
+    expect(parseRuins([ruinEpoch(wall), [['A-1', 9, 0, 1, 5, 5, 5, 5], ['A-1', 99, 0, 1], ['A-1', 0, 'x', 1], ['A-1', 0], 3], [[0, 1, 1, 1, 9999, 0], [0, 1, 1, 1, -1, 0], null]], wall, () => true)).toEqual({ ruins: [], marks: [] });
     expect(parseRuins('x', wall, () => true)).toBeNull();
   });
   it('倒了的蓋過還站著的，反過來不行；冰霜不弄倒樹', () => {

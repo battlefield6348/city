@@ -104,8 +104,9 @@ export class RuinView {
     for (const m of marks) {
       const color = MARK_COLOR[m.kind];
       const y = ground(m);
-      if (!color || m.y - y > 1.2 || n >= MAX_MARKS) continue;
-      this.discs.setMatrixAt(n, new THREE.Matrix4().compose(new THREE.Vector3(m.x, y + 0.02 + n * 0.0001, m.z), new THREE.Quaternion(), new THREE.Vector3(m.r, 1, m.r)));
+      const r = m.kind === 'diamond' ? m.r : Math.min(m.r, 4); // 焦痕太大整條街都黑掉看不清楚；結冰照範圍鋪滿
+      if (!color || m.y - y > Math.max(1.2, m.r) || n >= MAX_MARKS) continue;
+      this.discs.setMatrixAt(n, new THREE.Matrix4().compose(new THREE.Vector3(m.x, y + 0.02 + n * 0.0001, m.z), new THREE.Quaternion(), new THREE.Vector3(r, 1, r)));
       this.discs.setColorAt(n++, new THREE.Color(color));
     }
     this.discs.count = n;
@@ -226,7 +227,7 @@ export function applyTreeRuin(meshes: THREE.InstancedMesh[], marks: RuinMark[]) 
     for (let i = 0; i < mesh.count; i++) {
       m4.fromArray(base, i * 16);
       const [x, y, z] = [base[i * 16 + 12]!, base[i * 16 + 13]!, base[i * 16 + 14]!];
-      const hit = marks.find((m) => Math.abs(m.y - y) < 2.5 && fells(m, x, z));
+      const hit = marks.find((m) => Math.abs(m.y - y) < Math.max(2.5, m.r) && fells(m, x, z));
       mesh.setMatrixAt(i, hit ? treeMatrix(hit, x, y, z).multiply(m4) : m4);
     }
     mesh.instanceMatrix.needsUpdate = true;

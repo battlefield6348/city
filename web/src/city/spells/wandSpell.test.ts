@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { circleStroke, spiralStroke, starStroke, triangleStroke } from './recognizer';
 import { densify } from './testStrokes';
-import { castOf, inkStep, INK_MAX_POINTS, MAX_SPELLS, packSpell, parseSpells, pickStarTargets, powerOf, pushVector, shieldEntry, spellRadius, spellSize, starStep } from './wandSpell';
+import { castOf, cityReach, slashRange, inkStep, INK_MAX_POINTS, MAX_SPELLS, packSpell, parseSpells, pickStarTargets, powerOf, pushVector, shieldEntry, spellRadius, spellSize, starStep } from './wandSpell';
 
 const scaled = (pts: { x: number; y: number }[]) => densify(pts.map((p) => ({ x: 300 + p.x * 150, y: 300 + p.y * 150 })), 4);
 
@@ -55,7 +55,7 @@ describe('畫越大範圍越大', () => {
   it('威力照外框較長邊佔畫面高的比例，夾在 0～1', () => {
     expect(powerOf(box(20), 800)).toBe(0); // 2.5% < 8%
     expect(powerOf(box(800), 800)).toBe(1);
-    expect(powerOf(box(0.34 * 800), 800)).toBeCloseTo(0.5);
+    expect(powerOf(box(0.49 * 800), 800)).toBeCloseTo(0.5);
   });
   it('飛出去的大小與範圍跟著威力變大，光彈不變', () => {
     expect(spellSize('triangle', 1)).toBeGreaterThan(spellSize('triangle', 0) * 3);
@@ -64,6 +64,16 @@ describe('畫越大範圍越大', () => {
     expect(spellRadius('triangle', 1)).toBeCloseTo(2.6);
     expect(spellRadius('circle', 2)).toBeCloseTo(4); // 超過 1 夾回 1
     expect(spellRadius('tap', 1)).toBe(0);
+  });
+  it('攻擊範圍照大小一路到整座城；畫滿時打在角落也蓋得到對角', () => {
+    const city = { width: 60, depth: 40 };
+    const r = [0, 0.25, 0.5, 0.75].map((p) => spellRadius('triangle', p, cityReach(city, { x: 0, z: 0 }, p)));
+    expect(r[1]! - r[0]!).toBeCloseTo(r[3]! - r[2]!); // 等比例
+    const at = { x: 30, z: 20 };
+    expect(spellRadius('zigzag', 1, cityReach(city, at, 1))).toBeGreaterThanOrEqual(Math.hypot(60, 40));
+    expect(spellRadius('heart', 1, 100)).toBeCloseTo(4); // 治癒不是攻擊，不放大
+    expect(slashRange(0, 50)).toBe(8);
+    expect(slashRange(1, 50)).toBe(50);
   });
 });
 

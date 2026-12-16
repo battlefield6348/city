@@ -2,10 +2,10 @@ import { onHome } from './costco';
 import { HEAT_COOL, OVERHEAT_SECONDS, PLASMA_BLAST, heatUp, seekStep, smartAim } from './cyberArms';
 import { SpellFx, SpellInk, type PixelName } from './spellView';
 import { applyTreeRuin, pieceMatrix, ruinMatrix, RuinView } from './ruinModel';
-import { breaksLantern, BURN_SECONDS, CHIP_HP, cutHeight, fells, markKey, MARK_KINDS, MAX_MARKS, nextRuin, overrides, packRuins, parseRuins, planeOf, ruinEpoch, ruinLimit, ruinSeconds, slashHits, slashOf, standing, type CutPlane, type Ruin, type RuinMark, type RuinStyle } from './spells/ruin'; // S229 魔杖
+import { breaksLantern, BURN_SECONDS, CHIP_HP, cutHeight, MAX_CUTS, waveSpeed, fells, markKey, MARK_KINDS, MAX_MARKS, nextRuin, overrides, packRuins, parseRuins, planeOf, ruinEpoch, ruinSeconds, slashHits, slashOf, standing, type CutPlane, type Ruin, type RuinMark, type RuinStyle } from './spells/ruin'; // S229 魔杖
 import { GuardianCharge } from './guardianCharge'; // 召喚守護靈的衝鋒
 import { isWraith, RED_STARS, WRAITH_DRAIN, WRAITH_DRAIN_R, WRAITH_HURT, WRAITH_KILLS, WRAITH_SOFT, WraithSwarm } from './shadowWraith'; // 擊破 50 名後的噬光幽影
-import { castOf, COOLDOWN, HEAL_AMOUNT, SHIELD_CENTER_Y, shieldEntry, spellDamage, MANA_MAX, MANA_IDLE, MANA_REFILL, BARRAGE_TICK, BARRAGE_RANGE, BARRAGE_DAMAGE, BARRAGE_FLUSH, BARRAGE_PER_TICK, barrageBeams, shieldCost, inkStep, inReach, isSelfSpell, MAX_SPELLS, SLASH_RANGE, packSpell, PUSH_SECONDS as SPELL_PUSH, pushDist, pushVector, spellRadius, SPELLS, spellSize, STUN_SECONDS as SPELL_STUN, type SpellKind, type SpellShot } from './spells/wandSpell';
+import { castOf, COOLDOWN, HEAL_AMOUNT, SHIELD_CENTER_Y, shieldEntry, spellDamage, MANA_MAX, MANA_IDLE, MANA_REFILL, BARRAGE_TICK, BARRAGE_RANGE, BARRAGE_DAMAGE, BARRAGE_FLUSH, BARRAGE_PER_TICK, barrageBeams, shieldCost, inkStep, inReach, isSelfSpell, MAX_SPELLS, slashRange, cityReach, packSpell, PUSH_SECONDS as SPELL_PUSH, pushDist, pushVector, spellRadius, SPELLS, spellSize, STUN_SECONDS as SPELL_STUN, type SpellKind, type SpellShot } from './spells/wandSpell';
 import { GUARD_BOLT, GUARD_CAST_INTERVAL, GUARD_HIT_RADIUS, GUARD_PORTAL_SECONDS, GUARD_SPAWN_EVERY, MUSOU_CHARGE, MUSOU_OWL_DAMAGE, MUSOU_OWL_INTERVAL, MUSOU_OWL_RANGE, MUSOU_SECONDS, guardHitChance, guardsFor, guardSpawnSpot } from './magicGuards'; // S229 魔法衛兵
 import type { Point as InkPoint } from './spells/recognizer';
 import {IncidentOcclusion} from './hop/incidentOcclusion';
@@ -2536,7 +2536,9 @@ export class CityScene {
   private leans = new Map<string, { at: number; dir: number; hold?: number; style?: RuinStyle; settled?: boolean }>();
   private ruinBy = new Map<string, number | null>(); // 燒垮時壓到人算誰的
   private ruinView: RuinView | null = null;
-  private ruinStale = false; // 樹、燈籠、冰殼、切開的樓、擋路方框要重擺
+  private ruinStale = false; // 冰殼、切開的樓要重擺
+  private marksStale = false; // 樹、燈籠、地面痕跡、擋路方框要重擺
+  private ruinQueue: { due: number; run: () => void }[] = []; // 還沒被波及到的：從打中點往外一棟一棟輪到（performance 秒）
   private chips = new Map<string, number>(); // 光彈打了幾下（只記在打的人這邊）
   private burnFx = 0;
   private collapseMoving = false;
@@ -8095,8 +8097,9 @@ export class CityScene {
   // 自己被倒下來的樓砸到：在那棟的頂樓、電梯裡一定死；走路時照離牆多遠（開車、載具上、聖地裡不算）
   private crushSelf(b: Building, by: number | null) {
     const tw = this.tower;
-    if (this.shielded() && tw && tw.phase !== 'air' && tw.b.key === b.key) return this.leaveTower(b); // 絕對防禦：樓倒了不死，但不能停在原本屋頂的高度上
-    if (this.mode !== 'walk' || this.dead !== null || this.kaiju || this.shielded()) return; // 變身中、絕對防禦不算：巨人爆炸、怪獸踩倒身邊的樓會把人形的血扣光，變回人就死（S188 使用者回報）
+    const safe = this.shielded() || (cityRuntime.theme.wand && by === null); // 自己用魔法弄倒的樓不壓自己（S250）
+    if (safe && tw && tw.phase !== 'air' && tw.b.key === b.key) return this.leaveTower(b); // 絕對防禦：樓倒了不死，但不能停在原本屋頂的高度上
+    if (this.mode !== 'walk' || this.dead !== null || this.kaiju || safe) return; // 變身中、絕對防禦不算：巨人爆炸、怪獸踩倒身邊的樓會把人形的血扣光，變回人就死（S188 使用者回報）
     const kill: Kill = { by, how: 'collapse' };
     const t = this.tower;
     if (t && t.phase !== 'air' && t.b.key === b.key) {
@@ -12268,8 +12271,17 @@ export class CityScene {
   }
 
   // 聲音、鏡頭震動照離自己多遠（範圍 8 外聽不到）
-  private spellGain(at: THREE.Vector3) {
-    return Math.max(0, 1 - Math.hypot(at.x - this.eye.x, at.z - this.eye.z) / 8);
+  private spellGain(at: THREE.Vector3, r = 0) {
+    return Math.max(0, 1 - Math.max(0, Math.hypot(at.x - this.eye.x, at.z - this.eye.z) - r) / 8); // 在範圍裡就是最大聲
+  }
+
+  // 攻擊範圍：照畫的大小，畫滿就是整座城（S250）；自己與別人（ghostSpell）都用這個，算出來才一樣
+  private reachOf(kind: SpellKind, power: number, at: { x: number; z: number }) {
+    return spellRadius(kind, power, this.layout ? cityReach(this.layout, at, power) : 0);
+  }
+  // 飛到終點時變幾倍大：跟著範圍長大，最大 10 單位
+  private growOf(kind: SpellKind, power: number, at: { x: number; z: number }) {
+    return THREE.MathUtils.clamp(Math.min(10, this.reachOf(kind, power, at) / 2) / spellSize(kind, power), 1, 20);
   }
 
   // 放出一發：判定在 shoot 已做好（land），飛到才扣血並做招式效果；送給別人照畫同一個形狀與大小
@@ -12286,20 +12298,20 @@ export class CityScene {
       if (block.owner < 0) return;
       land();
       this.spellEffect(spell.kind, block.at, block.dir, spell.power, spellDamage(spell.power, spell.seconds ?? 0));
-    }, SPELLS[spell.kind].color, spell.kind === 'tap' ? SPELLS.tap.size : spellSize(spell.kind, spell.power) / 2);
+    }, SPELLS[spell.kind].color, spell.kind === 'tap' ? SPELLS.tap.size : spellSize(spell.kind, spell.power) / 2, this.growOf(spell.kind, spell.power, end));
     fx.cast(spell.kind, spell.stroke, from, end, () => {
       land();
       this.spellEffect(spell.kind, end, d.lengthSq() ? d : dir, spell.power, spellDamage(spell.power, spell.seconds ?? 0));
-    }, SPELLS[spell.kind].color, spell.kind === 'tap' ? SPELLS.tap.size : spellSize(spell.kind, spell.power) / 2);
+    }, SPELLS[spell.kind].color, spell.kind === 'tap' ? SPELLS.tap.size : spellSize(spell.kind, spell.power) / 2, this.growOf(spell.kind, spell.power, end));
   }
 
   // 招式效果的畫面（自己與別人的都畫）：命中閃光、地上照範圍半徑的擴散環、粒子、聲音、近的鏡頭震；每招一個像素特效（pixelfx）
   // 爆炸由 explode／別人的 bm 畫
   private spellVisual(kind: SpellKind, at: THREE.Vector3, power: number) {
     const fx = this.spellFx!;
-    const r = spellRadius(kind, power);
+    const r = this.reachOf(kind, power, at);
     const color = SPELLS[kind].color;
-    const gain = this.spellGain(at);
+    const gain = this.spellGain(at, r);
     if (kind === 'slash') {
       fx.spark(at, color, 30, 3);
       playSpellSound('push', gain);
@@ -12313,19 +12325,19 @@ export class CityScene {
       return;
     }
     fx.shock(at, r, color);
-    fx.spark(at, color, 30 + Math.round(r * 25), 2 + r * 1.5);
+    fx.spark(at, color, Math.min(300, 30 + Math.round(r * 25)), Math.min(20, 2 + r * 1.5));
     const sound: Partial<Record<SpellKind, SpellSound>> = { line: 'push', circle: 'stun', diamond: 'stun', zigzag: 'bolt', triangle: 'blast', spiral: 'push' };
     playSpellSound(sound[kind] ?? 'zap', gain);
     this.shake = Math.max(this.shake, SHAKE * (kind === 'zigzag' || kind === 'triangle' ? 1 : 0.4) * gain);
     const pixel: Partial<Record<SpellKind, PixelName>> = { line: 'plasma', circle: 'smite', zigzag: 'lightning', triangle: 'flame', diamond: 'frost', spiral: 'tornado' };
-    if (pixel[kind]) fx.pixel(pixel[kind], at, r);
+    if (pixel[kind]) fx.pixel(pixel[kind], at, Math.min(12, r)); // 再大會把整個畫面蓋住；更遠的由每棟各自的特效補（ruinDust）
   }
 
   // 自己的魔法打中：照形狀做效果，範圍照畫的大小（spellRadius）。NPC（居民、警察）在本機推、定身；別人（玩家）由他自己收到 sp 時判定（ghostSpell）
   private spellEffect(kind: SpellKind, at: THREE.Vector3, dir: THREE.Vector3, power: number, damage = WEAPONS.grenade.damage) {
     if (kind === 'cee') return this.disguiseAt(at);
     this.spellVisual(kind, at, power);
-    const r = spellRadius(kind, power);
+    const r = this.reachOf(kind, power, at);
     const now = performance.now() / 1000;
     const npcs = [
       ...this.residentTargets().filter((t) => t.id >= 0).map((t) => ({ ...t, kind: 'res' as const })),
@@ -12348,11 +12360,12 @@ export class CityScene {
         const q = { x: p.shown.x, y: this.world.groundAt(p.shown, p.state.level ?? undefined), z: p.shown.z };
         if (inReach(at, q, r)) this.spellFx!.spark(new THREE.Vector3(q.x, q.y + 0.3, q.z), SPELLS.line.color, 20, 2.5);
       }
-    } else if (kind === 'diamond') { // 冰霜：定身（光明致盲、旋風、火焰地火還沒做，先只有光效與爆炸）
+    } else if (kind === 'diamond') {
+      let rings = 20; // 光環一人一個，人多時只畫前 20 個 // 冰霜：定身（光明致盲、旋風、火焰地火還沒做，先只有光效與爆炸）
       for (const n of npcs) {
         if (!inReach(at, n, r)) continue;
         this.spellPins.push({ kind: n.kind, id: n.id, x: n.x, z: n.z, until: now + SPELL_STUN });
-        this.spellFx!.ring(n, SPELL_STUN, 0.35, find(n)); // 被定身的人身上一圈
+        if (rings-- > 0) this.spellFx!.ring(n, SPELL_STUN, 0.35, find(n)); // 被定身的人身上一圈
       }
       for (const [id, p] of this.fighters()) {
         const q = { x: p.shown.x, y: this.world.groundAt(p.shown, p.state.level ?? undefined), z: p.shown.z };
@@ -12410,16 +12423,17 @@ export class CityScene {
     hall.position.set(0, 0, 0);
   }
 
-  // 自己的招式打中 at：範圍內的建築照招式變樣子、留地面痕跡（樹、燈籠照痕跡倒）
+  // 自己的招式打中 at：範圍內的建築由近到遠照招式變樣子、留地面痕跡（樹、燈籠照痕跡倒）
   private ruinAt(kind: SpellKind, at: THREE.Vector3, dir: THREE.Vector3, r: number) {
     if (!cityRuntime.theme.wand) return;
     const reach = Math.max(r, 0.25); // 光彈沒有範圍：打在牆上就算
     const near = this.ruinTargets().flatMap(({ b, solids }) => {
       const d = Math.min(...solids.map(({ box, top }) => Math.hypot(Math.max(0, box.minX - at.x, at.x - box.maxX), Math.max(0, PLATE_TOP - at.y, at.y - top), Math.max(0, box.minZ - at.z, at.z - box.maxZ))));
       return d <= reach ? [{ b, d }] : [];
-    }).sort((a, b) => a.d - b.d).slice(0, ruinLimit(kind));
+    }).sort((a, b) => a.d - b.d).slice(0, kind === 'tap' || kind === 'none' ? 1 : Infinity);
     const push = Math.atan2(dir.x, dir.z);
-    for (const { b } of near) {
+    const now = performance.now() / 1000;
+    for (const { b, d } of near) this.ruinQueue.push({ due: now + d / waveSpeed(r), run: () => {
       const prev = this.ruins.get(b.key)?.style ?? null;
       let style = nextRuin(kind, prev);
       if (!style && prev === null && (kind === 'tap' || kind === 'none')) {
@@ -12428,7 +12442,7 @@ export class CityScene {
         if (n >= CHIP_HP) style = 'fall';
       }
       if (style) this.setRuin(b.key, { style, dir: kind === 'line' || style === 'topple' ? push : Math.atan2(b.x - at.x, b.z - at.z), at: Date.now() / 1000 }, null, true);
-    }
+    } });
     if (r > 0 && MARK_KINDS.includes(kind)) this.addRuinMark({ kind, x: at.x, y: at.y, z: at.z, r, dir: push });
   }
 
@@ -12436,7 +12450,7 @@ export class CityScene {
     if (this.ruinMarks.some((o) => markKey(o) === markKey(m))) return;
     this.ruinMarks = [...this.ruinMarks, m].slice(-MAX_MARKS);
     if (send) this.ruinDelta.marks.push(m);
-    this.ruinStale = true;
+    this.marksStale = true;
   }
 
   // 一棟變成某種樣子（自己打的、別人送的）；by 是誰打的（自己是 null），剛發生的才有揚灰、砸人
@@ -12454,6 +12468,8 @@ export class CityScene {
     this.ruinStale = true;
     const age = Date.now() / 1000 - ruin.at;
     const entry = { at: performance.now() / 1000 - age, dir: ruin.dir, style: ruin.style };
+    const pixel: Partial<Record<RuinStyle, PixelName>> = { bolt: 'lightning', burn: 'flame', ice: 'frost', lean: 'plasma', sink: 'smite' };
+    if (age < 1 && pixel[ruin.style]) (this.spellFx ??= new SpellFx(this.scene, this.glowMap)).pixel(pixel[ruin.style]!, { x: b.x, y: PLATE_TOP, z: b.z }, b.size * 0.8, true);
     if (standing(ruin.style, age)) {
       if (ruin.style !== 'ice') this.leans.set(key, entry);
       return;
@@ -12467,7 +12483,7 @@ export class CityScene {
     const fx = (this.spellFx ??= new SpellFx(this.scene, this.glowMap));
     const h = b.builtFloors * FLOOR_HEIGHT;
     if (style === 'shatter') for (let i = 0; i < 4; i++) fx.spark({ x: b.x, y: PLATE_TOP + (h * (i + 0.5)) / 4, z: b.z }, '#c9f4ff', 40, 4, { spread: b.size / 2, size: 0.16, life: 1.2 }); // 整棟碎成冰屑
-    if (style === 'lift') fx.pixel('tornado', { x: b.x, y: PLATE_TOP, z: b.z }, b.size * 0.8);
+    if (style === 'lift') fx.pixel('tornado', { x: b.x, y: PLATE_TOP, z: b.z }, b.size * 0.8, true);
     this.shake = Math.max(this.shake, SHAKE * this.spellGain(new THREE.Vector3(b.x, 0, b.z)));
   }
 
@@ -12476,6 +12492,12 @@ export class CityScene {
     if (!cityRuntime.theme.wand) return;
     const wall = Date.now() / 1000;
     if (ruinEpoch(wall) !== this.ruinRound) this.restoreCity(ruinEpoch(wall));
+    const t = performance.now() / 1000;
+    if (this.ruinQueue.length) {
+      const due = this.ruinQueue.filter((q) => q.due <= t);
+      this.ruinQueue = this.ruinQueue.filter((q) => q.due > t);
+      for (const q of due) q.run();
+    }
     const flare = (this.burnFx -= dt) <= 0;
     if (flare) this.burnFx = 0.45;
     for (const [key, c] of this.leans) {
@@ -12488,14 +12510,14 @@ export class CityScene {
         this.collapses.set(key, c);
         this.ruinStale = true;
         this.ruinDust(b, 'burn', this.ruinBy.get(key) ?? null);
-      } else if (flare) {
+      } else if (flare && Math.random() < 24 / this.leans.size) { // 整座城在燒時輪流冒火，不會一次幾百個
         const h = b.builtFloors * FLOOR_HEIGHT, side = Math.floor(Math.random() * 4) * (Math.PI / 2), along = (Math.random() - 0.5) * b.size;
         const x = b.x + Math.sin(side) * b.size * 0.55 + Math.cos(side) * along, z = b.z + Math.cos(side) * b.size * 0.55 - Math.sin(side) * along;
         (this.spellFx ??= new SpellFx(this.scene, this.glowMap)).pixel('flame', { x, y: PLATE_TOP + Math.random() * h * 0.7, z }, 0.6 + Math.random() * 0.5);
         this.addPuff(new THREE.Vector3(b.x, PLATE_TOP + h, b.z), 0.4 + Math.random() * 0.3, 3, '#2b2624');
       }
     }
-    if (this.ruinStale) this.placeRuins();
+    if (this.ruinStale || this.marksStale) this.placeRuins();
     this.ruinView?.update(wall);
   }
 
@@ -12503,7 +12525,7 @@ export class CityScene {
   private placeRuins() {
     if (!this.layout) return;
     this.ruinStale = false;
-    if (!this.ruins.size && !this.ruinMarks.length && !this.ruinView) return;
+    if (!this.ruins.size && !this.ruinMarks.length && !this.ruinView) { this.marksStale = false; return; }
     const view = (this.ruinView ??= new RuinView(this.scene));
     for (const [key, r] of this.ruins) {
       if (r.style !== 'ice' && !r.cut) continue;
@@ -12520,6 +12542,8 @@ export class CityScene {
       })));
     }
     for (const t of this.castle) for (const { solid, full } of t.solids) solid.top = this.ruins.has(t.b.key) && this.collapses.has(t.b.key) ? Math.min(full, this.world.roofTop(t.b)) : full;
+    if (!this.marksStale) { this.shadowDirty = true; return; }
+    this.marksStale = false;
     view.setMarks(this.ruinMarks, (p) => this.world.groundAt(p, 0));
     applyTreeRuin(this.treeMeshes, this.ruinMarks);
     this.magic?.breakLanterns((x, z) => this.ruinMarks.some((m) => breaksLantern(m, x, z)));
@@ -12545,8 +12569,9 @@ export class CityScene {
     this.ruinBy.clear();
     this.chips.clear();
     this.ruinMarks = [];
+    this.ruinQueue = [];
     this.ruinDelta = { ruins: new Map(), marks: [] };
-    this.ruinStale = true;
+    this.ruinStale = this.marksStale = true;
     if (had) this.events.restored?.();
   }
 
@@ -12576,7 +12601,8 @@ export class CityScene {
     };
     const eye = this.camera.position.clone();
     const d0 = ray(pts[0]!), d1 = ray(pts[pts.length - 1]!);
-    const s = slashOf(eye, d0, d1, SLASH_RANGE);
+    const range = slashRange(power, this.layout ? cityReach(this.layout, eye, power) : 0);
+    const s = slashOf(eye, d0, d1, range);
     if (!s) return;
     const mid = d0.clone().add(d1).normalize();
     const hits: { b: Building; d: number }[] = [];
@@ -12589,36 +12615,37 @@ export class CityScene {
           if (hit) best = Math.min(best, hit.dist);
         }
       }
-      if (best <= SLASH_RANGE) hits.push({ b, d: best });
+      if (best <= range) hits.push({ b, d: best });
     }
     hits.sort((a, b) => a.d - b.d);
-    const wall = hits[0]?.d ?? SLASH_RANGE;
     const floor = this.rayFloor(eye, mid) ?? Infinity;
-    const far = Math.max(1.8, Math.min(wall, floor, SLASH_RANGE * 0.6));
+    const far = Math.max(1.8, Math.min(floor, range));
     const from = eye.clone().addScaledVector(mid, 1.6), end = eye.clone().addScaledVector(mid, far);
-    const swept = (p: { x: number; y: number; z: number }, high: number) => { const d = slashHits(s, p, high); return d !== null && d < wall; };
+    const swept = (p: { x: number; y: number; z: number }, high: number) => slashHits(s, p, high) !== null; // 樓被切斷，擋不住後面的人
     const people = this.fighters().filter(([, p]) => swept({ x: p.shown.x, y: this.world.groundAt(p.shown, p.state.level ?? undefined) + p.lift, z: p.shown.z }, 0.45)).map(([id]) => id);
     const residents = this.residentTargets().filter((t) => swept(t, 0.45)).map((t) => t.id);
     const cops = this.copTargets().filter((t) => swept(t, 0.45)).map((t) => t.id);
     const dir = Math.atan2(d1.x - d0.x, d1.z - d0.z); // 樹、切得很平的樓往刀劃的方向倒
-    const trees = this.layout ? decorSpots(this.layout).filter((t) => t.kind !== 'planter' && swept({ x: t.x, y: PLATE_TOP + 0.15, z: t.z }, 1.6)).slice(0, 20) : [];
+    const trees = this.layout ? decorSpots(this.layout).filter((t) => t.kind !== 'planter' && swept({ x: t.x, y: PLATE_TOP + 0.15, z: t.z }, 1.6)).slice(0, 60) : [];
     const damage = Math.round(45 + 45 * power);
     this.mySpells.push(packSpell('slash', from, end, stroke, power));
     const fx = (this.spellFx ??= new SpellFx(this.scene, this.glowMap));
     fx.slash(eye, d0, d1, far);
     playSpellSound('cast', 0.8);
+    const plane: CutPlane = planeOf(s);
+    const now = performance.now() / 1000;
+    for (const { b, d } of hits) this.ruinQueue.push({ due: now + d / SPELLS.slash.speed, run: () => { // 刀飛到哪切到哪
+      let style = nextRuin('slash', this.ruins.get(b.key)?.style ?? null);
+      if (style === 'cut' && [...this.ruins.values()].filter((r) => r.cut).length >= MAX_CUTS) style = 'fall';
+      if (style) this.setRuin(b.key, { style, dir, at: Date.now() / 1000, ...(style === 'cut' ? { cut: plane } : {}) }, null, true);
+    } });
     fx.cast('slash', stroke, from, end, () => {
-      const plane: CutPlane = planeOf(s);
-      for (const { b } of hits.slice(0, 3)) {
-        const style = nextRuin('slash', this.ruins.get(b.key)?.style ?? null);
-        if (style) this.setRuin(b.key, { style, dir, at: Date.now() / 1000, ...(style === 'cut' ? { cut: plane } : {}) }, null, true);
-      }
       for (const t of trees) this.addRuinMark({ kind: 'slash', x: t.x, y: PLATE_TOP, z: t.z, r: 0.1, dir });
       for (const id of people) { this.hits.push({ to: id, w: 'grenade', k: 'spell-slash', d: damage }); this.markHit(id); }
       for (const id of residents) this.hitResident(id);
       for (const id of cops) this.hitCop(id, damage);
       this.spellVisual('slash', end, power);
-    }, SPELLS.slash.color, Math.min(4, Math.max(0.4, far * Math.tan(d0.angleTo(d1) / 2))));
+    }, SPELLS.slash.color, Math.min(20, Math.max(0.4, far * Math.tan(d0.angleTo(d1) / 2))));
     this.events.spell?.('slash', 0);
   }
 
@@ -12626,7 +12653,7 @@ export class CityScene {
   ghostSpell(s: SpellShot, from = -1) {
     const fx = (this.spellFx ??= new SpellFx(this.scene, this.glowMap));
     const at = new THREE.Vector3(s.to.x, s.to.y, s.to.z);
-    const r = spellRadius(s.kind, s.power);
+    const r = this.reachOf(s.kind, s.power, at);
     const me = () => ({ x: this.eye.x, y: this.feet(), z: this.eye.z });
     if (isSelfSpell(s.kind)) { // 愛心治癒：在他腳下展開，我在範圍內就補（只補玩家，自己補自己）；其他自身招式只有光效
       if (s.kind === 'shield' && from >= 0) { // 他開了絕對防禦：泡泡跟著他、打向他的子彈在這邊也畫成被擋下
@@ -12643,7 +12670,7 @@ export class CityScene {
     }
     const dir = at.clone().sub(new THREE.Vector3(s.from.x, s.from.y, s.from.z)).normalize();
     const block = this.shieldHit(new THREE.Vector3(s.from.x, s.from.y, s.from.z), at);
-    if (block) return fx.cast(s.kind, s.stroke, s.from, block.at, () => fx.ward(block.at, block.dir, 0.16), SPELLS[s.kind].color, s.kind === 'tap' ? SPELLS.tap.size : spellSize(s.kind, s.power) / 2);
+    if (block) return fx.cast(s.kind, s.stroke, s.from, block.at, () => fx.ward(block.at, block.dir, 0.16), SPELLS[s.kind].color, s.kind === 'tap' ? SPELLS.tap.size : spellSize(s.kind, s.power) / 2, this.growOf(s.kind, s.power, at));
     fx.cast(s.kind, s.stroke, s.from, s.to, () => {
       this.spellVisual(s.kind, at, s.power);
       if (!this.canFight() || this.shielded() || this.tower || !this.worldGeometry.walkArea) return;
@@ -12658,7 +12685,7 @@ export class CityScene {
         this.stunnedUntil = performance.now() / 1000 + SPELL_STUN;
         fx.ring(me(), SPELL_STUN, 0.35, me);
       }
-    }, SPELLS[s.kind].color, s.kind === 'tap' ? SPELLS.tap.size : spellSize(s.kind, s.power) / 2);
+    }, SPELLS[s.kind].color, s.kind === 'tap' ? SPELLS.tap.size : spellSize(s.kind, s.power) / 2, this.growOf(s.kind, s.power, at));
   }
 
   /** 自己剛放的魔法（CityView 放進狀態的 sp，一則最多 MAX_SPELLS 發）。 */
@@ -13013,8 +13040,9 @@ export class CityScene {
     if (police) return this.policeHitMe(at, how);
     // 在車上開火箭、丟手榴彈炸到自己的車：跟別人炸的一樣，人陣亡（車上能開槍後才有，2026-11-05）
     if (this.inCar && near(this.eye)) return this.driving ? this.dieInCar({ by: null, how: how ?? w }) : this.dieRiding({ by: null, how: how ?? w });
-    if (this.canFight() && (spell ? inReach(at, { x: this.eye.x, y: this.feet(), z: this.eye.z }, r) : Math.hypot(this.eye.x - at.x, this.eye.z - at.z) < r) && !this.absorb(damage ?? WEAPONS[w].damage)) {
-      this.hp = spell && damage !== undefined ? Math.max(0, this.hp - damage) : 0; // 魔法照傷害扣，火箭手榴彈直接倒
+    // 自己的魔法不傷自己（S250：範圍大到整座城，不然每次都打死自己）
+    if (!spell && this.canFight() && Math.hypot(this.eye.x - at.x, this.eye.z - at.z) < r && !this.absorb(damage ?? WEAPONS[w].damage)) {
+      this.hp = 0; // 火箭手榴彈直接倒
       this.hurtAt = performance.now() / 1000;
       this.events.hp(this.hp, true);
       if (!this.hp) this.die('hit', { by: null, how: how ?? w }); // 自己的火箭、手榴彈炸到自己
@@ -26510,7 +26538,7 @@ export class CityScene {
     this.ruinView?.clearBuildings();
     this.treeMeshes = [];
     for (const c of [...this.collapses.values(), ...this.leans.values()]) c.settled = false;
-    this.ruinStale = true;
+    this.ruinStale = this.marksStale = true;
     this.props = [];
     this.signs = [];
     this.arrivalBoards.clear();

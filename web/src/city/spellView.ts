@@ -6,6 +6,7 @@ import { circleStroke, shieldStroke, starStroke } from './spells/recognizer';
 import { normalizeStroke, toLinePositions } from './spells/strokeShape';
 import pixelFx from './spells/pixelFx.json';
 import { SHIELD_CENTER_Y, SPELLS, STAR_LIFE, starStep, type SpellKind } from './spells/wandSpell';
+import { waveSpeed } from './spells/ruin';
 
 type V3 = { x: number; y: number; z: number };
 
@@ -106,6 +107,7 @@ interface Flight {
   kind: SpellKind;
   color: string;
   onLand: (() => void) | null;
+  grow: number;
 }
 
 interface Star { obj: THREE.Group; pos: V3; vel: V3; age: number; target: (() => V3 | null) | null; hit: (() => void) | null }
@@ -128,6 +130,7 @@ const MISSILE_SPEED = 9;
 const MISSILE_TURN = 4; // 一開始每秒轉向的力道，之後越來越大
 const MISSILE_LIFE = 2.5;
 interface Aura { obj: THREE.Group; bubble: THREE.Mesh; glyphs: THREE.Group; start: number; age: number; life: number; follow: () => V3 | null }
+const MAX_EXTRA_PIXELS = 30;
 const SLASH_FADE = 0.35; // 斬擊掃過的光面
 const PILLAR_SECONDS = 1.6; // 治療光柱
 
@@ -207,7 +210,7 @@ export class SpellFx {
 
   /** 發射：從 from 立起形狀、朝 to 飛，邊飛邊轉、拖光尾；飛到跑 onLand。color 換顏色（S229 魔法衛兵的藍白光彈）。 */
   // size：形狀半邊長（世界單位），照畫的大小換算（wandSpell 的 spellSize ÷ 2）
-  cast(kind: SpellKind, stroke: Point[], from: V3, to: V3, onLand: (() => void) | null = null, color = SPELLS[kind].color, size = SPELLS[kind].size) {
+  cast(kind: SpellKind, stroke: Point[], from: V3, to: V3, onLand: (() => void) | null = null, color = SPELLS[kind].color, size = SPELLS[kind].size, grow = 1) { // grow：飛到終點時變幾倍大
     const f = new THREE.Vector3(from.x, from.y, from.z);
     const t = new THREE.Vector3(to.x, to.y, to.z);
     const len = f.distanceTo(t);
@@ -226,7 +229,7 @@ export class SpellFx {
     const trail = new THREE.Points(tg, this.trailMat);
     trail.frustumCulled = false;
     this.scene.add(root, trail);
-    this.flights.push({ root, spin, trail, hist, from: f, dir, len, d: 0, age: 0, kind, color, onLand });
+    this.flights.push({ root, spin, trail, hist, from: f, dir, len, d: 0, age: 0, kind, color, onLand, grow });
   }
 
   /** 定身光環：躺平繞著打中點轉 life 秒；r 是半徑，follow 給了就跟著那個人（被定身的人身上一圈）。 */
@@ -356,7 +359,8 @@ export class SpellFx {
   }
 
   /** 命中的像素特效：面向鏡頭播一輪，r 是招式範圍半徑；材質共用，每個只有自己的 UV。 */
-  pixel(name: PixelName, at: V3, r: number) {
+  pixel(name: PixelName, at: V3, r: number, extra = false) { // extra：大範圍時每棟各放一個，同時太多就省略
+    if (extra && this.pixels.length >= MAX_EXTRA_PIXELS) return;
     const { w, h, pivot, radius } = pixelFx.sheets[name];
     const [l, t] = [-pivot[0]!, pivot[1]!];
     const obj = new THREE.Sprite(this.pixelMats.get(name)!);
@@ -397,7 +401,7 @@ export class SpellFx {
       f.age += dt;
       f.d = Math.min(f.len, f.d + SPELLS[f.kind].speed * dt);
       f.root.position.copy(f.from).addScaledVector(f.dir, f.d);
-      f.root.scale.setScalar(Math.min(1, 0.3 + f.age * 6)); // 剛放出來時從小立起來
+      f.root.scale.setScalar(Math.min(1, 0.3 + f.age * 6) * (1 + ((f.grow - 1) * f.d) / (f.len || 1))); // 剛放出來時從小立起來
       f.spin.rotation.z += SPELLS[f.kind].spin * dt;
       // 光尾每 TRAIL_STEP 補一點（飛得快、畫面慢時也是一條連續的光，不是幾顆珠子）
       const hx = f.hist[0]!, hy = f.hist[1]!, hz = f.hist[2]!;
@@ -410,7 +414,7 @@ export class SpellFx {
       f.trail.geometry.attributes.position!.needsUpdate = true;
       if (f.d < f.len) return true;
       f.onLand?.();
-      this.flash(f.root.position, f.kind, f.color, f.kind === 'tap' ? 0.5 : 1.2);
+      this.flash(f.root.position, f.kind, f.color, f.kind === 'tap' ? 0.5 : 1.2 * Math.min(6, f.grow));
       this.drop(f.root);
       f.trail.removeFromParent();
       f.trail.geometry.dispose();
@@ -535,7 +539,7 @@ export class SpellFx {
     });
     this.shocks = this.shocks.filter((s) => {
       s.age += dt;
-      const t = s.age / SHOCK_SECONDS;
+      const t = s.age / Math.max(SHOCK_SECONDS, s.r / waveSpeed(s.r));
       s.obj.scale.setScalar(s.r * (1 - Math.pow(1 - Math.min(1, t), 3)));
       (s.obj.material as THREE.MeshBasicMaterial).opacity = Math.max(0, 1 - t);
       if (t < 1) return true;

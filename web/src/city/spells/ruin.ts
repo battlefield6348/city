@@ -31,8 +31,9 @@ export function nextRuin(kind: SpellKind, prev: RuinStyle | null): RuinStyle | n
   const first: Partial<Record<SpellKind, RuinStyle>> = { line: 'lean', circle: 'sink', zigzag: 'bolt', triangle: 'burn', diamond: 'ice', spiral: 'lift', slash: 'cut' };
   return first[kind] ?? null;
 }
-/** 一次最多打到幾棟：雷電、火焰、冰霜是範圍，其他只打最近一棟。 */
-export const ruinLimit = (kind: SpellKind) => (kind === 'zigzag' || kind === 'triangle' || kind === 'diamond' ? Infinity : 1);
+/** 範圍魔法的破壞從打中點往外擴（單位／秒）；再大也在 2 秒內到邊緣。分批倒也不會一格擠進幾百棟。 */
+export const waveSpeed = (r: number) => Math.max(25, r / 2);
+export const MAX_CUTS = 24; // 同時最多切開幾棟：切開的不能合併繪製，多的改成直接垮
 
 /** squash 垂直縮放、tilt 往 dir 倒幾弧度、flat 倒下後再壓扁、twist 水平轉、lift 往上幾單位、sink 沉下去幾成高、size 整體縮放。 */
 export interface RuinShape { squash: number; tilt: number; flat: number; twist: number; lift: number; sink: number; size: number }
@@ -95,7 +96,7 @@ export function slashHits(s: Slash, foot: V3, h: number): number | null {
 export interface RuinMark { kind: SpellKind; x: number; y: number; z: number; r: number; dir: number }
 export const MARK_KINDS: SpellKind[] = ['line', 'circle', 'zigzag', 'triangle', 'diamond', 'spiral', 'slash']; // 同步用索引，只往後加
 export const MAX_MARKS = 150;
-export const MAX_RUINS = 300;
+export const MAX_RUINS = 500;
 export const markKey = (m: RuinMark) => `${m.kind}:${r2(m.x)}:${r2(m.z)}`;
 /** 這個痕跡會不會弄倒 (x, z) 的樹（冰霜只結冰，不倒）。 */
 export const fells = (m: RuinMark, x: number, z: number) => m.kind !== 'diamond' && Math.hypot(m.x - x, m.z - z) <= m.r;
@@ -131,7 +132,7 @@ export function parseRuins(data: unknown, wall: number, known: (key: string) => 
   for (const m of data[2].slice(0, MAX_MARKS)) {
     if (!Array.isArray(m) || m.length !== 6 || !num(m)) continue;
     const kind = MARK_KINDS[m[0]!];
-    if (kind && m[4]! > 0 && m[4]! <= 6) marks.push({ kind, x: m[1]!, y: m[2]!, z: m[3]!, r: m[4]!, dir: m[5]! });
+    if (kind && m[4]! > 0 && m[4]! <= 1000) marks.push({ kind, x: m[1]!, y: m[2]!, z: m[3]!, r: m[4]!, dir: m[5]! });
   }
   return { ruins, marks };
 }
