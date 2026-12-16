@@ -38,5 +38,7 @@ S229 畫符施法的純函式核心（不碰 Three.js 物件、不碰 DOM），�
 
 - 破壞與斬擊（S250，2026-12-16 使用者）：規則在 `ruin.ts`（純函式）、畫面在 `../ruinModel.ts`。`nextRuin(招式, 目前樣子)` 決定變成什麼、`ruinShape(樣子, 秒)` 是每一刻的變形；`RUIN_STYLES`、`MARK_KINDS` 是同步用索引，**只往後加**。`standing` 的（推歪、冰封、還在燒）還擋子彈、有屋頂，場景放 `leans`，倒了的放 `collapses`（帶 `style`，動完 `settled` 就不再每格算）。
   - 場景入口：`spellEffect` → `ruinAt`（自己的招式）、`castSlash`（斬擊，不走準心 `shoot`）、`setRuin`（自己與別人的都走這裡）、`updateRuins`、`placeRuins`（有變動或城市重建才擺一次）、`restoreCity`。`ghostSpell` **不算破壞**：別人的招式結果由他自己送 `{ru}`，重算會兩邊不一樣。
+  - 打得壞的目標一律走 `ruinTargets()`／`ruinTarget(key)`（工單建築＋城堡的塔），不要直接找 `layout.buildings`；城堡由 `splitCastle` 照 `makeMagicCastle` 的子群組（`civic:*`）拆成一座塔一個 InstancedMesh，記在 `castle`，不進 `layout`。
+  - 已經壞掉的再被打，動畫要從**現在的樣子**開始（`topple` 從歪的角度、`crumble` 從半截），不要接到從整棟開始的樣子，不然看起來像先長回來。
   - `{ru}` 要在 CityView 的 `parsePeer` 之前攔下，不然會被當成壞的狀態。
   - 斬擊：`castOf` 第三個參數是畫了幾秒，`SLASH_SECONDS` 內的直線（或認不出來的）是 `slash`，慢的是推飛。切開的樓是把那一棟複製成兩份、各用一個裁切面；材質 `clone()` 不會帶 `onBeforeCompile`，要自己搬。

@@ -1,7 +1,7 @@
 // S250 魔法城破壞的畫面：倒塌矩陣、被斬斷的樓（上下兩半各用裁切面畫）、冰殼、地面痕跡、倒下的樹。規則在 spells/ruin.ts。
 import * as THREE from 'three';
 import type { SpellKind } from './spells/wandSpell';
-import { fells, ruinShape, type CutPlane, type Ruin, type RuinMark, MAX_MARKS } from './spells/ruin';
+import { fells, ruinSeconds, ruinShape, type CutPlane, type Ruin, type RuinMark, MAX_MARKS } from './spells/ruin';
 
 type Spot = { x: number; y: number; z: number };
 const Y = new THREE.Vector3(0, 1, 0);
@@ -79,7 +79,7 @@ function oneOf(geo: THREE.BufferGeometry, index: number) {
   return g;
 }
 
-interface Cut { root: THREE.Group; stump: THREE.Object3D[]; piece: THREE.Group; upper: THREE.Plane; ruin: Ruin; at: Spot; h: number; mats: THREE.Material[] }
+interface Cut { root: THREE.Group; stump: THREE.Object3D[]; base: THREE.Group; piece: THREE.Group; lower: THREE.Plane; upper: THREE.Plane; crumbleAt: number | null; ruin: Ruin; at: Spot; h: number; mats: THREE.Material[] }
 const MARK_COLOR: Partial<Record<SpellKind, string>> = { circle: '#6b5416', zigzag: '#17161f', triangle: '#1c100a', diamond: '#c8f3ff', spiral: '#6a5c48' };
 
 export class RuinView {
@@ -124,18 +124,20 @@ export class RuinView {
 
   /** 把一棟切成兩半：parts 是那棟在各個 InstancedMesh 裡的位置與原本的矩陣（原本那份由場景縮成 0 藏起來）。 */
   cut(key: string, ruin: Ruin, at: Spot, size: number, h: number, parts: { mesh: THREE.InstancedMesh; index: number; base: THREE.Matrix4 }[]) {
-    if (this.cuts.has(key) || !ruin.cut) return;
+    const had = this.cuts.get(key);
+    if (had && ruin.style === 'crumble') had.crumbleAt = ruin.at; // 上半截還在掉的話讓它掉完
+    if (had || !ruin.cut) return;
     const [nx, ny, nz, c] = ruin.cut;
     const lower = new THREE.Plane(new THREE.Vector3(-nx, -ny, -nz), c);
     const upper = new THREE.Plane(new THREE.Vector3(nx, ny, nz), -c);
-    const root = new THREE.Group(), piece = new THREE.Group();
+    const root = new THREE.Group(), base = new THREE.Group(), piece = new THREE.Group();
     const stump: THREE.Object3D[] = [], mats: THREE.Material[] = [];
-    piece.matrixAutoUpdate = false;
-    for (const { mesh, index, base } of parts) for (const plane of [lower, upper]) {
+    piece.matrixAutoUpdate = base.matrixAutoUpdate = false;
+    for (const { mesh, index, base: at0 } of parts) for (const plane of [lower, upper]) {
       const mat = Array.isArray(mesh.material) ? mesh.material.map((m) => clipped(m, plane)) : clipped(mesh.material, plane);
       mats.push(...[mat].flat());
       const copy = new THREE.InstancedMesh(oneOf(mesh.geometry, index), mat, 1);
-      copy.setMatrixAt(0, base);
+      copy.setMatrixAt(0, at0);
       if (mesh.instanceColor) copy.instanceColor = pick(mesh.instanceColor, index);
       copy.frustumCulled = false;
       copy.castShadow = mesh.castShadow;
@@ -149,22 +151,27 @@ export class RuinView {
         };
         stump.push(copy);
       }
-      (plane === lower ? root : piece).add(copy);
+      (plane === lower ? base : piece).add(copy);
     }
     const cap = capGeometry(ruin.cut, at, size * 0.88, h);
-    if (cap) (root.add(new THREE.Mesh(cap, this.capMat)), piece.add(new THREE.Mesh(cap, this.capMat)));
-    root.add(piece);
+    if (cap) (base.add(new THREE.Mesh(cap, this.capMat)), piece.add(new THREE.Mesh(cap, this.capMat)));
+    root.add(base, piece);
     this.scene.add(root);
-    this.cuts.set(key, { root, stump, piece, upper, ruin, at, h, mats });
+    this.cuts.set(key, { root, stump, base, piece, lower, upper, ruin, at, h, mats, crumbleAt: ruin.style === 'crumble' ? ruin.at : null });
   }
 
   /** 斬剩的下半截（擋子彈、魔法打得到）。 */
-  stumps() { return [...this.cuts.values()].flatMap((c) => c.stump); }
+  stumps() { return [...this.cuts.values()].flatMap((c) => (c.crumbleAt === null ? c.stump : [])); }
 
-  update(wall: number, seconds: number) {
+  update(wall: number) {
     for (const c of this.cuts.values()) {
+      const [a, b, d, e] = c.ruin.cut!;
+      if (c.crumbleAt !== null && wall - c.crumbleAt < ruinSeconds('crumble') + 1) { // 多算 1 秒，停在最後一格
+        c.base.matrix.copy(ruinMatrix({ style: 'crumble', dir: 0 }, wall - c.crumbleAt, c.at, c.h));
+        c.lower.set(new THREE.Vector3(-a, -b, -d), e).applyMatrix4(c.base.matrix); // 裁切面跟著壓扁
+      }
       const age = wall - c.ruin.at;
-      c.piece.visible = age < seconds;
+      c.piece.visible = c.ruin.style === 'cut' && age < ruinSeconds('cut');
       if (!c.piece.visible) continue;
       c.piece.matrix.copy(pieceMatrix(c.ruin.cut!, c.ruin.dir, age, c.at, c.h));
       const [nx, ny, nz, k] = c.ruin.cut!;

@@ -6,7 +6,7 @@ export const RESTORE_SECONDS = 600; // 多久復原一次；照電腦時間切�
 export const ruinEpoch = (wall: number) => Math.floor(wall / RESTORE_SECONDS);
 
 // 同步用索引：新的只往後加
-export const RUIN_STYLES = ['fall', 'bolt', 'burn', 'ice', 'shatter', 'lean', 'topple', 'lift', 'sink', 'cut'] as const;
+export const RUIN_STYLES = ['fall', 'bolt', 'burn', 'ice', 'shatter', 'lean', 'topple', 'lift', 'sink', 'cut', 'crumble'] as const;
 export type RuinStyle = (typeof RUIN_STYLES)[number];
 /** 切面：法向量（y ≥ 0，指向掉下去的那半）與常數，n·p = c 的點在切面上（世界座標）。 */
 export type CutPlane = [number, number, number, number];
@@ -16,7 +16,7 @@ export const BURN_SECONDS = 6; // 火焰：燒多久才垮
 export const CHIP_HP = 20; // 光彈、光痕一點一點打，累積到這麼多就垮
 export const RUBBLE_LEFT = 0.06; // 瓦礫剩幾成高（跟 collapse.ts 的 RUBBLE 一樣）
 const LEAN = 0.3; // 推歪的角度（弧度）
-const SECONDS: Record<RuinStyle, number> = { fall: 2.5, bolt: 1.2, burn: BURN_SECONDS + 2.5, ice: 0, shatter: 0.4, lean: 0.9, topple: 2, lift: 3, sink: 3, cut: 3 };
+const SECONDS: Record<RuinStyle, number> = { fall: 2.5, bolt: 1.2, burn: BURN_SECONDS + 2.5, ice: 0, shatter: 0.4, lean: 0.9, topple: 2, lift: 3, sink: 3, cut: 3, crumble: 1.6 };
 /** 這種樣子動多久；之後就停住等復原。 */
 export const ruinSeconds = (s: RuinStyle) => SECONDS[s];
 /** 樓還站著（還擋子彈、還有屋頂）：推歪、冰封、還在燒。 */
@@ -26,7 +26,7 @@ export const standing = (s: RuinStyle, age: number) => s === 'ice' || s === 'lea
 export function nextRuin(kind: SpellKind, prev: RuinStyle | null): RuinStyle | null {
   if (prev === 'ice') return 'shatter'; // 冰封的樓再挨任何一下就碎
   if (prev === 'lean') return kind === 'tap' || kind === 'none' ? null : 'topple'; // 已經歪了，再一下就倒
-  if (prev === 'cut') return kind === 'tap' || kind === 'none' ? null : 'fall'; // 剩下的半截
+  if (prev === 'cut') return kind === 'tap' || kind === 'none' ? null : 'crumble'; // 剩下的半截從半截開始垮（不是整棟重倒一次）
   if (prev !== null) return null;
   const first: Partial<Record<SpellKind, RuinStyle>> = { line: 'lean', circle: 'sink', zigzag: 'bolt', triangle: 'burn', diamond: 'ice', spiral: 'lift', slash: 'cut' };
   return first[kind] ?? null;
@@ -39,10 +39,11 @@ export interface RuinShape { squash: number; tilt: number; flat: number; twist: 
 const still: RuinShape = { squash: 1, tilt: 0, flat: 1, twist: 0, lift: 0, sink: 0, size: 1 };
 const mix = (a: number, b: number, t: number) => a + (b - a) * t;
 
-/** 第 age 秒的樣子（cut 的上半截另外由 ruinModel 的 pieceMatrix 算）。 */
+/** 第 age 秒的樣子（cut、crumble 的上半截另外由 ruinModel 的 pieceMatrix 算）。 */
 export function ruinShape(style: RuinStyle, age: number): RuinShape {
   const p = Math.min(1, Math.max(0, age) / (SECONDS[style] || 1));
   switch (style) {
+    case 'crumble': return { ...still, squash: mix(1, RUBBLE_LEFT, p * p) };
     case 'fall': return { ...still, squash: mix(1, RUBBLE_LEFT, p * p), tilt: 0.12 * Math.sin(p * Math.PI) };
     case 'bolt': return { ...still, squash: mix(1, RUBBLE_LEFT, p ** 3), tilt: 0.05 * Math.sin(p * 40) * (1 - p) };
     case 'burn': {
@@ -122,8 +123,9 @@ export function parseRuins(data: unknown, wall: number, known: (key: string) => 
     const [key, s, dir, t, ...cut] = row as [string, number, number, number, ...number[]];
     const style = RUIN_STYLES[s];
     if (!style || typeof dir !== 'number' || typeof t !== 'number' || t < 0) continue;
-    if (style === 'cut' && (cut.length !== 4 || Math.abs(Math.hypot(cut[0]!, cut[1]!, cut[2]!) - 1) > 0.01)) continue;
-    ruins.push([key, { style, dir, at: Math.min(wall, epoch * RESTORE_SECONDS + t), ...(style === 'cut' ? { cut: cut as CutPlane } : {}) }]);
+    const needs = style === 'cut' || style === 'crumble';
+    if (needs && (cut.length !== 4 || Math.abs(Math.hypot(cut[0]!, cut[1]!, cut[2]!) - 1) > 0.01)) continue;
+    ruins.push([key, { style, dir, at: Math.min(wall, epoch * RESTORE_SECONDS + t), ...(needs ? { cut: cut as CutPlane } : {}) }]);
   }
   const marks: RuinMark[] = [];
   for (const m of data[2].slice(0, MAX_MARKS)) {

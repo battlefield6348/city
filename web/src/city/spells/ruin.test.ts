@@ -13,7 +13,8 @@ describe('破壞規則', () => {
     expect(nextRuin('tap', 'ice')).toBe('shatter');
     expect(nextRuin('line', 'lean')).toBe('topple');
     expect(nextRuin('tap', 'lean')).toBeNull();
-    expect(nextRuin('slash', 'cut')).toBe('fall');
+    expect(nextRuin('slash', 'cut')).toBe('crumble');
+    expect(nextRuin('zigzag', 'crumble')).toBeNull();
     expect(nextRuin('zigzag', 'burn')).toBeNull();
   });
   it('每種樣子動完就停住；火燒完才垮', () => {
@@ -59,6 +60,9 @@ describe('同步與復原', () => {
     const w = JSON.parse(JSON.stringify(packRuins(ruinEpoch(wall), [['A-1', ruin]], [mark])));
     const got = parseRuins(w, wall, () => true)!;
     expect(got.ruins).toEqual([['A-1', ruin]]);
+    const low: Ruin = { ...ruin, style: 'crumble' };
+    expect(parseRuins(packRuins(ruinEpoch(wall), [['A-1', low]], []), wall, () => true)!.ruins).toEqual([['A-1', low]]);
+    expect(overrides(low, ruin)).toBe(true);
     expect(got.marks).toEqual([mark]);
     expect(parseRuins(w, wall + RESTORE_SECONDS, () => true)).toBeNull();
     expect(parseRuins(w, wall, () => false)!.ruins).toEqual([]);
