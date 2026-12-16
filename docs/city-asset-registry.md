@@ -65,8 +65,9 @@ S212 建立（Retro 2.5D 路線圖階段 04）。記錄城市用到的每一包�
 | `magic-town` | 魔法學院城的魔法樹與貓頭鷹 | Quaternius（Tree Light，CC0）、Google Data Arts Team（Flying Owl，CC-BY 3.0）（逐檔記在授權檔） | CC0 與 CC-BY 3.0 混雜 | 逐檔（2026-12-08 下載） | `models/magic-town` | `models/magic-town/License.txt` | S229 魔法學院城外觀第二輪：行道樹換成會發光的魔法樹（tree-light-double、tree-light）、天上飛過的貓頭鷹（owl-flying） | 使用中 | 沿用 | 需標示作者 | owl-flying.glb 是 CC-BY 3.0，要標示 Google Data Arts Team；兩棵樹是 CC0 |
 | `stone-paving` | 石板路貼圖 | ambientCG | CC0 | 2026-12-08 下載，Color 貼圖縮成 512 | `textures/stone-paving` | `textures/stone-paving/License.txt` | S229 魔法學院城外觀第二輪：車道方塊石（cobblestone）、人行道不規則石板（flagstone） | 使用中 | 沿用 | 通過 |  |
 | `kaykit-adventurers` | Adventurers Character Pack — Mage | Kay Lousberg（KayKit） | CC0 | 1.0（2026-12-08 下載） | `models/kaykit-adventurers` | `models/kaykit-adventurers/License.txt` | S229 魔法學院城的魔法衛兵（穿長袍、拿法杖，取代警察；只放 mage.glb） | 使用中 | 沿用 | 通過 | 只在魔法城載入；手上的法術書、單手魔杖藏起來只留法杖 |
+| `pixelfx` | 魔法命中像素特效 | Patch、Hugo Duprez（pixelfx） | MIT | 0.3.1（5294518，2026-12-16 烤成連續圖） | `textures/pixelfx` | `textures/pixelfx/License.txt` | S229 魔法攻擊招式命中的特效（web/scripts/pixelfx.mjs 產生） | 使用中 | 沿用 | 需標示出處 | MIT 要保留版權聲明（授權檔已保留） |
 
-授權狀態統計：通過 27 項、需標示作者 8 項、AI 生成未宣告授權 3 項、需標示出處 2 項、來源不明 2 項、第三方著作權 1 項、缺授權檔 1 項、再散布待確認 1 項（照 JSON 算的，改了清冊要更新；S229 外觀第二輪重算，含 magic-town、stone-paving、kaykit-adventurers）。
+授權狀態統計：通過 27 項、需標示作者 8 項、AI 生成未宣告授權 3 項、需標示出處 3 項、來源不明 2 項、第三方著作權 1 項、缺授權檔 1 項、再散布待確認 1 項（照 JSON 算的，改了清冊要更新；S229 外觀第二輪重算，含 magic-town、stone-paving、kaykit-adventurers）。
 
 ## 發布前要處理的
 

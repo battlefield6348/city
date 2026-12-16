@@ -33,3 +33,5 @@ S229 畫符施法的純函式核心（不碰 Three.js 物件、不碰 DOM），�
 - 魔力與星光轟炸（2026-12-09 使用者）：`MANA_MAX` 1000 格（一格 0.1%）；護盾擋下一下扣 `shieldCost(傷害)`（傷害 1 點 1 格）、轟炸每道光束扣 1 格，歸零兩個都關；沒在轟炸、`MANA_IDLE` 秒沒用就回，`MANA_REFILL` 秒回滿。星星改成轟炸（`SPELLS.star.label`，沒有冷卻；護盾也拿掉冷卻）：每 `BARRAGE_TICK` 對 `BARRAGE_RANGE` 內每個目標射 `barrageBeams` 道（1～`BARRAGE_MAX_BEAMS`）、每道 `BARRAGE_DAMAGE`；打給別人的傷害每 `BARRAGE_FLUSH` 合成一下送（`k: 'spell-barrage'`、`d`，不然被收的人照手榴彈冷卻擋掉）。
 
 - 變身（2026-12-09 使用者）：`recognizer.ts` 多 `cee`（C，開口朝右）、`uncee`（反向 C），範本 `arcStroke(開口, 起筆端, 弧度)`，上下兩端起筆 × 240／290 度；`uncee` 是 `isSelfSpell`。
+
+- 命中像素特效（2026-12-16 使用者：融合 pixelfx）：`pixelFx.json` 是 `web/scripts/pixelfx.mjs` 從 pixelfx（MIT）烤出來的連續圖表（圖在 `public/textures/pixelfx/`），**不要手改**，要換特效、剪輯起點、大小改腳本的 `TABLE` 再跑。`spellView.ts` 的 `SpellFx.pixel(name, at, r)` 播一輪（面向鏡頭、15 fps、材質共用只換 UV），大小照招式範圍 `spellRadius`；哪一招用哪個在場景 `spellVisual`（自己與別人放的都走這裡，不用另外同步）。雷電原本的 3D 閃電線、光明與冰霜命中時的金色光環由它取代；被定身的人身上那圈照舊。治癒、護盾、傳送不是攻擊，沒換。

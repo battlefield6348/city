@@ -1,0 +1,101 @@
+{
+  "fps": 15,
+  "sheets": {
+    "zap": {
+      "w": 108,
+      "h": 60,
+      "cols": 3,
+      "rows": 4,
+      "frames": 10,
+      "pivot": [
+        72,
+        33
+      ],
+      "radius": 26
+    },
+    "plasma": {
+      "w": 199,
+      "h": 186,
+      "cols": 5,
+      "rows": 4,
+      "frames": 18,
+      "pivot": [
+        101,
+        93
+      ],
+      "radius": 92
+    },
+    "smite": {
+      "w": 179,
+      "h": 174,
+      "cols": 6,
+      "rows": 5,
+      "frames": 28,
+      "pivot": [
+        90,
+        146
+      ],
+      "radius": 70
+    },
+    "lightning": {
+      "w": 223,
+      "h": 260,
+      "cols": 6,
+      "rows": 5,
+      "frames": 28,
+      "pivot": [
+        111,
+        227
+      ],
+      "radius": 55
+    },
+    "flame": {
+      "w": 169,
+      "h": 233,
+      "cols": 9,
+      "rows": 6,
+      "frames": 51,
+      "pivot": [
+        84,
+        213
+      ],
+      "radius": 75
+    },
+    "frost": {
+      "w": 254,
+      "h": 124,
+      "cols": 5,
+      "rows": 9,
+      "frames": 42,
+      "pivot": [
+        125,
+        88
+      ],
+      "radius": 108
+    },
+    "tornado": {
+      "w": 149,
+      "h": 154,
+      "cols": 6,
+      "rows": 5,
+      "frames": 30,
+      "pivot": [
+        76,
+        147
+      ],
+      "radius": 48
+    },
+    "mana": {
+      "w": 158,
+      "h": 141,
+      "cols": 5,
+      "rows": 4,
+      "frames": 20,
+      "pivot": [
+        83,
+        80
+      ],
+      "radius": 60
+    }
+  }
+}

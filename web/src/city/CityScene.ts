@@ -1,6 +1,6 @@
 import { onHome } from './costco';
 import { HEAT_COOL, OVERHEAT_SECONDS, PLASMA_BLAST, heatUp, seekStep, smartAim } from './cyberArms';
-import { SpellFx, SpellInk } from './spellView'; // S229 魔杖
+import { SpellFx, SpellInk, type PixelName } from './spellView'; // S229 魔杖
 import { GuardianCharge } from './guardianCharge'; // 召喚守護靈的衝鋒
 import { isWraith, RED_STARS, WRAITH_DRAIN, WRAITH_DRAIN_R, WRAITH_HURT, WRAITH_KILLS, WRAITH_SOFT, WraithSwarm } from './shadowWraith'; // 擊破 50 名後的噬光幽影
 import { castOf, COOLDOWN, HEAL_AMOUNT, SHIELD_CENTER_Y, shieldEntry, spellDamage, MANA_MAX, MANA_IDLE, MANA_REFILL, BARRAGE_TICK, BARRAGE_RANGE, BARRAGE_DAMAGE, BARRAGE_FLUSH, BARRAGE_PER_TICK, barrageBeams, shieldCost, inkStep, inReach, isSelfSpell, MAX_SPELLS, packSpell, PUSH_SECONDS as SPELL_PUSH, pushDist, pushVector, spellRadius, SPELLS, spellSize, STUN_SECONDS as SPELL_STUN, type SpellKind, type SpellShot } from './spells/wandSpell';
@@ -12231,7 +12231,7 @@ export class CityScene {
     }, SPELLS[spell.kind].color, spell.kind === 'tap' ? SPELLS.tap.size : spellSize(spell.kind, spell.power) / 2);
   }
 
-  // 招式效果的畫面（自己與別人的都畫）：命中閃光、地上照範圍半徑的擴散環、粒子、聲音、近的鏡頭震；閃電落雷、圓圈光環
+  // 招式效果的畫面（自己與別人的都畫）：命中閃光、地上照範圍半徑的擴散環、粒子、聲音、近的鏡頭震；每招一個像素特效（pixelfx）
   // 爆炸由 explode／別人的 bm 畫
   private spellVisual(kind: SpellKind, at: THREE.Vector3, power: number) {
     const fx = this.spellFx!;
@@ -12240,6 +12240,7 @@ export class CityScene {
     const gain = this.spellGain(at);
     if (kind === 'tap' || kind === 'none') {
       fx.spark(at, color, 14, 1.6);
+      fx.pixel(kind === 'tap' ? 'zap' : 'mana', at, kind === 'tap' ? 0.35 : 0.6);
       if (kind === 'none') playSpellSound('zap', gain);
       return;
     }
@@ -12248,13 +12249,8 @@ export class CityScene {
     const sound: Partial<Record<SpellKind, SpellSound>> = { line: 'push', circle: 'stun', diamond: 'stun', zigzag: 'bolt', triangle: 'blast', spiral: 'push' };
     playSpellSound(sound[kind] ?? 'zap', gain);
     this.shake = Math.max(this.shake, SHAKE * (kind === 'zigzag' || kind === 'triangle' ? 1 : 0.4) * gain);
-    if (kind === 'zigzag') {
-      const bolt = makeBolt(at, 30);
-      bolt.children[bolt.children.length - 1]!.scale.setScalar(0.5 + r * 0.6); // 落地白光照範圍（巨人那顆是 3）
-      this.scene.add(bolt);
-      this.bolts.push({ group: bolt, age: 0 });
-    }
-    if (kind === 'circle' || kind === 'diamond') fx.ring(at, 0.8, r); // 套住的範圍閃一圈；被冰凍的人身上另外各一圈
+    const pixel: Partial<Record<SpellKind, PixelName>> = { line: 'plasma', circle: 'smite', zigzag: 'lightning', triangle: 'flame', diamond: 'frost', spiral: 'tornado' };
+    if (pixel[kind]) fx.pixel(pixel[kind], at, r);
   }
 
   // 自己的魔法打中：照形狀做效果，範圍照畫的大小（spellRadius）。NPC（居民、警察）在本機推、定身；別人（玩家）由他自己收到 sp 時判定（ghostSpell）
