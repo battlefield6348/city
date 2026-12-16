@@ -11983,9 +11983,12 @@ export class CityScene {
     const c = { ...castOf(ink.pts, h, seconds), seconds };
     if (c.kind === 'tap') return;
     if (isSelfSpell(c.kind)) return this.castSelf(c.kind, c.power); // 治癒、傳送、護盾、召喚：不發射，在自己身上生效
-    this.loaded = { ...c, pts: ink.pts, w, h };
+    // 斬擊：把刀痕中點移到準心（筆從準心開始畫，不移的話整刀會偏在一邊），角度、長度照畫的
+    const [a, b] = [ink.pts[0]!, ink.pts[ink.pts.length - 1]!];
+    const pts = c.kind === 'slash' ? ink.pts.map((p) => ({ x: p.x + (w - a.x - b.x) / 2, y: p.y + (h - a.y - b.y) / 2 })) : ink.pts;
+    this.loaded = { ...c, pts, w, h };
     this.spellInk!.show(true, 0.4);
-    this.spellInk!.draw(ink.pts);
+    this.spellInk!.draw(pts);
     this.events.spellLoaded?.(c.kind);
   }
 

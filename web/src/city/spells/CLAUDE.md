@@ -42,4 +42,4 @@ S229 畫符施法的純函式核心（不碰 Three.js 物件、不碰 DOM），�
   - 已經壞掉的再被打，動畫要從**現在的樣子**開始（`topple` 從歪的角度、`crumble` 從半截），不要接到從整棟開始的樣子，不然看起來像先長回來。
   - 攻擊範圍：場景一律用 `reachOf(招式, power, 打中點)`（`spellRadius` 加 `cityReach`），不要直接叫 `spellRadius`——少了 `full` 會退回舊的小範圍，而且自己與別人算出來要一樣（`castOf` 的 power 先四捨五入到同步的兩位小數）。大範圍的破壞排進 `ruinQueue` 照 `waveSpeed` 分批做；特效數量都有上限，加新特效時也要有。
   - `{ru}` 要在 CityView 的 `parsePeer` 之前攔下，不然會被當成壞的狀態。
-  - 斬擊：`castOf` 第三個參數是畫了幾秒，`SLASH_SECONDS` 內的直線（或認不出來的）是 `slash`，慢的是推飛。切開的樓是把那一棟複製成兩份、各用一個裁切面；材質 `clone()` 不會帶 `onBeforeCompile`，要自己搬。
+  - 斬擊：`castOf` 第三個參數是畫了幾秒，`SLASH_SECONDS` 內的直線（或認不出來的）是 `slash`，慢的是推飛。畫好後刀痕中點移到準心（`endInk`，2026-12-16 使用者：偏在右邊不直覺），從準心砍出去。切開的樓是把那一棟複製成兩份、各用一個裁切面；材質 `clone()` 不會帶 `onBeforeCompile`，要自己搬。
