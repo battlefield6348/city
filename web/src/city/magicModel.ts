@@ -6,6 +6,8 @@ import * as THREE from 'three';
 import type { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
 import type { CityLayout } from './layout';
 import type { Box } from './walk';
+import { breaksLantern, ruinSeconds, type RuinMark } from './spells/ruin';
+import { suctionMatrix } from './ruinModel';
 import { candleBob, candlesAt, lanternBob, lanternsAt, magicDecor, owlAt, OWL_COUNT, type Lantern, type MagicItem, type MagicPiece, type RoofPiece } from './magic';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import { lampPosts } from './layout';
@@ -107,8 +109,7 @@ export interface MagicCity {
   /** 每格：燈籠上下飄（t 是秒） */
   update(t: number): void;
   collapse(shapes: ReadonlyMap<string, THREE.Matrix4 | null>): void;
-  /** 被魔法打掉的燈籠不畫（S250）；復原時給永遠回 false 的。 */
-  breakLanterns(hit: (x: number, z: number) => boolean): void;
+  applyMarks(marks: RuinMark[]): void;
   dispose(): void;
 }
 
@@ -240,20 +241,33 @@ export function makeMagicCity(layout: CityLayout, kit: MagicKit, plate: number):
     }
   }
   let lastT: number | null = null;
-  let broken = new Set<number>();
+  const affected = new Map<Lantern, RuinMark>();
+  const swallowed = new Map<number, { start: THREE.Vector3; hole: RuinMark }>();
+  let holes: RuinMark[] = [];
 
   const update = (t: number) => {
+    const wall = Date.now() / 1000;
+    const float = (item: Lantern, y: number, scale: number) => {
+      const hit = affected.get(item);
+      pos.set(item.x, y, item.z);
+      if (!hit) return scale;
+      const age = wall - (hit.at ?? 0);
+      if (hit.kind !== 'blackHole' || age >= ruinSeconds('implode')) return 0;
+      const matrix = suctionMatrix(pos, hit, age);
+      pos.applyMatrix4(matrix);
+      return scale * matrix.elements[0];
+    };
     lanterns.forEach((l, i) => {
-      const y = lanternBob(l, t) + plate;
-      if (lanternMesh) lanternMesh.setMatrixAt(i, m4.compose(pos.set(l.x, y, l.z), q.setFromAxisAngle(up, l.phase + t * 0.15), scl.setScalar(broken.has(i) ? 0 : LANTERN_SCALE)));
-      haloPos?.setXYZ(i, l.x, broken.has(i) ? -999 : y + LANTERN_MID, l.z);
+      const size = float(l, lanternBob(l, t) + plate, LANTERN_SCALE);
+      if (lanternMesh) lanternMesh.setMatrixAt(i, m4.compose(pos, q.setFromAxisAngle(up, l.phase + t * 0.15), scl.setScalar(size)));
+      haloPos?.setXYZ(i, pos.x, size ? pos.y + LANTERN_MID : -999, pos.z);
     });
     if (lanternMesh) lanternMesh.instanceMatrix.needsUpdate = true;
     if (haloPos) haloPos.needsUpdate = true;
     candles.forEach((c, i) => {
-      const y = candleBob(c, t) + plate;
-      if (candleMesh) candleMesh.setMatrixAt(i, m4.compose(pos.set(c.x, y, c.z), q.setFromAxisAngle(up, c.phase), scl.set(CANDLE_SCALE, CANDLE_SCALE, CANDLE_SCALE)));
-      candleHalo?.pos.setXYZ(i, c.x, y + CANDLE_TOP, c.z);
+      const size = float(c, candleBob(c, t) + plate, CANDLE_SCALE);
+      if (candleMesh) candleMesh.setMatrixAt(i, m4.compose(pos, q.setFromAxisAngle(up, c.phase), scl.setScalar(size)));
+      candleHalo?.pos.setXYZ(i, pos.x, size ? pos.y + CANDLE_TOP : -999, pos.z);
     });
     if (candleMesh) candleMesh.instanceMatrix.needsUpdate = true;
     if (candleHalo) {
@@ -266,6 +280,21 @@ export function makeMagicCity(layout: CityLayout, kit: MagicKit, plate: number):
       owls.forEach((o, i) => {
         const p = owlAt(i, now, layout);
         o.obj.position.set(p.x, p.y + plate, p.z);
+        let capture = swallowed.get(i);
+        if (!capture) {
+          const hole = holes.find(m => wall - m.at! < ruinSeconds('implode') && o.obj.position.distanceTo(m) <= m.r);
+          if (hole) {
+            capture = { start: o.obj.position.clone(), hole };
+            swallowed.set(i, capture);
+          }
+        }
+        o.obj.visible = !capture || wall - capture.hole.at! < ruinSeconds('implode');
+        if (!o.obj.visible) return;
+        if (capture) {
+          const matrix = suctionMatrix(capture.start, capture.hole, wall - capture.hole.at!);
+          o.obj.position.copy(capture.start).applyMatrix4(matrix);
+          o.obj.scale.setScalar(matrix.elements[0]);
+        } else o.obj.scale.setScalar(1);
         o.obj.rotation.set(0, p.yaw, p.bank, 'YXZ');
         o.mixer?.update(dt);
       });
@@ -276,8 +305,18 @@ export function makeMagicCity(layout: CityLayout, kit: MagicKit, plate: number):
   return {
     root,
     update,
-    breakLanterns(hit) {
-      broken = new Set(lanterns.flatMap((l, i) => (hit(l.x, l.z) ? [i] : [])));
+    applyMarks(marks) {
+      affected.clear();
+      holes = marks.filter(m => m.kind === 'blackHole' && m.at !== undefined);
+      if (!holes.length) swallowed.clear();
+      for (const l of lanterns) {
+        const hit = marks.find(m => breaksLantern(m, l.x, l.z));
+        if (hit) affected.set(l, hit);
+      }
+      for (const c of candles) {
+        const hole = holes.find(m => breaksLantern(m, c.x, c.z));
+        if (hole) affected.set(c, hole);
+      }
     },
     collapse(shapes) {
       const changed = new Set<THREE.InstancedMesh>();

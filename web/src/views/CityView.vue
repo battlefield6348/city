@@ -720,11 +720,12 @@ const bookIndex = ref(0);
 let lastPageTurn = -Infinity;
 function turnBook(direction: number) {
   bookIndex.value = (bookIndex.value + direction + spellBook.length) % spellBook.length;
+  scene.value?.setBookPage(bookIndex.value);
 }
 function onBookWheel(e: WheelEvent) {
   if (!showBook.value || cookView.value || templeOpen.value || e.ctrlKey || !e.deltaY || e.defaultPrevented) return;
   const target = document.pointerLockElement ?? e.target;
-  if (!(target instanceof Element) || !host.value?.contains(target) || !target.closest('.city-labels, .spell-book')) return;
+  if (!(target instanceof Element) || !host.value?.contains(target) || !target.closest('.city-labels')) return;
   e.preventDefault();
   // 觸控板一次滑動會連續送出多個滾輪事件。
   if (e.timeStamp - lastPageTurn < 120) return;
@@ -958,6 +959,7 @@ onMounted(async () => {
     scope: (on) => (scoped.value = on),
     hitMarker: (kill) => (hitMark.value = { n: hitMark.value.n + 1, kill }),
     spell: onSpell,
+    turnBook,
     spellLoaded: (kind) => (spellLoaded.value = kind),
     mana: (pct: number, shield: boolean, barrage: boolean) => (mana.value = { pct, shield, barrage }),
     guardKills: onGuardKills,
@@ -2506,21 +2508,13 @@ onBeforeUnmount(offChange);
         <div v-if="cityTheme.wand && cityMode === 'walk' && !dead && (!piloting || broomActive) && !rebuildHud" class="hp mana" role="meter" aria-label="魔力" :aria-valuenow="Math.round(mana.pct)" aria-valuemin="0" aria-valuemax="100" data-testid="city-mana">
           <div class="mana-bar" :style="{ width: `${mana.pct}%` }" />
         </div>
-        <aside v-if="showBook" class="spell-book" :style="{ pointerEvents: locked ? 'none' : 'auto' }" aria-label="魔法書" aria-live="polite">
-          <small>魔法書　{{ bookIndex + 1 }} / {{ spellBook.length }}</small>
-          <small v-if="locked">滾輪 ↑ 上一頁　↓ 下一頁 · Esc 可點選</small>
-          <div v-else class="book-controls">
-            <button type="button" @click="turnBook(-1)">‹ 上一頁</button>
-            <button type="button" @click="turnBook(1)">下一頁 ›</button>
-          </div>
-          <strong>{{ SPELLS[page.kind].label }}</strong>
-          <svg v-if="page.points.length" viewBox="-30 -30 260 280" aria-hidden="true">
-            <polyline :points="page.points.map(p => p.x + ',' + p.y).join(' ')" stroke="#533675" stroke-width="10" fill="none" stroke-linejoin="round" />
-            <circle :cx="page.points[0]!.x" :cy="page.points[0]!.y" r="16" fill="#b02e20" />
-          </svg>
-          {{ page.hint }}
-          <small v-if="page.points.length">紅點起筆 · 按住右鍵畫</small>
-        </aside>
+        <div v-if="showBook" class="sr-only" aria-live="polite">
+          魔法書 {{ bookIndex + 1 }} / {{ spellBook.length }} · {{ SPELLS[page.kind].label }} · {{ page.hint }}
+          <template v-if="!locked">
+            <button type="button" @click="turnBook(-1)">上一頁</button>
+            <button type="button" @click="turnBook(1)">下一頁</button>
+          </template>
+        </div>
         <div v-if="chill > 0 && cityMode === 'walk'" class="wraith-chill" :style="{ opacity: chill }" aria-hidden="true" data-testid="city-chill" />
         <div v-if="hurtFlash" :key="hurtFlash" class="hurt-flash" :class="{ 'hurt-flash--crash': hurtByCrash }" aria-hidden="true" data-testid="city-hurt" />
         <div v-if="showBook && grenadeCharge !== null" class="spell-loaded">
@@ -3380,33 +3374,6 @@ onBeforeUnmount(offChange);
   background: #8a6cff;
   transition: width 0.15s;
 }
-.spell-book {
-  position: absolute;
-  right: 2%;
-  bottom: 17%;
-  z-index: 3;
-  display: grid;
-  justify-items: center;
-  gap: 4px;
-  padding: 10px 14px;
-  color: #41264d;
-  background: linear-gradient(100deg, #cfa975, #fff2ce 14%, #f4dfac);
-  border: 4px solid #492462;
-  border-radius: 4px 14px 8px 4px;
-  box-shadow: inset 0 0 0 2px #b48848, 0 4px 10px #18082766;
-  font-size: 13px;
-}
-.book-controls { display: flex; gap: 8px; }
-.book-controls button {
-  cursor: pointer;
-  color: inherit;
-  background: #fff5db;
-  border: 1px solid #966d39;
-  border-radius: 5px;
-  padding: 4px 8px;
-}
-.spell-book strong { font: bold 18px serif; }
-.spell-book svg { height: min(13vh, 100px); }
 .weapon-label.weapon-label--wand { /* 要比後面的 .weapon-label 優先，不然壓到魔力條 */
   bottom: 48px;
 }

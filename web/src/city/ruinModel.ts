@@ -6,9 +6,21 @@ import { fells, ruinSeconds, ruinShape, type CutPlane, type Ruin, type RuinMark,
 type Spot = { x: number; y: number; z: number };
 const Y = new THREE.Vector3(0, 1, 0);
 
+// 繞黑洞中心收攏，保留物件本身朝向。
+export function suctionMatrix(from: Spot, center: Spot, age: number) {
+  const p = THREE.MathUtils.clamp(age / ruinSeconds('implode'), 0, 1);
+  const offset = new THREE.Vector3().subVectors(from, center).applyAxisAngle(Y, p * 1.35).multiplyScalar(1 - p);
+  const size = ruinShape('implode', age).size;
+  return new THREE.Matrix4().makeScale(size, size, size)
+    .setPosition(offset.add(center).addScaledVector(from, -size));
+}
+
 /** 建築整棟的變形矩陣（乘在原本的 instance 矩陣前面）；at 是地面中心、h 是樓高。 */
-export function ruinMatrix(r: Pick<Ruin, 'style' | 'dir'>, age: number, at: Spot, h: number): THREE.Matrix4 {
+export function ruinMatrix(r: Pick<Ruin, 'style' | 'dir' | 'center'>, age: number, at: Spot, h: number): THREE.Matrix4 {
   const s = ruinShape(r.style, age);
+  if (r.style === 'implode' && r.center) {
+    return suctionMatrix(at, new THREE.Vector3(...r.center), age);
+  }
   const axis = new THREE.Vector3(Math.cos(r.dir), 0, -Math.sin(r.dir)); // 往 dir 那邊倒
   return new THREE.Matrix4().makeTranslation(at.x, at.y + s.lift - s.sink * h, at.z)
     .multiply(new THREE.Matrix4().makeScale(s.size, s.size * s.flat, s.size))
@@ -221,6 +233,7 @@ function treeMatrix(m: RuinMark, x: number, y: number, z: number): THREE.Matrix4
 
 /** 照痕跡擺好每棵樹；沒被打到的放回原樣（復原時 marks 給空的）。 */
 export function applyTreeRuin(meshes: THREE.InstancedMesh[], marks: RuinMark[]) {
+  const moving: (() => void)[] = [];
   const m4 = new THREE.Matrix4();
   for (const mesh of meshes) {
     const base: Float32Array = (mesh.userData.ruinBase ??= new Float32Array(mesh.instanceMatrix.array));
@@ -228,9 +241,24 @@ export function applyTreeRuin(meshes: THREE.InstancedMesh[], marks: RuinMark[]) 
       m4.fromArray(base, i * 16);
       const [x, y, z] = [base[i * 16 + 12]!, base[i * 16 + 13]!, base[i * 16 + 14]!];
       const hit = marks.find((m) => Math.abs(m.y - y) < Math.max(2.5, m.r) && fells(m, x, z));
+      if (hit?.kind === 'blackHole' && hit.at !== undefined && Date.now() / 1000 < hit.at + ruinSeconds('implode')) {
+        const orig = m4.clone();
+        moving.push(() => {
+          mesh.setMatrixAt(i, suctionMatrix({ x, y, z }, hit, Date.now() / 1000 - hit.at!).multiply(orig));
+          mesh.instanceMatrix.needsUpdate = true;
+        });
+        continue;
+      }
       mesh.setMatrixAt(i, hit ? treeMatrix(hit, x, y, z).multiply(m4) : m4);
     }
     mesh.instanceMatrix.needsUpdate = true;
     mesh.computeBoundingSphere();
   }
+  if (!moving.length) return;
+  const until = Math.max(...marks.map(m => m.at ?? 0)) + ruinSeconds('implode');
+  return () => {
+    for (const step of moving) step();
+    for (const mesh of meshes) mesh.computeBoundingSphere();
+    return Date.now() / 1000 < until;
+  };
 }

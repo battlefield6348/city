@@ -10,7 +10,7 @@ export const RUIN_STYLES = ['fall', 'bolt', 'burn', 'ice', 'shatter', 'lean', 't
 export type RuinStyle = (typeof RUIN_STYLES)[number];
 /** 切面：法向量（y ≥ 0，指向掉下去的那半）與常數，n·p = c 的點在切面上（世界座標）。 */
 export type CutPlane = [number, number, number, number];
-export interface Ruin { style: RuinStyle; dir: number; at: number; cut?: CutPlane } // at：電腦時間（秒）
+export interface Ruin { style: RuinStyle; dir: number; at: number; center?: [number, number, number]; cut?: CutPlane } // at：電腦時間（秒）
 
 export const BURN_SECONDS = 6; // 火焰：燒多久才垮
 export const CHIP_HP = 20; // 光彈、光痕一點一點打，累積到這麼多就垮
@@ -24,6 +24,7 @@ export const standing = (s: RuinStyle, age: number) => s === 'ice' || s === 'lea
 
 /** 這一招打到目前是 prev 的建築（null 是完好）會變成什麼；null 是沒有變化。 */
 export function nextRuin(kind: SpellKind, prev: RuinStyle | null): RuinStyle | null {
+  if (kind === 'blackHole' && (prev === 'ice' || prev === 'lean')) return 'implode';
   if (prev === 'ice') return 'shatter'; // 冰封的樓再挨任何一下就碎
   if (prev === 'lean') return kind === 'tap' || kind === 'none' ? null : 'topple'; // 已經歪了，再一下就倒
   if (prev === 'cut') return kind === 'tap' || kind === 'none' ? null : 'crumble'; // 剩下的半截從半截開始垮（不是整棟重倒一次）
@@ -55,7 +56,7 @@ export function ruinShape(style: RuinStyle, age: number): RuinShape {
     case 'shatter': return { ...still, squash: mix(1, 0.03, p * p) };
     case 'lean': return { ...still, tilt: LEAN * Math.min(1, p * 1.4) * (1 + 0.3 * Math.sin(p * Math.PI)) };
     case 'topple': return { ...still, tilt: mix(LEAN, 1.5, p * p), flat: mix(1, RUBBLE_LEFT, Math.max(0, (p - 0.75) / 0.25)) };
-    case 'implode': return { ...still, twist: 9 * p * p, lift: Math.sin(Math.PI * p), size: 1 - p * p };
+    case 'implode': return { ...still, size: 1 - p ** 3 };
     case 'lift': return p >= 1 ? { ...still, squash: 0.03 } : { ...still, twist: 14 * p * p, lift: 9 * p * p, size: 1 - 0.95 * p * p }; // 捲走後只剩地基
     case 'sink': return { ...still, sink: (1 - RUBBLE_LEFT) * p * p, tilt: 0.02 * Math.sin(p * 50) * (1 - p) };
     default: return still;
@@ -94,7 +95,7 @@ export function slashHits(s: Slash, foot: V3, h: number): number | null {
 }
 
 /** 地面痕跡：哪一招、打在哪、多大、往哪邊；樹、燈籠照它算倒下，斬到的樹一棵一筆。 */
-export interface RuinMark { kind: SpellKind; x: number; y: number; z: number; r: number; dir: number }
+export interface RuinMark { at?: number; kind: SpellKind; x: number; y: number; z: number; r: number; dir: number }
 export const MARK_KINDS: SpellKind[] = ['line', 'circle', 'zigzag', 'triangle', 'diamond', 'spiral', 'slash', 'repulse', 'blackHole']; // 同步用索引，只往後加
 export const MAX_MARKS = 150;
 export const MAX_RUINS = 500;
@@ -110,8 +111,8 @@ const r4 = (n: number) => Math.round(n * 10000) / 10000;
 export function packRuins(epoch: number, ruins: Iterable<[string, Ruin]>, marks: Iterable<RuinMark>) {
   return [
     epoch,
-    [...ruins].slice(0, MAX_RUINS).map(([k, r]) => [k, RUIN_STYLES.indexOf(r.style), r2(r.dir), r2(r.at - epoch * RESTORE_SECONDS), ...(r.cut ?? []).map(r4)]),
-    [...marks].slice(-MAX_MARKS).map((m) => [MARK_KINDS.indexOf(m.kind), r2(m.x), r2(m.y), r2(m.z), r2(m.r), r2(m.dir)])
+    [...ruins].slice(0, MAX_RUINS).map(([k, r]) => [k, RUIN_STYLES.indexOf(r.style), r2(r.dir), r2(r.at - epoch * RESTORE_SECONDS), ...(r.center ?? r.cut ?? []).map(r4)]),
+    [...marks].slice(-MAX_MARKS).map((m) => [MARK_KINDS.indexOf(m.kind), r2(m.x), r2(m.y), r2(m.z), r2(m.r), r2(m.dir), ...(m.at === undefined ? [] : [r2(m.at - epoch * RESTORE_SECONDS)])])
   ];
 }
 /** 別人送的（不可信）：只收這一輪的、認得的建築、合理的數字。 */
@@ -127,13 +128,15 @@ export function parseRuins(data: unknown, wall: number, known: (key: string) => 
     if (!style || typeof dir !== 'number' || typeof t !== 'number' || t < 0) continue;
     const needs = style === 'cut' || style === 'crumble';
     if (needs && (cut.length !== 4 || Math.abs(Math.hypot(cut[0]!, cut[1]!, cut[2]!) - 1) > 0.01)) continue;
-    ruins.push([key, { style, dir, at: Math.min(wall, epoch * RESTORE_SECONDS + t), ...(needs ? { cut: cut as CutPlane } : {}) }]);
+    if (style === 'implode' && cut.length !== 3) continue;
+    ruins.push([key, { style, dir, ...(style === 'implode' ? { center: cut as [number, number, number] } : {}), at: Math.min(wall, epoch * RESTORE_SECONDS + t), ...(needs ? { cut: cut as CutPlane } : {}) }]);
   }
   const marks: RuinMark[] = [];
   for (const m of data[2].slice(0, MAX_MARKS)) {
-    if (!Array.isArray(m) || m.length !== 6 || !num(m)) continue;
+    if (!Array.isArray(m) || (m.length !== 6 && m.length !== 7) || !num(m)) continue;
     const kind = MARK_KINDS[m[0]!];
-    if (kind && m[4]! > 0 && m[4]! <= 1000) marks.push({ kind, x: m[1]!, y: m[2]!, z: m[3]!, r: m[4]!, dir: m[5]! });
+    if (m.length === 7 && (kind !== 'blackHole' || m[6]! < 0 || m[6]! > RESTORE_SECONDS)) continue;
+    if (kind && m[4]! > 0 && m[4]! <= 1000) marks.push({ kind, ...(m[6] === undefined ? {} : { at: Math.min(wall, epoch * RESTORE_SECONDS + m[6]) }), x: m[1]!, y: m[2]!, z: m[3]!, r: m[4]!, dir: m[5]! });
   }
   return { ruins, marks };
 }

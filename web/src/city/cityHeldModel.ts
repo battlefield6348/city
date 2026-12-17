@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { SpellBookModel } from './spellBookModel';
 import { splitTriangles } from './kitModel';
 import { type HeldKind } from './combat';
 import { dropModel, type KitMesh } from './cityModelAssets';
@@ -153,21 +154,7 @@ export function fitWand(all: KitMesh[]): KitMesh[] {
   return all;
 }
 function wandModel(g: THREE.Group, kit: KitMesh[] | null) {
-  const book = new THREE.Group();
-  for (const side of [-1, 1]) {
-    const leaf = new THREE.Group();
-    for (const cover of [true, false]) {
-      const mesh = new THREE.Mesh(
-        new THREE.BoxGeometry(cover ? 0.11 : 0.1, cover ? 0.006 : 0.012, cover ? 0.072 : 0.066),
-        new THREE.MeshLambertMaterial({ color: cover ? 0x492462 : 0xffe1a5 }),
-      );
-      mesh.position.set(0, cover ? -0.009 : 0, side * 0.036);
-      leaf.add(mesh);
-    }
-    leaf.rotation.x = -side * 0.18;
-    book.add(leaf);
-  }
-  book.rotation.z = 0.55;
+  const book = new SpellBookModel();
   g.userData.book = book;
   g.add(book);
   for (const p of kit ?? []) {
@@ -229,7 +216,9 @@ export function placeHeld(obj: THREE.Object3D, root: THREE.Object3D) {
   obj.position.copy(HELD_OFFSET);
   if (obj.userData.book) {
     obj.position.x *= -1;
-    obj.userData.book.position.z = -2 * HELD_OFFSET.x;
+    obj.userData.book.position.set(0, 0, -2 * HELD_OFFSET.x);
+    obj.userData.book.rotation.set(0, 0, 0.55);
+    obj.userData.book.scale.setScalar(1);
   }
   obj.position.applyAxisAngle(UP, root.rotation.y).add(root.position);
   obj.rotation.set(0, root.rotation.y - Math.PI / 2, 0);

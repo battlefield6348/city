@@ -49,3 +49,5 @@ S229 畫符施法的純函式核心（不碰 Three.js 物件、不碰 DOM），�
 - S250 repulse 斥力波：右鍵畫 W，放開右鍵後按住左鍵蓄力，放開左鍵施放，同步封包省略筆畫，4 秒滿蓄力，半徑從 2 到最遠城角，耗魔 3%～50%。pushVector 傳入零方向以中心向外推。建築直接 topple，地面痕跡按半徑區分。
 
 - S250 黑洞與旋風：魔杖 castOf 只將向內螺旋映射為 blackHole，向外為 none，往下畫 S 才放旋風（沿用封包代號 spiral）。手勢實驗室的 recognize 仍辨識兩個方向的螺旋。黑洞使用 pixelfx 的 shadow/black-hole，15 FPS、60 格。
+
+- S250 黑洞：implode 封包尾端為中心三座標，blackHole 地面痕跡附本輪開始後的秒數。ruinModel.suctionMatrix 讓建築、樹木、燈籠、蠟燭及貓頭鷹繞中心移動並縮小。
