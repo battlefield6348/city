@@ -5,7 +5,7 @@ import { applyTreeRuin, pieceMatrix, ruinMatrix, RuinView } from './ruinModel';
 import { breaksLantern, BURN_SECONDS, CHIP_HP, cutHeight, MAX_CUTS, waveSpeed, fells, markKey, MARK_KINDS, MAX_MARKS, nextRuin, overrides, packRuins, parseRuins, planeOf, ruinEpoch, ruinSeconds, slashHits, slashOf, standing, type CutPlane, type Ruin, type RuinMark, type RuinStyle } from './spells/ruin'; // S229 魔杖
 import { GuardianCharge } from './guardianCharge'; // 召喚守護靈的衝鋒
 import { isWraith, RED_STARS, WRAITH_DRAIN, WRAITH_DRAIN_R, WRAITH_HURT, WRAITH_KILLS, WRAITH_SOFT, WraithSwarm } from './shadowWraith'; // 擊破 50 名後的噬光幽影
-import { castOf, vortexStep, TORNADO_RANGE, isRepulse, repulsePower, spellCost, COOLDOWN, HEAL_AMOUNT, SHIELD_CENTER_Y, shieldEntry, spellDamage, MANA_MAX, MANA_IDLE, MANA_REFILL, BARRAGE_TICK, BARRAGE_RANGE, BARRAGE_DAMAGE, BARRAGE_FLUSH, BARRAGE_PER_TICK, barrageBeams, shieldCost, inkStep, inReach, isSelfSpell, MAX_SPELLS, slashRange, cityReach, packSpell, PUSH_SECONDS as SPELL_PUSH, pushDist, pushVector, spellRadius, SPELLS, spellSize, STUN_SECONDS as SPELL_STUN, type SpellKind, type SpellShot } from './spells/wandSpell';
+import { castOf, vortexStep, TORNADO_RANGE, repulsePower, spellCost, COOLDOWN, HEAL_AMOUNT, SHIELD_CENTER_Y, shieldEntry, spellDamage, MANA_MAX, MANA_IDLE, MANA_REFILL, BARRAGE_TICK, BARRAGE_RANGE, BARRAGE_DAMAGE, BARRAGE_FLUSH, BARRAGE_PER_TICK, barrageBeams, shieldCost, inkStep, inReach, isSelfSpell, MAX_SPELLS, slashRange, cityReach, packSpell, PUSH_SECONDS as SPELL_PUSH, pushDist, pushVector, spellRadius, SPELLS, spellSize, STUN_SECONDS as SPELL_STUN, type SpellKind, type SpellShot } from './spells/wandSpell';
 import { GUARD_BOLT, GUARD_CAST_INTERVAL, GUARD_HIT_RADIUS, GUARD_PORTAL_SECONDS, GUARD_SPAWN_EVERY, MUSOU_CHARGE, MUSOU_OWL_DAMAGE, MUSOU_OWL_INTERVAL, MUSOU_OWL_RANGE, MUSOU_SECONDS, guardHitChance, guardsFor, guardSpawnSpot } from './magicGuards'; // S229 魔法衛兵
 import type { Point as InkPoint } from './spells/recognizer';
 import {IncidentOcclusion} from './hop/incidentOcclusion';
@@ -2293,7 +2293,7 @@ export class CityScene {
   private musouCharge = 0;
   private musouUntil = 0;
   private musouSeconds = 0;
-  private ink: { pts: InkPoint[]; pen: InkPoint; at: number; lastMove?: number } | null = null;
+  private ink: { pts: InkPoint[]; pen: InkPoint; at: number } | null = null;
   private loaded: { kind: SpellKind; stroke: InkPoint[]; power: number; seconds: number; pts: InkPoint[]; w: number; h: number } | null = null; // 畫好、等左鍵發射的（pts 是當時 w×h 畫面上的座標）
   private spellReadyAt: Partial<Record<SpellKind, number>> = {}; // 有冷卻的招式（COOLDOWN）可以再放的時間（performance 秒）
   private shield: { until: number; r: number; follow: () => THREE.Vector3 } | null = null; // 自己的絕對防禦（盾牌，S229）
@@ -11977,16 +11977,11 @@ export class CityScene {
     this.ink = null;
     this.spellInk?.show(false);
     if (!this.wheel && !this.summonWheel && !this.pingWheel) this.look.enabled = true;
-    if (this.repulseAt !== null) return this.endRepulse(cast);
     if (!cast || !this.wandReady()) return;
     const { w, h } = this.spellInk!.size();
     const seconds = (performance.now() - ink.at) / 1000;
     const c = { ...castOf(ink.pts, h), seconds };
     if (c.kind === 'tap') return;
-    if (c.kind === 'repulse') {
-      this.repulseAt = performance.now() / 1000;
-      return this.endRepulse(true);
-    }
     if (isSelfSpell(c.kind)) return this.castSelf(c.kind, c.power); // 治癒、傳送、護盾、召喚：不發射，在自己身上生效
     // 斬擊：把刀痕中點移到準心（筆從準心開始畫，不移的話整刀會偏在一邊），角度、長度照畫的
     const [a, b] = [ink.pts[0]!, ink.pts[ink.pts.length - 1]!];
@@ -11999,6 +11994,7 @@ export class CityScene {
 
   private dropLoaded() {
     if (!this.loaded) return;
+    this.endRepulse();
     this.loaded = null;
     this.spellInk?.show(false);
     this.events.spellLoaded?.(null);
@@ -12007,6 +12003,12 @@ export class CityScene {
   // 左鍵：把畫好的照現在的準心發射；光痕從畫面上那個位置飛出去，斬擊切的就是畫面上那一刀（掃把上從魔杖發射）
   private fireLoaded() {
     const c = this.loaded!;
+    if (c.kind === 'repulse') {
+      this.firing = false;
+      this.repulseAt = performance.now() / 1000;
+      this.events.charge?.(0);
+      return;
+    }
     if (!this.payMana(c.kind, c.power)) return; // 魔力不足：畫好的留著，回夠了再按左鍵
     this.dropLoaded();
     if (c.kind === 'slash') return this.castSlash(c.pts, c.stroke, c.power, c.w, c.h);
@@ -12032,6 +12034,7 @@ export class CityScene {
     this.repulseAt = null;
     this.events.charge?.(null);
     if (!release || !this.wandReady() || !this.payMana('repulse', power)) return;
+    this.dropLoaded();
     const pos = this.magicFeet();
     const at = new THREE.Vector3(pos.x, pos.y, pos.z);
     this.spellFx ??= new SpellFx(this.scene, this.glowMap);
@@ -12165,13 +12168,8 @@ export class CityScene {
   private updateMagic(dt: number) {
     if (!cityRuntime.theme.wand) return;
     const now = performance.now() / 1000;
-    const ink = this.ink;
-    if (ink?.lastMove !== undefined && now - ink.lastMove >= 0.2) {
-      ink.lastMove = undefined;
-      if (isRepulse(ink.pts)) this.repulseAt = now;
-    }
     if (this.repulseAt !== null) {
-      if (!this.wandReady()) this.endInk(false);
+      if (!this.wandReady()) this.dropLoaded();
       else {
         const power = repulsePower(now - this.repulseAt);
         this.events.charge?.(power);
@@ -22199,11 +22197,9 @@ export class CityScene {
   // 選盤開著時累計滑鼠移動（游標鎖著時 PointerLockControls 已停，鏡頭不轉）
   private onWheelMove = (e: MouseEvent) => {
     const ink = this.ink; // S229 畫符：游標鎖著，累加位移當畫筆
-    if (ink && this.spellInk && this.repulseAt === null) {
+    if (ink && this.spellInk) {
       const { w, h } = this.spellInk.size();
-      const count = ink.pts.length;
       inkStep(ink.pts, e.movementX, e.movementY, w, h, ink.pen);
-      if (ink.pts.length !== count) ink.lastMove = performance.now() / 1000;
       this.spellInk.draw(ink.pts);
     }
     const pw = this.pingWheel;
@@ -26854,7 +26850,11 @@ export class CityScene {
 
   // 左鍵按下就出手（拳頭、開槍；步槍按著連發），右鍵按著開狙擊鏡（setScope 會檢查手上是不是狙擊槍）（S35）
   private aimButton(button: number, down: boolean) {
-    if (down && this.repulseAt !== null) return;
+    if (this.repulseAt !== null) {
+      if (button === 0 && !down) this.endRepulse(true);
+      if (button === 2 && down) this.dropLoaded();
+      return;
+    }
     // S202 拿著噴壺：左鍵噴水、右鍵噴肥皂（不開槍、不開狙擊鏡）
     if (this.sprayHeld && (button === 0 || button === 2)) {
       const kind = button === 0 ? 'water' : 'soap';

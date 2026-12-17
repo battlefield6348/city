@@ -172,7 +172,7 @@ function isPush(points: Point[]) {
 }
 
 // W 的兩個谷底和中央折點。只用於魔杖，避免改變手勢實驗室的辨識結果。
-export function isRepulse(points: Point[]) {
+function isRepulse(points: Point[]) {
   if (isTap(points)) return false;
   const [a, b, c, d, e] = resample(points, 5) as [Point, Point, Point, Point, Point];
   const width = e.x - a.x;
