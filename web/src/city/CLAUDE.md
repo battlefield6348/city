@@ -821,4 +821,4 @@
 
 - S250 魔法城續修：左右手共用 cityHeldModel 的持物群組，左杖右書。CityView 用滑鼠滾輪翻閱 spells/spellBook.ts，畫盾牌切換防禦，受擊走 absorb 按傷害扣魔。
 
-- S250 斥力波：魔法城鎖定游標後按住 J，用 charge 事件顯示蓄力，放開時 endRepulse 施放。stopAiming 中斷取消。施法者判定建築，其他玩家收到 sp 以施法中心計算自身推力。
+- S250 斥力波：魔法城鎖定游標後按住右鍵畫 W，停筆後繼續按住集氣，用 charge 事件顯示蓄力，放開時 endRepulse 施放。stopAiming 中斷取消。施法者判定建築，其他玩家收到 sp 以施法中心計算自身推力。

@@ -1,6 +1,6 @@
 // S229 魔杖施法：畫筆累加、施法種類、招式參數、星星分配目標、同步封包。純函式，不碰 Three.js 與 DOM。
 // 場景（CityScene）只做接線：按住右鍵把滑鼠位移丟進 inkStep，放開用 castOf 決定是哪一招、按左鍵發射，打中後照 SPELLS 的參數做效果。
-import { isTap, recognize, type Point, type SpellShape } from './recognizer';
+import { isTap, recognize, resample, type Point, type SpellShape } from './recognizer';
 import { decodeStroke, encodeStroke, normalizeStroke } from './strokeShape';
 
 /** 放出去的種類：點一下的光彈、認得的圖形、認不出來的（照原形狀飛、只有基本傷害）。 */
@@ -170,9 +170,20 @@ function isPush(points: Point[]) {
   });
 }
 
+// W 的兩個谷底和中央折點。只用於魔杖，避免改變手勢實驗室的辨識結果。
+export function isRepulse(points: Point[]) {
+  if (isTap(points)) return false;
+  const [a, b, c, d, e] = resample(points, 5) as [Point, Point, Point, Point, Point];
+  const width = e.x - a.x;
+  const depth = Math.min(b.y, d.y) - Math.max(a.y, e.y);
+  if (depth < 12 || depth < Math.abs(width) * 0.25 || depth > Math.abs(width) * 1.5) return false;
+  if (Math.min(b.y, d.y) - c.y < depth * 0.45 || Math.abs(a.y - e.y) > depth * 0.5) return false;
+  return [b, c, d].every((p, i) => Math.abs((p.x - a.x) / width - (i + 1) / 4) < 0.17);
+}
+
 export function castOf(points: Point[], screenH = 800): { kind: SpellKind; stroke: Point[]; power: number } {
   if (isTap(points)) return { kind: 'tap', stroke: [], power: 0 };
-  const shape = isPush(points) ? 'push' : recognize(points).shape;
+  const shape = isRepulse(points) ? 'repulse' : isPush(points) ? 'push' : recognize(points).shape;
   const kind: SpellKind = shape === 'push' ? 'line' : shape === 'line' ? 'slash' : shape ?? 'none';
   return { kind, stroke: noStroke(kind) ? [] : normalizeStroke(points), power: Math.round(powerOf(points, screenH) * 100) / 100 }; // 跟同步的精度一樣，兩邊算出同一個範圍
 }

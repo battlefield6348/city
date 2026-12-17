@@ -5,7 +5,7 @@ import { applyTreeRuin, pieceMatrix, ruinMatrix, RuinView } from './ruinModel';
 import { breaksLantern, BURN_SECONDS, CHIP_HP, cutHeight, MAX_CUTS, waveSpeed, fells, markKey, MARK_KINDS, MAX_MARKS, nextRuin, overrides, packRuins, parseRuins, planeOf, ruinEpoch, ruinSeconds, slashHits, slashOf, standing, type CutPlane, type Ruin, type RuinMark, type RuinStyle } from './spells/ruin'; // S229 魔杖
 import { GuardianCharge } from './guardianCharge'; // 召喚守護靈的衝鋒
 import { isWraith, RED_STARS, WRAITH_DRAIN, WRAITH_DRAIN_R, WRAITH_HURT, WRAITH_KILLS, WRAITH_SOFT, WraithSwarm } from './shadowWraith'; // 擊破 50 名後的噬光幽影
-import { castOf, repulsePower, spellCost, COOLDOWN, HEAL_AMOUNT, SHIELD_CENTER_Y, shieldEntry, spellDamage, MANA_MAX, MANA_IDLE, MANA_REFILL, BARRAGE_TICK, BARRAGE_RANGE, BARRAGE_DAMAGE, BARRAGE_FLUSH, BARRAGE_PER_TICK, barrageBeams, shieldCost, inkStep, inReach, isSelfSpell, MAX_SPELLS, slashRange, cityReach, packSpell, PUSH_SECONDS as SPELL_PUSH, pushDist, pushVector, spellRadius, SPELLS, spellSize, STUN_SECONDS as SPELL_STUN, type SpellKind, type SpellShot } from './spells/wandSpell';
+import { castOf, isRepulse, repulsePower, spellCost, COOLDOWN, HEAL_AMOUNT, SHIELD_CENTER_Y, shieldEntry, spellDamage, MANA_MAX, MANA_IDLE, MANA_REFILL, BARRAGE_TICK, BARRAGE_RANGE, BARRAGE_DAMAGE, BARRAGE_FLUSH, BARRAGE_PER_TICK, barrageBeams, shieldCost, inkStep, inReach, isSelfSpell, MAX_SPELLS, slashRange, cityReach, packSpell, PUSH_SECONDS as SPELL_PUSH, pushDist, pushVector, spellRadius, SPELLS, spellSize, STUN_SECONDS as SPELL_STUN, type SpellKind, type SpellShot } from './spells/wandSpell';
 import { GUARD_BOLT, GUARD_CAST_INTERVAL, GUARD_HIT_RADIUS, GUARD_PORTAL_SECONDS, GUARD_SPAWN_EVERY, MUSOU_CHARGE, MUSOU_OWL_DAMAGE, MUSOU_OWL_INTERVAL, MUSOU_OWL_RANGE, MUSOU_SECONDS, guardHitChance, guardsFor, guardSpawnSpot } from './magicGuards'; // S229 魔法衛兵
 import type { Point as InkPoint } from './spells/recognizer';
 import {IncidentOcclusion} from './hop/incidentOcclusion';
@@ -2293,7 +2293,7 @@ export class CityScene {
   private musouCharge = 0;
   private musouUntil = 0;
   private musouSeconds = 0;
-  private ink: { pts: InkPoint[]; pen: InkPoint; at: number } | null = null;
+  private ink: { pts: InkPoint[]; pen: InkPoint; at: number; lastMove?: number } | null = null;
   private loaded: { kind: SpellKind; stroke: InkPoint[]; power: number; seconds: number; pts: InkPoint[]; w: number; h: number } | null = null; // 畫好、等左鍵發射的（pts 是當時 w×h 畫面上的座標）
   private spellReadyAt: Partial<Record<SpellKind, number>> = {}; // 有冷卻的招式（COOLDOWN）可以再放的時間（performance 秒）
   private shield: { until: number; r: number; follow: () => THREE.Vector3 } | null = null; // 自己的絕對防禦（盾牌，S229）
@@ -11977,11 +11977,16 @@ export class CityScene {
     this.ink = null;
     this.spellInk?.show(false);
     if (!this.wheel && !this.summonWheel && !this.pingWheel) this.look.enabled = true;
+    if (this.repulseAt !== null) return this.endRepulse(cast);
     if (!cast || !this.wandReady()) return;
     const { w, h } = this.spellInk!.size();
     const seconds = (performance.now() - ink.at) / 1000;
     const c = { ...castOf(ink.pts, h), seconds };
     if (c.kind === 'tap') return;
+    if (c.kind === 'repulse') {
+      this.repulseAt = performance.now() / 1000;
+      return this.endRepulse(true);
+    }
     if (isSelfSpell(c.kind)) return this.castSelf(c.kind, c.power); // 治癒、傳送、護盾、召喚：不發射，在自己身上生效
     // 斬擊：把刀痕中點移到準心（筆從準心開始畫，不移的話整刀會偏在一邊），角度、長度照畫的
     const [a, b] = [ink.pts[0]!, ink.pts[ink.pts.length - 1]!];
@@ -12160,8 +12165,13 @@ export class CityScene {
   private updateMagic(dt: number) {
     if (!cityRuntime.theme.wand) return;
     const now = performance.now() / 1000;
+    const ink = this.ink;
+    if (ink?.lastMove !== undefined && now - ink.lastMove >= 0.2) {
+      ink.lastMove = undefined;
+      if (isRepulse(ink.pts)) this.repulseAt = now;
+    }
     if (this.repulseAt !== null) {
-      if (!this.wandReady()) this.endRepulse();
+      if (!this.wandReady()) this.endInk(false);
       else {
         const power = repulsePower(now - this.repulseAt);
         this.events.charge?.(power);
@@ -22000,11 +22010,6 @@ export class CityScene {
     if (e.code === 'KeyQ') { this.exitPilotUfo(); this.exitWalk(); }
     // 死掉期間只能 Q 回俯瞰
     else if (this.dead !== null) return;
-    else if (e.code === 'KeyJ' && !e.repeat && !this.ink && !this.firing && this.wandReady()) {
-      this.dropLoaded();
-      this.repulseAt = performance.now() / 1000;
-      this.events.charge?.(0);
-    }
     // 飛行中不切：飛行目的地是起飛時照視角算好的，落地會跳一下
     else if (e.code === 'KeyV' && !this.flight) {
       if (this.seaCombat?.active) { this.seaCombat.farView = !this.seaCombat.farView; return; }
@@ -22101,7 +22106,6 @@ export class CityScene {
   }
 
   private onKeyUp = (e: KeyboardEvent) => {
-    if (e.code === 'KeyJ') this.endRepulse(true);
     if (e.code === 'Space') this.cbSpaceAt = null;
     if (this.arcadeCamera) return;
     updateShiftKeys(this.keys, e, false);
@@ -22151,9 +22155,11 @@ export class CityScene {
   // 選盤開著時累計滑鼠移動（游標鎖著時 PointerLockControls 已停，鏡頭不轉）
   private onWheelMove = (e: MouseEvent) => {
     const ink = this.ink; // S229 畫符：游標鎖著，累加位移當畫筆
-    if (ink && this.spellInk) {
+    if (ink && this.spellInk && this.repulseAt === null) {
       const { w, h } = this.spellInk.size();
+      const count = ink.pts.length;
       inkStep(ink.pts, e.movementX, e.movementY, w, h, ink.pen);
+      if (ink.pts.length !== count) ink.lastMove = performance.now() / 1000;
       this.spellInk.draw(ink.pts);
     }
     const pw = this.pingWheel;
@@ -22223,7 +22229,6 @@ export class CityScene {
 
   // 停止連發、關狙擊鏡與選盤（失焦、暫停、回俯瞰、死掉、游標被放開）
   private stopAiming() {
-    this.endRepulse();
     this.endInk(false); // S229 畫到一半被打斷：收掉不施法
     this.cancelGrenade();
     this.firing = false;
