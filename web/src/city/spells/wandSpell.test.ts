@@ -156,6 +156,24 @@ describe('魔法傷害（畫越大越久越痛）', () => {
   });
 });
 
+describe('施放扣魔力', () => {
+  it('範圍越大扣越多，滿魔力一定放得出整座城', async () => {
+    const { spellCost, SPELL_COST_MIN, SPELL_COST_MAX, HEAL_COST_MAX, MANA_MAX } = await import('./wandSpell');
+    for (const kind of ['line', 'circle', 'zigzag', 'triangle', 'diamond', 'spiral', 'slash'] as const) {
+      expect(spellCost(kind, 0)).toBe(SPELL_COST_MIN);
+      expect(spellCost(kind, 0.6)).toBeGreaterThan(spellCost(kind, 0.3));
+      expect(spellCost(kind, 1)).toBe(SPELL_COST_MAX);
+    }
+    expect(SPELL_COST_MAX).toBeLessThanOrEqual(MANA_MAX);
+    expect(spellCost('heart', 1)).toBe(HEAL_COST_MAX);
+  });
+  it('沒有範圍的扣最少；光彈、變回、護盾、轟炸、傳送施放時不扣', async () => {
+    const { spellCost, SPELL_COST_MIN } = await import('./wandSpell');
+    for (const kind of ['none', 'cee'] as const) expect(spellCost(kind, 1)).toBe(SPELL_COST_MIN);
+    for (const kind of ['tap', 'uncee', 'shield', 'star', 'infinity'] as const) expect(spellCost(kind, 1)).toBe(0);
+  });
+});
+
 describe('魔力與星光轟炸', () => {
   it('每輪一個目標 1～3 道、擋下照傷害扣', async () => {
     const { barrageBeams, BARRAGE_MAX_BEAMS, shieldCost } = await import('./wandSpell');

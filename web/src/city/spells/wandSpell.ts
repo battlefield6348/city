@@ -127,6 +127,19 @@ export function spellRadius(kind: SpellKind, power: number, full = 0): number {
   const r = RADIUS[kind];
   return r ? lerp(r[0], CITY_WIDE.includes(kind) ? Math.max(r[1], full) : r[1], Math.min(1, Math.max(0, power))) : 0;
 }
+/**
+ * 施放畫出來的招式扣多少魔力（MANA_MAX 1000）：範圍越大扣越多，攻擊招式與斬擊 SPELL_COST_MIN～SPELL_COST_MAX（整座城）、
+ * 治癒範圍小，最多 HEAL_COST_MAX；光痕、變身沒有範圍，扣最少。
+ * 光彈、變回不扣；護盾、轟炸開著時另外扣（shieldCost、每道光束），傳送還沒有效果，都不在這裡扣。
+ */
+export const SPELL_COST_MIN = 30;
+export const SPELL_COST_MAX = 500;
+export const HEAL_COST_MAX = 150;
+export function spellCost(kind: SpellKind, power: number): number {
+  if (kind === 'tap' || (isSelfSpell(kind) && kind !== 'heart')) return 0;
+  const max = kind === 'heart' ? HEAL_COST_MAX : kind === 'slash' || CITY_WIDE.includes(kind) ? SPELL_COST_MAX : SPELL_COST_MIN;
+  return Math.round(lerp(SPELL_COST_MIN, max, Math.min(1, Math.max(0, power))));
+}
 /** 直線推多遠：威力 0～1 對應 1.4～3。 */
 export const pushDist = (power: number) => lerp(1.4, 3, Math.min(1, Math.max(0, power)));
 

@@ -5,7 +5,7 @@ import { applyTreeRuin, pieceMatrix, ruinMatrix, RuinView } from './ruinModel';
 import { breaksLantern, BURN_SECONDS, CHIP_HP, cutHeight, MAX_CUTS, waveSpeed, fells, markKey, MARK_KINDS, MAX_MARKS, nextRuin, overrides, packRuins, parseRuins, planeOf, ruinEpoch, ruinSeconds, slashHits, slashOf, standing, type CutPlane, type Ruin, type RuinMark, type RuinStyle } from './spells/ruin'; // S229 魔杖
 import { GuardianCharge } from './guardianCharge'; // 召喚守護靈的衝鋒
 import { isWraith, RED_STARS, WRAITH_DRAIN, WRAITH_DRAIN_R, WRAITH_HURT, WRAITH_KILLS, WRAITH_SOFT, WraithSwarm } from './shadowWraith'; // 擊破 50 名後的噬光幽影
-import { castOf, COOLDOWN, HEAL_AMOUNT, SHIELD_CENTER_Y, shieldEntry, spellDamage, MANA_MAX, MANA_IDLE, MANA_REFILL, BARRAGE_TICK, BARRAGE_RANGE, BARRAGE_DAMAGE, BARRAGE_FLUSH, BARRAGE_PER_TICK, barrageBeams, shieldCost, inkStep, inReach, isSelfSpell, MAX_SPELLS, slashRange, cityReach, packSpell, PUSH_SECONDS as SPELL_PUSH, pushDist, pushVector, spellRadius, SPELLS, spellSize, STUN_SECONDS as SPELL_STUN, type SpellKind, type SpellShot } from './spells/wandSpell';
+import { castOf, spellCost, COOLDOWN, HEAL_AMOUNT, SHIELD_CENTER_Y, shieldEntry, spellDamage, MANA_MAX, MANA_IDLE, MANA_REFILL, BARRAGE_TICK, BARRAGE_RANGE, BARRAGE_DAMAGE, BARRAGE_FLUSH, BARRAGE_PER_TICK, barrageBeams, shieldCost, inkStep, inReach, isSelfSpell, MAX_SPELLS, slashRange, cityReach, packSpell, PUSH_SECONDS as SPELL_PUSH, pushDist, pushVector, spellRadius, SPELLS, spellSize, STUN_SECONDS as SPELL_STUN, type SpellKind, type SpellShot } from './spells/wandSpell';
 import { GUARD_BOLT, GUARD_CAST_INTERVAL, GUARD_HIT_RADIUS, GUARD_PORTAL_SECONDS, GUARD_SPAWN_EVERY, MUSOU_CHARGE, MUSOU_OWL_DAMAGE, MUSOU_OWL_INTERVAL, MUSOU_OWL_RANGE, MUSOU_SECONDS, guardHitChance, guardsFor, guardSpawnSpot } from './magicGuards'; // S229 魔法衛兵
 import type { Point as InkPoint } from './spells/recognizer';
 import {IncidentOcclusion} from './hop/incidentOcclusion';
@@ -12002,6 +12002,7 @@ export class CityScene {
   // 左鍵：把畫好的照現在的準心發射；光痕從畫面上那個位置飛出去，斬擊切的就是畫面上那一刀（掃把上從魔杖發射）
   private fireLoaded() {
     const c = this.loaded!;
+    if (!this.payMana(c.kind, c.power)) return; // 魔力不足：畫好的留著，回夠了再按左鍵
     this.dropLoaded();
     if (c.kind === 'slash') return this.castSlash(c.pts, c.stroke, c.power, c.w, c.h);
     let start: THREE.Vector3 | null = null;
@@ -12030,6 +12031,7 @@ export class CityScene {
       this.events.spell?.(kind, Math.ceil(ready - now));
       return;
     }
+    if (!this.payMana(kind, power)) return;
     const cool = COOLDOWN[kind];
     if (cool) this.spellReadyAt[kind] = now + cool;
     this.mySpells.push(packSpell(kind, at, at, [], power));
@@ -12081,6 +12083,17 @@ export class CityScene {
   private absorb(damage: number) {
     if (!this.shielded()) return false;
     this.spendMana(shieldCost(damage));
+    return true;
+  }
+  // 施放扣魔力（spellCost，範圍越大越多）：不夠就不扣、提示需要多少，回 false
+  private payMana(kind: SpellKind, power: number) {
+    const cost = spellCost(kind, power);
+    if (!cost) return true;
+    if (this.mana < cost) {
+      this.events.spell?.(kind, 0, Math.ceil(cost / 10));
+      return false;
+    }
+    this.spendMana(cost);
     return true;
   }
   private spendMana(n: number) {

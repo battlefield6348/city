@@ -716,7 +716,11 @@ function onGuardKills(total: number) {
 onBeforeUnmount(() => clearTimeout(killMilestoneTimer));
 let healTimer: ReturnType<typeof setInterval> | null = null;
 const mana = ref({ pct: 100, shield: false, barrage: false }); // 魔法城魔力（S229）
-function onSpell(kind: SpellKind, left: number) {
+function onSpell(kind: SpellKind, left: number, needMana = 0) {
+  if (needMana) {
+    spellCast.value = { n: (spellCast.value?.n ?? 0) + 1, text: `魔力不足，${SPELLS[kind].label}需要 ${needMana}%`, cool: true };
+    return;
+  }
   const label = kind === 'tap' ? '' : left > 0 ? `${SPELLS[kind].label}冷卻中 ${left} 秒` : SPELLS[kind].label;
   if (label) spellCast.value = { n: (spellCast.value?.n ?? 0) + 1, text: label, cool: left > 0 };
   if (kind === 'heart' && left === 0) healUntil.value = Date.now() + (COOLDOWN.heart ?? 0) * 1000;
