@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
-import { castOf } from './wandSpell';
-import { BURN_SECONDS, cutHeight, fells, nextRuin, overrides, packRuins, parseRuins, planeOf, RESTORE_SECONDS, ruinEpoch, ruinSeconds, ruinShape, RUIN_STYLES, slashHits, slashOf, standing, type Ruin, type RuinMark } from './ruin';
+import { castOf, cityReach, packSpell, parseSpells, pushDist, pushVector, repulsePower, spellCost, spellRadius } from './wandSpell';
+import { BURN_SECONDS, cutHeight, fells, markKey, nextRuin, overrides, packRuins, parseRuins, planeOf, RESTORE_SECONDS, ruinEpoch, ruinSeconds, ruinShape, RUIN_STYLES, slashHits, slashOf, standing, type Ruin, type RuinMark } from './ruin';
 
 const unit = (x: number, y: number, z: number) => { const l = Math.hypot(x, y, z); return { x: x / l, y: y / l, z: z / l }; };
 
@@ -74,5 +74,28 @@ describe('同步與復原', () => {
     expect(overrides({ ...ruin, style: 'lean' }, { ...ruin, style: 'bolt' })).toBe(false);
     expect(fells(mark, 1, 3)).toBe(true);
     expect(fells({ ...mark, kind: 'diamond' }, 1, 2)).toBe(false);
+  });
+});
+
+describe('斥力波', () => {
+  it('四秒滿蓄力，從邊角也能震到對角，範圍與消耗隨時間增加', () => {
+    const at = { x: 40, y: 0, z: 30 };
+    const full = cityReach({ width: 80, depth: 60 }, at, 1);
+    const powers = [0, 2, 3.99, 4, 8].map(repulsePower);
+    expect(powers).toEqual([0, 0.5, 0.99, 1, 1]);
+    expect(powers.map(p => spellRadius('repulse', p, full))).toEqual([2, 51, 99.02, 100, 100]);
+    expect(powers.map(p => spellCost('repulse', p))).toEqual([30, 265, 495, 500, 500]);
+    const sp = [packSpell('repulse', at, at, [], 1)];
+    expect(parseSpells({ sp })).toEqual([{ kind: 'repulse', from: at, to: at, stroke: [], power: 1 }]);
+  });
+
+  it('向兩側推開、一次推倒整棟，同地點大招仍會擴大破壞範圍', () => {
+    const at = { x: 0, y: 0, z: 0 };
+    for (const x of [-1, 1]) expect(pushVector(at, at, { x, z: 0 }, pushDist(1, true)).x).toBe(12 * x);
+    expect(nextRuin('repulse', null)).toBe('topple');
+    const mark: RuinMark = { ...at, kind: 'repulse', r: 10, dir: 0 };
+    expect(markKey(mark)).not.toBe(markKey({ ...mark, r: 2 }));
+    expect(fells(mark, 8, 0)).toBe(true);
+    expect(parseRuins(packRuins(0, [], [mark]), 1, () => true)?.marks).toEqual([mark]);
   });
 });

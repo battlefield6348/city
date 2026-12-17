@@ -4,6 +4,7 @@ import type { SpellKind } from './wandSpell';
 export const spellBook: { kind: SpellKind; hint: string; points: Point[] }[] = [
   { kind: 'slash', hint: '任意方向劃直線', points: [{ x: 0, y: 200 }, { x: 100, y: 100 }, { x: 200, y: 0 }] },
   { kind: 'line', hint: '左上往右，再折回左下', points: [{ x: 0, y: 0 }, { x: 160, y: 100 }, { x: 0, y: 200 }] },
+  { kind: 'repulse', hint: '按住 J 蓄力，放開震倒四周建築', points: [] },
   { kind: 'shield', hint: '底部畫尖，再畫一次關閉', points: shieldStroke(0, 1) },
   { kind: 'circle', hint: '繞一圈回到起點', points: circleStroke(0, 1) },
   { kind: 'zigzag', hint: '一筆寫出 Z', points: zigzagStroke(false, false) },

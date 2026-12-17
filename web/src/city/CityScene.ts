@@ -5,7 +5,7 @@ import { applyTreeRuin, pieceMatrix, ruinMatrix, RuinView } from './ruinModel';
 import { breaksLantern, BURN_SECONDS, CHIP_HP, cutHeight, MAX_CUTS, waveSpeed, fells, markKey, MARK_KINDS, MAX_MARKS, nextRuin, overrides, packRuins, parseRuins, planeOf, ruinEpoch, ruinSeconds, slashHits, slashOf, standing, type CutPlane, type Ruin, type RuinMark, type RuinStyle } from './spells/ruin'; // S229 魔杖
 import { GuardianCharge } from './guardianCharge'; // 召喚守護靈的衝鋒
 import { isWraith, RED_STARS, WRAITH_DRAIN, WRAITH_DRAIN_R, WRAITH_HURT, WRAITH_KILLS, WRAITH_SOFT, WraithSwarm } from './shadowWraith'; // 擊破 50 名後的噬光幽影
-import { castOf, spellCost, COOLDOWN, HEAL_AMOUNT, SHIELD_CENTER_Y, shieldEntry, spellDamage, MANA_MAX, MANA_IDLE, MANA_REFILL, BARRAGE_TICK, BARRAGE_RANGE, BARRAGE_DAMAGE, BARRAGE_FLUSH, BARRAGE_PER_TICK, barrageBeams, shieldCost, inkStep, inReach, isSelfSpell, MAX_SPELLS, slashRange, cityReach, packSpell, PUSH_SECONDS as SPELL_PUSH, pushDist, pushVector, spellRadius, SPELLS, spellSize, STUN_SECONDS as SPELL_STUN, type SpellKind, type SpellShot } from './spells/wandSpell';
+import { castOf, repulsePower, spellCost, COOLDOWN, HEAL_AMOUNT, SHIELD_CENTER_Y, shieldEntry, spellDamage, MANA_MAX, MANA_IDLE, MANA_REFILL, BARRAGE_TICK, BARRAGE_RANGE, BARRAGE_DAMAGE, BARRAGE_FLUSH, BARRAGE_PER_TICK, barrageBeams, shieldCost, inkStep, inReach, isSelfSpell, MAX_SPELLS, slashRange, cityReach, packSpell, PUSH_SECONDS as SPELL_PUSH, pushDist, pushVector, spellRadius, SPELLS, spellSize, STUN_SECONDS as SPELL_STUN, type SpellKind, type SpellShot } from './spells/wandSpell';
 import { GUARD_BOLT, GUARD_CAST_INTERVAL, GUARD_HIT_RADIUS, GUARD_PORTAL_SECONDS, GUARD_SPAWN_EVERY, MUSOU_CHARGE, MUSOU_OWL_DAMAGE, MUSOU_OWL_INTERVAL, MUSOU_OWL_RANGE, MUSOU_SECONDS, guardHitChance, guardsFor, guardSpawnSpot } from './magicGuards'; // S229 魔法衛兵
 import type { Point as InkPoint } from './spells/recognizer';
 import {IncidentOcclusion} from './hop/incidentOcclusion';
@@ -12019,8 +12019,23 @@ export class CityScene {
     this.events.spell?.(c.kind, 0);
   }
 
-  // 在自己身上生效的招式（S229 九格圖）：愛心＝腳下治療光環（範圍照畫的大小，只補玩家：自己與範圍內的別人，別人由他自己收到 sp 時補）；
-  // 傳送、護盾、召喚貓頭鷹的效果還沒做，先只有光效與聲音（shortcut）。冷卻照 COOLDOWN，冷卻中冒一點小光、不生效
+  private repulseAt: number | null = null;
+
+  private endRepulse(release = false) {
+    if (this.repulseAt === null) return;
+    const power = repulsePower(performance.now() / 1000 - this.repulseAt);
+    this.repulseAt = null;
+    this.events.charge?.(null);
+    if (!release || !this.wandReady() || !this.payMana('repulse', power)) return;
+    const pos = this.magicFeet();
+    const at = new THREE.Vector3(pos.x, pos.y, pos.z);
+    this.spellFx ??= new SpellFx(this.scene, this.glowMap);
+    this.mySpells.push(packSpell('repulse', at, at, [], power));
+    this.spellEffect('repulse', at, new THREE.Vector3(), power);
+    this.events.spell?.('repulse', 0);
+  }
+
+  // 畫完直接在自己身上生效的招式。
   private castSelf(kind: SpellKind, power: number) {
     const fx = (this.spellFx ??= new SpellFx(this.scene, this.glowMap));
     const now = performance.now() / 1000;
@@ -12145,6 +12160,17 @@ export class CityScene {
   private updateMagic(dt: number) {
     if (!cityRuntime.theme.wand) return;
     const now = performance.now() / 1000;
+    if (this.repulseAt !== null) {
+      if (!this.wandReady()) this.endRepulse();
+      else {
+        const power = repulsePower(now - this.repulseAt);
+        this.events.charge?.(power);
+        if (Math.random() < dt * 8) {
+          const fx = (this.spellFx ??= new SpellFx(this.scene, this.glowMap));
+          fx.spark(this.magicFeet(), SPELLS.repulse.color, 6, 0.3, { spread: 0.4 + power, rise: 1 + power, life: 0.5 });
+        }
+      }
+    }
     if (!this.barrage && now - this.manaUsedAt > MANA_IDLE) this.mana = Math.min(MANA_MAX, this.mana + (MANA_MAX / MANA_REFILL) * dt);
     if (this.barrage && (this.dead !== null || this.mode !== 'walk')) this.barrage = null;
     const peerBarrage = [...this.peers].filter(([, p]) => ((p.state.magic ?? 0) & 2) !== 0);
@@ -12299,7 +12325,7 @@ export class CityScene {
 
   // 攻擊範圍：照畫的大小，畫滿就是整座城（S250）；自己與別人（ghostSpell）都用這個，算出來才一樣
   private reachOf(kind: SpellKind, power: number, at: { x: number; z: number }) {
-    return spellRadius(kind, power, this.layout ? cityReach(this.layout, at, power) : 0);
+    return spellRadius(kind, power, this.layout ? cityReach(this.layout, at, kind === 'repulse' ? 1 : power) : 0);
   }
   // 飛到終點時變幾倍大：跟著範圍長大，最大 10 單位
   private growOf(kind: SpellKind, power: number, at: { x: number; z: number }) {
@@ -12348,6 +12374,13 @@ export class CityScene {
     }
     fx.shock(at, r, color);
     fx.spark(at, color, Math.min(300, 30 + Math.round(r * 25)), Math.min(20, 2 + r * 1.5));
+    if (kind === 'repulse') {
+      fx.shock(at, r * 0.8, '#ffba72');
+      fx.shock(at, r * 0.55, '#ffffff');
+      playSpellSound('blast', gain);
+      this.shake = Math.max(this.shake, SHAKE * (1 + power) * gain);
+      return;
+    }
     const sound: Partial<Record<SpellKind, SpellSound>> = { line: 'push', circle: 'stun', diamond: 'stun', zigzag: 'bolt', triangle: 'blast', spiral: 'push' };
     playSpellSound(sound[kind] ?? 'zap', gain);
     this.shake = Math.max(this.shake, SHAKE * (kind === 'zigzag' || kind === 'triangle' ? 1 : 0.4) * gain);
@@ -12369,8 +12402,8 @@ export class CityScene {
       const t = (n.kind === 'res' ? this.residentTargets() : this.copTargets()).find((q) => q.id === n.id);
       return t ? { x: t.x, y: t.y, z: t.z } : null;
     };
-    if (kind === 'line') {
-      const dist = pushDist(power);
+    if (kind === 'line' || kind === 'repulse') {
+      const dist = pushDist(power, kind === 'repulse');
       for (const n of npcs) {
         if (!inReach(at, n, r)) continue;
         const v = pushVector(dir, at, n, dist);
@@ -12463,7 +12496,7 @@ export class CityScene {
         this.chips.set(b.key, n);
         if (n >= CHIP_HP) style = 'fall';
       }
-      if (style) this.setRuin(b.key, { style, dir: kind === 'line' || style === 'topple' ? push : Math.atan2(b.x - at.x, b.z - at.z), at: Date.now() / 1000 }, null, true);
+      if (style) this.setRuin(b.key, { style, dir: kind === 'line' || (style === 'topple' && kind !== 'repulse') ? push : Math.atan2(b.x - at.x, b.z - at.z), at: Date.now() / 1000 }, null, true);
     } });
     if (r > 0 && MARK_KINDS.includes(kind)) this.addRuinMark({ kind, x: at.x, y: at.y, z: at.z, r, dir: push });
   }
@@ -12671,12 +12704,27 @@ export class CityScene {
     this.events.spell?.('slash', 0);
   }
 
+  private pushPlayer(dir: THREE.Vector3, at: THREE.Vector3, power: number, radial: boolean) {
+    const dist = pushDist(power, radial);
+    const v = pushVector(dir, at, this.eye, dist);
+    const speed = Math.sqrt(2 * TUMBLE_FRICTION * dist);
+    this.tumble = { vx: (v.x / dist) * speed, vz: (v.z / dist) * speed };
+    this.shake = Math.max(this.shake, SHAKE);
+  }
+
   /** 別人放的魔法（S229，CityView 收到 sp）：照他的形狀、大小飛一份；打中後的畫面照畫，自己在範圍內就被推飛、定身、回血（傷害照他送的 hit）。 */
   ghostSpell(s: SpellShot, from = -1) {
     const fx = (this.spellFx ??= new SpellFx(this.scene, this.glowMap));
     const at = new THREE.Vector3(s.to.x, s.to.y, s.to.z);
     const r = this.reachOf(s.kind, s.power, at);
     const me = () => ({ x: this.eye.x, y: this.feet(), z: this.eye.z });
+    if (s.kind === 'repulse') {
+      this.spellVisual(s.kind, at, s.power);
+      if (this.canFight() && !this.shielded() && !this.tower && this.worldGeometry.walkArea && inReach(at, me(), r)) {
+        this.pushPlayer(new THREE.Vector3(), at, s.power, true);
+      }
+      return;
+    }
     if (isSelfSpell(s.kind)) { // 愛心治癒：在他腳下展開，我在範圍內就補（只補玩家，自己補自己）；其他自身招式只有光效
       if (s.kind === 'shield' && from >= 0) { // 他開了絕對防禦：泡泡跟著他、打向他的子彈在這邊也畫成被擋下
         const follow = () => { const p = this.peers.get(from); return p ? new THREE.Vector3(p.shown.x, this.world.groundAt(p.shown, p.state.level ?? undefined) + p.lift, p.shown.z) : null; };
@@ -12696,13 +12744,7 @@ export class CityScene {
     fx.cast(s.kind, s.stroke, s.from, s.to, () => {
       this.spellVisual(s.kind, at, s.power);
       if (!this.canFight() || this.shielded() || this.tower || !this.worldGeometry.walkArea) return;
-      if (s.kind === 'line' && inReach(at, me(), r)) {
-        const dist = pushDist(s.power);
-        const v = pushVector(dir, at, me(), dist);
-        const sp = Math.sqrt(2 * TUMBLE_FRICTION * dist); // 照跳車的滾法滑出 dist
-        this.tumble = { vx: (v.x / dist) * sp, vz: (v.z / dist) * sp };
-        this.shake = Math.max(this.shake, SHAKE);
-      }
+      if (s.kind === 'line' && inReach(at, me(), r)) this.pushPlayer(dir, at, s.power, false);
       if (s.kind === 'diamond' && inReach(at, me(), r)) {
         this.stunnedUntil = performance.now() / 1000 + SPELL_STUN;
         fx.ring(me(), SPELL_STUN, 0.35, me);
@@ -21958,6 +22000,11 @@ export class CityScene {
     if (e.code === 'KeyQ') { this.exitPilotUfo(); this.exitWalk(); }
     // 死掉期間只能 Q 回俯瞰
     else if (this.dead !== null) return;
+    else if (e.code === 'KeyJ' && !e.repeat && !this.ink && !this.firing && this.wandReady()) {
+      this.dropLoaded();
+      this.repulseAt = performance.now() / 1000;
+      this.events.charge?.(0);
+    }
     // 飛行中不切：飛行目的地是起飛時照視角算好的，落地會跳一下
     else if (e.code === 'KeyV' && !this.flight) {
       if (this.seaCombat?.active) { this.seaCombat.farView = !this.seaCombat.farView; return; }
@@ -22054,6 +22101,7 @@ export class CityScene {
   }
 
   private onKeyUp = (e: KeyboardEvent) => {
+    if (e.code === 'KeyJ') this.endRepulse(true);
     if (e.code === 'Space') this.cbSpaceAt = null;
     if (this.arcadeCamera) return;
     updateShiftKeys(this.keys, e, false);
@@ -22175,6 +22223,7 @@ export class CityScene {
 
   // 停止連發、關狙擊鏡與選盤（失焦、暫停、回俯瞰、死掉、游標被放開）
   private stopAiming() {
+    this.endRepulse();
     this.endInk(false); // S229 畫到一半被打斷：收掉不施法
     this.cancelGrenade();
     this.firing = false;
@@ -26756,6 +26805,7 @@ export class CityScene {
 
   // 左鍵按下就出手（拳頭、開槍；步槍按著連發），右鍵按著開狙擊鏡（setScope 會檢查手上是不是狙擊槍）（S35）
   private aimButton(button: number, down: boolean) {
+    if (down && this.repulseAt !== null) return;
     // S202 拿著噴壺：左鍵噴水、右鍵噴肥皂（不開槍、不開狙擊鏡）
     if (this.sprayHeld && (button === 0 || button === 2)) {
       const kind = button === 0 ? 'water' : 'soap';

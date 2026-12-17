@@ -101,7 +101,7 @@ import { CITY_THEMES, type CityTheme } from '@/city/cityThemes';
 import { CYBER_LABELS } from '@/city/cyberArms';
 import { MUSOU_CHARGE, MUSOU_SECONDS } from '@/city/magicGuards';
 import { spellBook } from '@/city/spells/spellBook';
-import { COOLDOWN, MAX_SPELLS, parseSpells, SPELLS, type SpellKind } from '@/city/spells/wandSpell'; // S229 魔杖施法同步
+import { spellCost, COOLDOWN, MAX_SPELLS, parseSpells, SPELLS, type SpellKind } from '@/city/spells/wandSpell'; // S229 魔杖施法同步
 import { isGrand, MIN_FLOORS, parseRebuilds, type Offset, type Rebuild } from '@/city/rebuild';
 import { FLASH_SECONDS } from '@/city/rebuildGame';
 import { HIDDEN_STALE_AFTER, IDLE_EVERY, parseChat, parsePeer, parsePing, type Ping, type PingKind, STALE_AFTER, type PeerMode } from '@/city/peers';
@@ -2318,7 +2318,7 @@ onBeforeUnmount(offChange);
             <template v-if="cookView" /><!-- 料理中按鍵說明在料理 HUD 右側，頂端這條會被訂單票蓋住 -->
             <span v-else-if="!cityTheme.broom && (view2d || viewRetro || retroLabOn)" class="walk-hint">WASD／方向鍵移動 · Shift 跑步 · 滾輪 縮放 · F 上下車 · 按住 C 叫車輪盤 · R 電梯／換彈 · T 手機 · M 地圖 · 左鍵 朝滑鼠攻擊 · 按住 Tab 換武器 · E 開滑鼠指的工單 · Enter 聊天 · 按住 Alt 標記（G 問號 · B 前往這裡）</span>
             <!-- S229 魔法城：只有魔杖，右鍵是畫符 -->
-            <span v-else-if="cityTheme.wand" class="walk-hint">WASD／方向鍵移動 · Shift 跑步 · 空白鍵 跳 · 按住 C 召喚掃把 · V 切換視角 · 左鍵 光彈 · 按住右鍵畫符、放開後瞄準按左鍵發射，右鍵點一下取消（滑鼠滾輪翻魔法書 · 直線斬擊 · ＞ 推飛 · 菱形冰凍 · 閃電落雷 · 三角爆炸 · 愛心治癒 · 盾牌防禦，再畫一次關閉 · 星星轟炸，再畫一次停，這幾招畫完直接生效 · C 變成打到的人，反向 C 變回） · T 手機 · M 地圖 · E 開對到的工單 · Enter 聊天 · Esc 放開滑鼠</span>
+            <span v-else-if="cityTheme.wand" class="walk-hint">WASD／方向鍵移動 · Shift 跑步 · 空白鍵 跳 · 按住 C 召喚掃把 · V 切換視角 · 左鍵 光彈 · 按住右鍵畫符、放開後瞄準按左鍵發射，右鍵點一下取消（按住 J 蓄力、放開施放斥力波 · 滑鼠滾輪翻魔法書 · 直線斬擊 · ＞ 推飛 · 菱形冰凍 · 閃電落雷 · 三角爆炸 · 愛心治癒 · 盾牌防禦，再畫一次關閉 · 星星轟炸，再畫一次停，這幾招畫完直接生效 · C 變成打到的人，反向 C 變回） · T 手機 · M 地圖 · E 開對到的工單 · Enter 聊天 · Esc 放開滑鼠</span>
             <span v-else class="walk-hint">WASD／方向鍵移動 · Shift 跑步 · 空白鍵 跳 · V 切換視角 · F 上下車 · 按住 C 叫車輪盤 · R 電梯／換彈 · T 手機 · M 地圖 · 左鍵 攻擊 · 按住 Tab 換武器 · 右鍵 狙擊鏡 · E 開對到的工單 · Enter 聊天 · 按住 Alt 標記（G 問號 · B 前往這裡） · Esc 放開滑鼠</span>
             <n-button v-if="!cookView" :theme-overrides="cityButtonTheme" size="small" data-testid="walk-exit" @click="exitWalk">回到俯瞰（Q）</n-button>
           </template>
@@ -2512,6 +2512,11 @@ onBeforeUnmount(offChange);
         </aside>
         <div v-if="chill > 0 && cityMode === 'walk'" class="wraith-chill" :style="{ opacity: chill }" aria-hidden="true" data-testid="city-chill" />
         <div v-if="hurtFlash" :key="hurtFlash" class="hurt-flash" :class="{ 'hurt-flash--crash': hurtByCrash }" aria-hidden="true" data-testid="city-hurt" />
+        <div v-if="showBook && grenadeCharge !== null" class="spell-loaded">
+          斥力波 {{ grenadeCharge === 1 ? '全城' : Math.round(grenadeCharge * 100) + '%' }}
+          <progress :value="grenadeCharge" max="1" aria-label="斥力波蓄力" />
+          耗魔 {{ spellCost('repulse', grenadeCharge) / 10 }}% · 放開 J 施放
+        </div>
         <div v-if="spellLoaded && cityMode === 'walk'" class="spell-loaded" data-testid="city-spell-loaded">{{ SPELLS[spellLoaded].label }} · 左鍵發射</div>
         <div v-if="spellCast && cityMode === 'walk'" :key="'sp' + spellCast.n" class="spell-cast" :class="{ 'spell-cast--cool': spellCast.cool }" data-testid="city-spell-cast">{{ spellCast.text }}</div>
         <div v-if="hitMark.n && cityMode === 'walk'" :key="hitMark.n" class="hit-mark" :class="{ 'hit-mark--kill': hitMark.kill }" data-testid="city-hit" />

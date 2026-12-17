@@ -213,7 +213,7 @@ function treeMatrix(m: RuinMark, x: number, y: number, z: number): THREE.Matrix4
   else if (m.kind === 'triangle') out.multiply(new THREE.Matrix4().makeScale(0.5, 0.14, 0.5));
   else if (m.kind === 'circle') out.multiply(new THREE.Matrix4().makeScale(1.3, 0.07, 1.3));
   else {
-    const dir = m.kind === 'zigzag' ? Math.atan2(x - m.x, z - m.z) : m.dir;
+    const dir = m.kind === 'zigzag' || m.kind === 'repulse' ? Math.atan2(x - m.x, z - m.z) : m.dir;
     out.multiply(new THREE.Matrix4().makeRotationAxis(new THREE.Vector3(Math.cos(dir), 0, -Math.sin(dir)), 1.45));
   }
   return out.multiply(new THREE.Matrix4().makeTranslation(-x, -y, -z));

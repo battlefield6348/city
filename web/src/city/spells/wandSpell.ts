@@ -4,9 +4,9 @@ import { isTap, recognize, type Point, type SpellShape } from './recognizer';
 import { decodeStroke, encodeStroke, normalizeStroke } from './strokeShape';
 
 /** 放出去的種類：點一下的光彈、認得的圖形、認不出來的（照原形狀飛、只有基本傷害）。 */
-export type SpellKind = 'tap' | SpellShape | 'none' | 'slash';
+export type SpellKind = 'tap' | SpellShape | 'none' | 'slash' | 'repulse';
 // 同步封包用索引：新的只往後加（舊索引不換意思）
-export const SPELL_KINDS: SpellKind[] = ['tap', 'line', 'circle', 'zigzag', 'triangle', 'star', 'none', 'spiral', 'diamond', 'infinity', 'shield', 'heart', 'cee', 'uncee', 'slash'];
+export const SPELL_KINDS: SpellKind[] = ['tap', 'line', 'circle', 'zigzag', 'triangle', 'star', 'none', 'spiral', 'diamond', 'infinity', 'shield', 'heart', 'cee', 'uncee', 'slash', 'repulse'];
 
 /**
  * 招式表（2026-12-08 使用者九格圖，取代之前的定義；顏色照圖）：顏色、飛多快（單位／秒，0 是不飛）、形狀預設大小、每秒轉幾圈（弧度）、名稱。
@@ -27,6 +27,7 @@ export const SPELLS: Record<SpellKind, { color: string; speed: number; size: num
   star: { color: '#c084fc', speed: 0, size: 0.45, spin: 0, label: '轟炸' },
   cee: { color: '#a3e635', speed: 50, size: 0.45, spin: 3, label: '變身' },
   uncee: { color: '#a3e635', speed: 0, size: 0.45, spin: 0, label: '變回' },
+  repulse: { color: '#fff0c2', speed: 0, size: 0.45, spin: 0, label: '斥力波' },
   slash: { color: '#e6fbff', speed: 90, size: 0.45, spin: 0, label: '斬擊' },
   none: { color: '#e8e2ff', speed: 45, size: 0.4, spin: 2, label: '光痕' }
 };
@@ -34,7 +35,7 @@ export const SPELLS: Record<SpellKind, { color: string; speed: number; size: num
 /** 不發射飛行物、放開就在施法者身上生效的：傳送、護盾、治癒、召喚。 */
 export const isSelfSpell = (kind: SpellKind) => kind === 'infinity' || kind === 'shield' || kind === 'heart' || kind === 'star' || kind === 'uncee';
 /** 不帶形狀的（光彈、自己身上生效的、旋風）。 */
-const noStroke = (kind: SpellKind) => kind === 'tap' || kind === 'spiral' || isSelfSpell(kind);
+const noStroke = (kind: SpellKind) => kind === 'tap' || kind === 'spiral' || kind === 'repulse' || isSelfSpell(kind);
 
 // 招式效果（世界單位；1 單位約 3.75 公尺）
 export const PUSH_SECONDS = 0.45; // 推飛：滑出去要多久
@@ -119,10 +120,10 @@ export const spellSize = (kind: SpellKind, power: number) => (kind === 'tap' ? S
  * 愛心＝腳下治療光環 1.2～4；星＝召喚幾隻貓頭鷹（2～5，取整）；光彈、認不出來的沒有範圍（0）。
  */
 export const RADIUS: Partial<Record<SpellKind, [number, number]>> = {
-  line: [0.5, 1.8], circle: [1, 4], zigzag: [0.5, 2], triangle: [0.7, 2.6], diamond: [0.6, 2.4], infinity: [8, 16],
+  repulse: [2, 12], line: [0.5, 1.8], circle: [1, 4], zigzag: [0.5, 2], triangle: [0.7, 2.6], diamond: [0.6, 2.4], infinity: [8, 16],
   spiral: [0.5, 1.5], shield: [0.5, 1], heart: [1.2, 4], star: [2, 5]
 };
-const CITY_WIDE: SpellKind[] = ['line', 'circle', 'zigzag', 'triangle', 'diamond', 'spiral'];
+const CITY_WIDE: SpellKind[] = ['repulse', 'line', 'circle', 'zigzag', 'triangle', 'diamond', 'spiral'];
 export function spellRadius(kind: SpellKind, power: number, full = 0): number {
   const r = RADIUS[kind];
   return r ? lerp(r[0], CITY_WIDE.includes(kind) ? Math.max(r[1], full) : r[1], Math.min(1, Math.max(0, power))) : 0;
@@ -140,8 +141,10 @@ export function spellCost(kind: SpellKind, power: number): number {
   const max = kind === 'heart' ? HEAL_COST_MAX : kind === 'slash' || CITY_WIDE.includes(kind) ? SPELL_COST_MAX : SPELL_COST_MIN;
   return Math.round(lerp(SPELL_COST_MIN, max, Math.min(1, Math.max(0, power))));
 }
-/** 直線推多遠：威力 0～1 對應 1.4～3。 */
-export const pushDist = (power: number) => lerp(1.4, 3, Math.min(1, Math.max(0, power)));
+// 蓄力與同步封包使用相同精度，滿四秒才覆蓋全城。
+export const REPULSE_SECONDS = 4;
+export const repulsePower = (seconds: number) => Math.floor(Math.min(1, Math.max(0, seconds / REPULSE_SECONDS)) * 100) / 100;
+export const pushDist = (power: number, radial = false) => lerp(radial ? 2 : 1.4, radial ? 12 : 3, Math.min(1, Math.max(0, power)));
 
 /** 放開右鍵：點一下（或幾乎沒畫）是 tap（取消）；不然辨識，認不出來是 none。stroke 是正規化後的形狀（光彈沒有），power 照畫的大小。 */
 
