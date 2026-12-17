@@ -27,3 +27,5 @@
 - S247：`lab.ts` 多 `getMyTraining`（`GET /me/training`：`Training`＝職類、是不是新人、結業了沒、各必修課 `TrainingLesson`〔看完、練習答對幾題／要幾題、完成〕；新人全部完成時後端這支順便結業）。
 
 - S246：`types.ts` 的 `Role` 多 `newcomer`（新人）、`Track`（六種職類）、`User.track`／`User.graduated_at`。
+
+- S250 User.repulse_cast 是曉之披風解鎖狀態，cloud_cloak 是穿戴狀態。

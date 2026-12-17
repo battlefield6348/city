@@ -20,6 +20,8 @@ export interface User {
   titan_slayer?: boolean;
   // 調查兵團制服開關（S237）：titan_slayer 才能打開，打開後任何角色都套上制服與披風
   scout_uniform?: boolean;
+  repulse_cast?: boolean;
+  cloud_cloak?: boolean;
   // 所屬團隊（S225，一人一隊）；null＝沒有團隊，他的工單蓋在預設城市
   team_id: number | null;
   // 新人職類（S246）；null＝沒設，結業後保留

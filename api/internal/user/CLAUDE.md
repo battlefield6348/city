@@ -31,3 +31,5 @@
 - S237：`User.ScoutUniform`（`scout_uniform`，調查兵團制服開關，`TitanSlayer` 才能打開；選任何角色都套上制服，`ScoutAvatar` 本來就穿），由 `auth` 的 `PUT /me/scout-uniform` 改。
 - S225 團隊城市：`team.go` 的 `Team`（`teams` 表：名稱唯一、`theme` 照 `Themes`〔`default`／`cyberpunk`／`magic`（S229 魔法學院城）／`titan`（S231 巨人城），跟前端 `web/src/city/cityThemes.ts` 同一批，改一邊要改另一邊〕）、`RegisterTeams`（`GET /teams`，所有登入者）、`RegisterTeamAdmin`（`POST ""`、`PATCH /:id`、`DELETE /:id`，admin 限定；名稱重複 409、主題不認得 400）；`User.TeamID`（一人一隊，nil＝沒有團隊），`PATCH /users/:id` 收 `team_id`（0＝清掉，找不到團隊 400〔外鍵 23503，`isForeignKeyViolation`〕），`/people` 多帶 `team_id`；刪團隊時成員的 `team_id` 由外鍵 `ON DELETE SET NULL` 清掉。
 - S246 新人：`training.go`＋`training.json`（`go:embed`）是職類必修表——`Tracks`（frontend／backend／app／ops／uiux／ai）、共同必修＋職類加修、有練習的課要全對的題號（對 `web/src/lab/lessons.ts` 的課 id 與 `practice.ts` 的題號，課或練習題改了要一起改 json）；`Training(track, progress)` 純函式回每門狀態與是否全完成。`User.Track`（`track`，nil＝沒設）、`User.GraduatedAt`（`graduated_at`）；`POST`／`PATCH /users` 收 `track`（空字串清掉、不認得 400）；`PATCH` 把角色改成新人清掉 `graduated_at`，新人改回 member 記結業時間（其他角色互換不記）。必修內容是使用者 2026-12-10 先定的概念版，之後跟團隊討論再改。
+
+- S250 User.RepulseCast 記錄施放神羅天征，CloudCloak 獨立保存披風選擇。

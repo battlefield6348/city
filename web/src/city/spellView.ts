@@ -43,7 +43,7 @@ export class SpellInk {
     if (!c) return;
     c.setTransform(this.dpr, 0, 0, this.dpr, 0, 0);
     c.clearRect(0, 0, this.canvas.width, this.canvas.height);
-    if (points.length < 2) return;
+    if (!points.length) return;
     c.lineCap = 'round';
     c.lineJoin = 'round';
     // 外圈柔光＋白芯
@@ -209,7 +209,7 @@ export class SpellFx {
   }
 
   /** 發射：從 from 立起形狀、朝 to 飛，邊飛邊轉、拖光尾；飛到跑 onLand。color 換顏色（S229 魔法衛兵的藍白光彈）。 */
-  // size：形狀半邊長（世界單位），照畫的大小換算（wandSpell 的 spellSize ÷ 2）
+  // size：形狀半邊長（世界單位），照蓄力換算（wandSpell 的 spellSize ÷ 2）
   cast(kind: SpellKind, stroke: Point[], from: V3, to: V3, onLand: (() => void) | null = null, color = SPELLS[kind].color, size = SPELLS[kind].size, grow = 1) { // grow：飛到終點時變幾倍大
     const f = new THREE.Vector3(from.x, from.y, from.z);
     const t = new THREE.Vector3(to.x, to.y, to.z);
@@ -244,9 +244,32 @@ export class SpellFx {
   }
 
   /** 地上的擴散衝擊環：從打中點往外擴到半徑 r（範圍魔法的範圍就畫這麼大）。 */
-  shock(at: V3, r: number, color: string) {
-    const obj = new THREE.Mesh(this.shockGeo, new THREE.MeshBasicMaterial({ color, transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, side: THREE.DoubleSide }));
-    obj.position.set(at.x, at.y + 0.05, at.z);
+  shock(at: V3, r: number, color: string, sphere = false) {
+    const obj = sphere ? new THREE.Mesh(this.bubbleGeo, new THREE.ShaderMaterial({
+      uniforms: { tint: { value: new THREE.Color(color) }, progress: { value: 0 } },
+      transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, side: THREE.DoubleSide,
+      vertexShader: `
+        varying vec3 n, eye, axis;
+        void main() {
+          vec4 p = modelViewMatrix * vec4(position, 1.);
+          n = normalMatrix * normal;
+          eye = -p.xyz;
+          axis = position;
+          gl_Position = projectionMatrix * p;
+        }`,
+      fragmentShader: `
+        varying vec3 n, eye, axis;
+        uniform vec3 tint;
+        uniform float progress;
+        void main() {
+          float rim = pow(max(0., 1. - abs(dot(normalize(n), normalize(eye)))), 2.);
+          vec3 d = normalize(axis);
+          float arc = sin(26. * d.y + 4. * sin(d.x * 5. + d.z * 3.) - progress * 12.);
+          float glow = .075 + .85 * rim + .21 * smoothstep(.88, 1., arc);
+          gl_FragColor = vec4(mix(tint, vec3(1.), rim), glow * (1. - smoothstep(.58, 1., progress)));
+        }`
+    })) : new THREE.Mesh(this.shockGeo, new THREE.MeshBasicMaterial({ color, transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, side: THREE.DoubleSide }));
+    obj.position.set(at.x, at.y + (sphere ? SHIELD_CENTER_Y : 0.05), at.z);
     obj.scale.setScalar(0.1);
     obj.renderOrder = 2;
     this.scene.add(obj);
@@ -543,8 +566,13 @@ export class SpellFx {
     this.shocks = this.shocks.filter((s) => {
       s.age += dt;
       const t = s.age / Math.max(SHOCK_SECONDS, s.r / waveSpeed(s.r));
-      s.obj.scale.setScalar(s.r * (1 - Math.pow(1 - Math.min(1, t), 3)));
-      (s.obj.material as THREE.MeshBasicMaterial).opacity = Math.max(0, 1 - t);
+      if (s.obj.material instanceof THREE.ShaderMaterial) {
+        s.obj.scale.setScalar(s.r * t);
+        s.obj.material.uniforms.progress!.value = t;
+      } else {
+        s.obj.scale.setScalar(s.r * (1 - Math.pow(1 - Math.min(1, t), 3)));
+        (s.obj.material as THREE.MeshBasicMaterial).opacity = Math.max(0, 1 - t);
+      }
       if (t < 1) return true;
       s.obj.removeFromParent();
       (s.obj.material as THREE.Material).dispose();

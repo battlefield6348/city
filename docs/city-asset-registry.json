@@ -350,6 +350,21 @@
       "notes": "MIT 要保留版權聲明（授權檔已保留）"
     },
     {
+      "id": "storm-cloak",
+      "name": "曉之披風雷雲紋",
+      "author": "OpenAI Codex",
+      "source": "專案內繪製 SVG",
+      "license": "未另行宣告",
+      "version": "1",
+      "path": "textures/storm.svg",
+      "licenseFile": null,
+      "use": "神羅天征獎勵披風背紋",
+      "classic": "使用中",
+      "retro": "沿用",
+      "check": "AI 生成未宣告授權",
+      "notes": "原創紅色雷雲與閃電圖案"
+    },
+    {
       "id": "scout-emblem",
       "name": "調查兵團徽章",
       "author": "《進擊的巨人》原作者與出版社",

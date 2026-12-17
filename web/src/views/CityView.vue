@@ -692,7 +692,7 @@ const scoped = ref(false);
 // 命中標記（S35 射擊回饋）：每次打中加一（換 key 重播），kill 是打倒
 const hitMark = ref({ n: 0, kill: false });
 // S229 魔杖：放出去的招式名（準心下方閃一下）、愛心治癒冷卻到幾點（Date.now 毫秒）
-const spellLoaded = ref<SpellKind | null>(null); // 畫好、等左鍵發射
+const spellLoaded = ref<SpellKind | null>(null); // 畫好、等左鍵蓄力
 const spellCast = ref<{ n: number; text: string; cool: boolean } | null>(null);
 const healUntil = ref(0);
 const healLeft = ref(0);
@@ -735,10 +735,18 @@ function onBookWheel(e: WheelEvent) {
 const page = computed(() => spellBook[bookIndex.value]!);
 const showBook = computed(() => cityTheme.value.wand && cityMode.value === 'walk' && !dead.value && (!piloting.value || broomActive.value) && !rebuildHud.value && !view2d.value && !viewRetro.value);
 const mana = ref({ pct: 100, shield: false, barrage: false }); // 魔法城魔力（S229）
+let unlockingCloak = false;
 function onSpell(kind: SpellKind, left: number, needMana = 0) {
   if (needMana) {
     spellCast.value = { n: (spellCast.value?.n ?? 0) + 1, text: `魔力不足，${SPELLS[kind].label}需要 ${needMana}%`, cool: true };
     return;
+  }
+  if (kind === 'repulse' && left === 0 && !auth.user?.repulse_cast && !unlockingCloak) {
+    unlockingCloak = true;
+    auth.unlockCloudCloak().then(
+      () => message.success('解鎖「曉之披風」！到右上角「選擇角色」穿上', { duration: 8000 }),
+      () => message.error('披風解鎖未儲存，請重新施放神羅天征')
+    ).finally(() => { unlockingCloak = false; });
   }
   const label = kind === 'tap' ? '' : left > 0 ? `${SPELLS[kind].label}冷卻中 ${left} 秒` : SPELLS[kind].label;
   if (label) spellCast.value = { n: (spellCast.value?.n ?? 0) + 1, text: label, cool: left > 0 };
@@ -801,7 +809,7 @@ const towerText = computed(() => {
 // 遊玩模式關閉（S52）時不走進城市，角色模型不載
 const myAvatar = computed(() => (PLAY && auth.user ? avatarOf(auth.user) : null));
 // 選了調查兵團（S197 獎勵）或打開制服開關（S237，其他角色也套上）：一直穿制服與披風
-watch([() => isScout(auth.user) || !!auth.user?.scout_uniform, scene], ([on, sc]) => sc?.setScoutUniform(on), { immediate: true });
+watch([() => isScout(auth.user) || !!auth.user?.scout_uniform, scene, () => auth.user?.cloud_cloak], ([on, sc]) => sc?.setScoutUniform(on, !!auth.user?.cloud_cloak), { immediate: true });
 // 立體機動裝置與馬只給選了調查兵團角色的人（制服開關只換外觀），跟下面武器盤、叫車盤畫的格子同一個條件
 watch([() => isScout(auth.user), scene], ([on, sc]) => sc?.setScoutKit(on), { immediate: true });
 watch(
@@ -1916,7 +1924,7 @@ function receiveCityEvent(e: CityEvent) {
   const ping = parsePing(e.data);
   if (ping) return showPing(e.from, people.nameOf(e.user), ping);
   // 合體駕駛的快速通道（S207 第 3 段）：另外一則 {cp}，交給場景驗
-  if (e.data && typeof e.data === 'object' && 'cp' in e.data) {
+  if (e.data && typeof e.data === 'object' && 'cp' in e.data && !('m' in e.data)) {
     scene.value?.setPilotWire(e.from, (e.data as { cp: unknown }).cp);
     return;
   }
@@ -1981,6 +1989,7 @@ function receiveCityEvent(e: CityEvent) {
   const s = parsePeer(e.data, CAR_VARIANTS);
   if (!s || s.mode === 'off') return dropPeer(e.from);
   const prev = online.get(e.from);
+  if (!prev) ruinFullAt = -Infinity;
   const isUfo = !!s.ufo;
   if (!prev || prev.mode !== s.mode || !!prev.ufo !== isUfo || prev.hidden !== s.hidden) onlineVersion.value++;
   const peer: OnlinePeer = { user: e.user, mode: s.mode, ufo: isUfo, hidden: s.hidden, seen: performance.now(), events: prev?.events ?? 0 };
@@ -2022,7 +2031,7 @@ function receiveCityEvent(e: CityEvent) {
   scene.value?.applyGossipCrowd((e.data as { gc?: unknown }).gc);
   // 打給自己的（S35）：傷害照武器由場景算；同一人同一種武器比冷卻快太多的不算
   const now = performance.now() / 1000;
-  for (const { w, cop, how, damage } of parseHits(e.data, connectionId() ?? -1)) {
+  for (const { w, cop, how, damage } of parseHits(e.data, connectionId() ?? -1, cityTheme.value.wand)) {
     const key = `${e.from}:${cop ? 'cop' : w}`;
     const r = allowHit(lastHits.get(key), now, w);
     lastHits.set(key, r.budget);
@@ -2327,7 +2336,7 @@ onBeforeUnmount(offChange);
             <template v-if="cookView" /><!-- 料理中按鍵說明在料理 HUD 右側，頂端這條會被訂單票蓋住 -->
             <span v-else-if="!cityTheme.broom && (view2d || viewRetro || retroLabOn)" class="walk-hint">WASD／方向鍵移動 · Shift 跑步 · 滾輪 縮放 · F 上下車 · 按住 C 叫車輪盤 · R 電梯／換彈 · T 手機 · M 地圖 · 左鍵 朝滑鼠攻擊 · 按住 Tab 換武器 · E 開滑鼠指的工單 · Enter 聊天 · 按住 Alt 標記（G 問號 · B 前往這裡）</span>
             <!-- S229 魔法城：只有魔杖，右鍵是畫符 -->
-            <span v-else-if="cityTheme.wand" class="walk-hint">WASD／方向鍵移動 · Shift 跑步 · 空白鍵 跳 · 按住 C 召喚掃把 · V 切換視角 · 左鍵 光彈 · 按住右鍵畫符、放開後瞄準按左鍵發射，右鍵點一下取消（右鍵畫 W 後按住左鍵蓄力、放開左鍵施放斥力波 · 滑鼠滾輪翻魔法書 · 直線斬擊 · ＞ 推飛 · 往內繞圈黑洞 · 往下畫 S 旋風 · 菱形冰凍 · 閃電落雷 · 三角爆炸 · 愛心治癒 · 盾牌防禦，再畫一次關閉 · 星星轟炸，再畫一次停，這幾招畫完直接生效 · C 變成打到的人，反向 C 變回） · T 手機 · M 地圖 · E 開對到的工單 · Enter 聊天 · Esc 放開滑鼠</span>
+            <span v-else-if="cityTheme.wand" class="walk-hint">WASD／方向鍵移動 · Shift 跑步 · 空白鍵 跳 · 按住 C 召喚掃把 · V 切換視角 · 右鍵畫符 → 按住左鍵蓄力（4 秒滿）→ 放開施放，蓄力中右鍵取消（點一下右鍵備光彈 · W 神羅天征 · 滑鼠滾輪翻魔法書 · 直線斬擊 · ＞ 推飛 · 往內繞圈黑洞 · 往下畫 S 旋風 · 菱形冰凍 · 閃電落雷 · 三角爆炸 · 愛心治癒 · 盾牌防禦，再施放一次關閉 · 星星轟炸，再施放一次停 · C 變成打到的人，反向 C 變回） · T 手機 · M 地圖 · E 開對到的工單 · Enter 聊天 · Esc 放開滑鼠</span>
             <span v-else class="walk-hint">WASD／方向鍵移動 · Shift 跑步 · 空白鍵 跳 · V 切換視角 · F 上下車 · 按住 C 叫車輪盤 · R 電梯／換彈 · T 手機 · M 地圖 · 左鍵 攻擊 · 按住 Tab 換武器 · 右鍵 狙擊鏡 · E 開對到的工單 · Enter 聊天 · 按住 Alt 標記（G 問號 · B 前往這裡） · Esc 放開滑鼠</span>
             <n-button v-if="!cookView" :theme-overrides="cityButtonTheme" size="small" data-testid="walk-exit" @click="exitWalk">回到俯瞰（Q）</n-button>
           </template>
@@ -2517,12 +2526,12 @@ onBeforeUnmount(offChange);
         </div>
         <div v-if="chill > 0 && cityMode === 'walk'" class="wraith-chill" :style="{ opacity: chill }" aria-hidden="true" data-testid="city-chill" />
         <div v-if="hurtFlash" :key="hurtFlash" class="hurt-flash" :class="{ 'hurt-flash--crash': hurtByCrash }" aria-hidden="true" data-testid="city-hurt" />
-        <div v-if="showBook && grenadeCharge !== null" class="spell-loaded">
-          斥力波 {{ grenadeCharge === 1 ? '全城' : Math.round(grenadeCharge * 100) + '%' }}
-          <progress :value="grenadeCharge" max="1" aria-label="斥力波蓄力" />
-          耗魔 {{ spellCost('repulse', grenadeCharge) / 10 }}% · 放開左鍵施放
+        <div v-if="spellLoaded && grenadeCharge !== null" class="spell-loaded">
+          {{ SPELLS[spellLoaded].label }} {{ Math.round(grenadeCharge * 100) }}%
+          <progress :value="grenadeCharge" max="1" aria-label="魔法蓄力" />
+          耗魔 {{ spellCost(spellLoaded, grenadeCharge) / 10 }}% · 放開左鍵施放
         </div>
-        <div v-if="spellLoaded && grenadeCharge === null && cityMode === 'walk'" class="spell-loaded" data-testid="city-spell-loaded">{{ SPELLS[spellLoaded].label }} · {{ spellLoaded === 'repulse' ? '按住左鍵蓄力，放開施放' : '左鍵發射' }}</div>
+        <div v-if="spellLoaded && grenadeCharge === null && cityMode === 'walk'" class="spell-loaded" data-testid="city-spell-loaded">{{ SPELLS[spellLoaded].label }} · 按住左鍵蓄力，放開施放</div>
         <div v-if="spellCast && cityMode === 'walk'" :key="'sp' + spellCast.n" class="spell-cast" :class="{ 'spell-cast--cool': spellCast.cool }" data-testid="city-spell-cast">{{ spellCast.text }}</div>
         <div v-if="hitMark.n && cityMode === 'walk'" :key="hitMark.n" class="hit-mark" :class="{ 'hit-mark--kill': hitMark.kill }" data-testid="city-hit" />
         <div v-if="healFlash" :key="`heal-${healFlash}`" class="heal-flash" />
@@ -2742,7 +2751,7 @@ onBeforeUnmount(offChange);
           </div>
           <transition name="fade">
             <div v-if="(carHint || (promptAlone && promptLabel)) && !dead && !templeOpen && (!piloting || driveHintShown)" class="car-hint" data-testid="car-hint">
-              {{ promptLabel ?? (carHint === 'heli' && cityTheme.broom ? '按 F 騎上掃把' : carHint === 'pilot' && cityTheme.broom ? 'W／S 前後 · A／D 轉向 · 空白鍵 上升 · Shift 下降 · 左鍵 光彈 · 右鍵 畫符 · 著地後按 F 下掃把' : carHint === 'pilot' && cityTheme.neon ? 'W／S 前後 · A／D 轉向 · 空白鍵 上升 · Shift 下降 · 著陸後按 F 下車' : carHint ? CAR_HINT_TEXT[carHint] : '') }}
+              {{ promptLabel ?? (carHint === 'heli' && cityTheme.broom ? '按 F 騎上掃把' : carHint === 'pilot' && cityTheme.broom ? 'W／S 前後 · A／D 轉向 · 空白鍵 上升 · Shift 下降 · 右鍵畫符 · 左鍵蓄力，放開施放 · 著地後按 F 下掃把' : carHint === 'pilot' && cityTheme.neon ? 'W／S 前後 · A／D 轉向 · 空白鍵 上升 · Shift 下降 · 著陸後按 F 下車' : carHint ? CAR_HINT_TEXT[carHint] : '') }}
             </div>
           </transition>
           <div v-if="cityMode === 'walk' && !rebuildHud && carHint !== 'gunnery' && !locked && !cookView && !view2d && !viewRetro && !retroLabOn && !phoneOpen && !mapOpen && !templeOpen && !gossipOpen && !ps6Open && !workOpen && !arcadeSession && !studyDockOpen && !carModOpen && !quitCalcOpen && !springBoardOpen && !springScanning && !dead" class="walk-resume" data-testid="walk-resume">點一下繼續走 · Q 回到俯瞰</div>

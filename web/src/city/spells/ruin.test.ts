@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { castOf, cityReach, packSpell, parseSpells, pushDist, pushVector, repulsePower, spellCost, spellRadius } from './wandSpell';
+import { castOf, cityReach, packSpell, parseSpells, pushDist, pushVector, chargePower, spellCost, spellRadius } from './wandSpell';
 import { BURN_SECONDS, cutHeight, fells, markKey, nextRuin, overrides, packRuins, parseRuins, planeOf, RESTORE_SECONDS, ruinEpoch, ruinSeconds, ruinShape, RUIN_STYLES, slashHits, slashOf, standing, type Ruin, type RuinMark } from './ruin';
 
 const unit = (x: number, y: number, z: number) => { const l = Math.hypot(x, y, z); return { x: x / l, y: y / l, z: z / l }; };
@@ -28,9 +28,9 @@ describe('破壞規則', () => {
 describe('斬擊', () => {
   it('直線斬擊，向右尖角推飛', () => {
     const line = Array.from({ length: 12 }, (_, i) => ({ x: 100 + i * 30, y: 300 + i * 4 }));
-    expect(castOf(line, 800).kind).toBe('slash');
+    expect(castOf(line).kind).toBe('slash');
     expect(castOf([{ x: 0, y: 0 }, { x: 90, y: 55 }, { x: 5, y: 100 }]).kind).toBe('line');
-    expect(castOf([{ x: 1, y: 1 }], 800).kind).toBe('tap');
+    expect(castOf([{ x: 1, y: 1 }]).kind).toBe('tap');
   });
   it('橫著一刀：同高度、扇形裡的掃得到，太高、太旁邊、太遠、背後的掃不到', () => {
     const s = slashOf({ x: 0, y: 1, z: 0 }, unit(-0.5, 0, -1), unit(0.5, 0, -1), 20)!;
@@ -77,11 +77,11 @@ describe('同步與復原', () => {
   });
 });
 
-describe('斥力波', () => {
+describe('神羅天征', () => {
   it('四秒滿蓄力，從邊角也能震到對角，範圍與消耗隨時間增加', () => {
     const at = { x: 40, y: 0, z: 30 };
     const full = cityReach({ width: 80, depth: 60 }, at, 1);
-    const powers = [0, 2, 3.99, 4, 8].map(repulsePower);
+    const powers = [0, 2, 3.99, 4, 8].map(chargePower);
     expect(powers).toEqual([0, 0.5, 0.99, 1, 1]);
     expect(powers.map(p => spellRadius('repulse', p, full))).toEqual([2, 51, 99.02, 100, 100]);
     expect(powers.map(p => spellCost('repulse', p))).toEqual([30, 265, 495, 500, 500]);

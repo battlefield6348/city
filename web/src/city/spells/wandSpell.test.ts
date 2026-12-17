@@ -2,7 +2,7 @@ import { spellBook } from './spellBook';
 import { describe, expect, it } from 'vitest';
 import { circleStroke, spiralStroke, starStroke, triangleStroke } from './recognizer';
 import { densify } from './testStrokes';
-import { castOf, cityReach, slashRange, inkStep, INK_MAX_POINTS, MAX_SPELLS, packSpell, parseSpells, pickStarTargets, powerOf, pushVector, shieldEntry, spellRadius, spellSize, starStep } from './wandSpell';
+import { castOf, cityReach, slashRange, inkStep, INK_MAX_POINTS, MAX_SPELLS, packSpell, parseSpells, pickStarTargets, chargePower, SPELL_KINDS, pushVector, shieldEntry, spellRadius, spellSize, starStep } from './wandSpell';
 
 const scaled = (pts: { x: number; y: number }[]) => densify(pts.map((p) => ({ x: 300 + p.x * 150, y: 300 + p.y * 150 })), 4);
 
@@ -27,7 +27,7 @@ describe('畫筆', () => {
 
 describe('放開右鍵放什麼', () => {
   it('幾乎沒動是光彈', () => {
-    expect(castOf([{ x: 10, y: 10 }, { x: 12, y: 11 }])).toEqual({ kind: 'tap', stroke: [], power: 0 });
+    expect(castOf([{ x: 10, y: 10 }, { x: 12, y: 11 }])).toEqual({ kind: 'tap', stroke: [] });
   });
   it('圓、三角照辨識並帶正規化的形狀；星是召喚、不帶形狀', () => {
     expect(castOf(scaled(circleStroke(0, 1, 24))).kind).toBe('circle');
@@ -40,9 +40,9 @@ describe('放開右鍵放什麼', () => {
     expect(star.stroke).toEqual([]);
   });
   it('由外往內的螺旋是黑洞', () => {
-    const c = castOf(scaled(spiralStroke(2.5, 1, false)), 800);
+    const c = castOf(scaled(spiralStroke(2.5, 1, false)));
     expect(c.kind).toBe('blackHole');
-    expect(c.power).toBeGreaterThan(0);
+    expect(c).not.toHaveProperty('power');
   });
   it('亂畫認不出來是 none，照樣有形狀', () => {
     const pts = densify([{ x: 0, y: 0 }, { x: 80, y: 10 }, { x: 10, y: 60 }, { x: 90, y: 90 }, { x: 0, y: 95 }, { x: 60, y: 20 }], 3);
@@ -51,12 +51,14 @@ describe('放開右鍵放什麼', () => {
   });
 });
 
-describe('畫越大範圍越大', () => {
-  const box = (n: number) => [{ x: 0, y: 0 }, { x: n, y: 0 }, { x: n, y: n }];
-  it('威力照外框較長邊佔畫面高的比例，夾在 0～1', () => {
-    expect(powerOf(box(20), 800)).toBe(0); // 2.5% < 8%
-    expect(powerOf(box(800), 800)).toBe(1);
-    expect(powerOf(box(0.49 * 800), 800)).toBeCloseTo(0.5);
+describe('左鍵蓄力決定威力', () => {
+  it('法陣大小只影響辨識，不產生威力', () => {
+    const pts = scaled(triangleStroke(0, 1));
+    for (const scale of [0.5, 2]) {
+      const c = castOf(pts.map(({x,y}) => ({ x: x * scale, y: y * scale })));
+      expect(c.kind).toBe('triangle');
+      expect(c).not.toHaveProperty('power');
+    }
   });
   it('飛出去的大小與範圍跟著威力變大，光彈不變', () => {
     expect(spellSize('triangle', 1)).toBeGreaterThan(spellSize('triangle', 0) * 3);
@@ -145,15 +147,10 @@ describe('護盾攔截點', () => {
   });
 });
 
-describe('魔法傷害（畫越大越久越痛）', () => {
-  it('大小與時間各佔一半，兩端夾住', async () => {
-    const { spellDamage, SPELL_DMG_MIN, SPELL_DMG_MAX, DRAW_FULL_SECONDS } = await import('./wandSpell');
-    expect(spellDamage(0, 0)).toBe(SPELL_DMG_MIN);
-    expect(spellDamage(1, DRAW_FULL_SECONDS)).toBe(SPELL_DMG_MAX);
-    expect(spellDamage(5, 99)).toBe(SPELL_DMG_MAX);
-    expect(spellDamage(1, 0)).toBe(spellDamage(0, DRAW_FULL_SECONDS));
-    expect(spellDamage(0.5, 1)).toBeGreaterThan(spellDamage(0.5, 0.5));
-    expect(spellDamage(0.8, 1)).toBeGreaterThan(spellDamage(0.4, 1));
+describe('魔法傷害', () => {
+  it('只取左鍵蓄力時間，4 秒封頂', async () => {
+    const { spellDamage } = await import('./wandSpell');
+    expect([0, 2, 4, 8].map(chargePower).map(spellDamage)).toEqual([20, 60, 100, 100]);
   });
 });
 
@@ -201,4 +198,14 @@ it('W 可反向畫，單圈保留光明，兩個轉向都要向內繞才能施�
     expect(castOf(spiralStroke(2.5, dir, false)).kind).toBe('blackHole');
     expect(castOf(spiralStroke(2.5, dir, true)).kind).toBe('none');
   }
+});
+
+it('所有招式都能同步威力，保留斬擊角度與護盾攔截結果', () => {
+  const a = { x: 1, y: 0, z: 0 }, b = { x: 0, y: 1, z: 0 };
+  for (const kind of SPELL_KINDS) {
+    const wire = packSpell(kind, a, b, [a, b], 0.65, kind === 'slash' ? [a, b] : 2);
+    const [shot] = parseSpells({ sp: [wire] });
+    expect(shot).toMatchObject({ kind, power: 0.65, ...(kind === 'slash' ? { blade: [a, b] } : { block: 2 }) });
+  }
+  expect(parseSpells({ sp: [packSpell('slash', a, b, [a,b], 1, [{...a,x:10}, b])] })).toEqual([]);
 });

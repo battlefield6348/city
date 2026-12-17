@@ -359,3 +359,26 @@ func TestScoutUniform(t *testing.T) {
 		t.Fatalf("/me 應帶 scout_uniform true: %s", w.Body)
 	}
 }
+
+func TestCloudCloak(t *testing.T) {
+	e := setup(t)
+	e.seedUser("alice", "correct-horse", user.RoleMember, true)
+	token := e.login("alice", "correct-horse")
+	toggle := func(on bool, code int) {
+		w := e.do("PUT", "/api/me/cloud-cloak", token, map[string]any{"cloud_cloak": on})
+		if w.Code != code {
+			t.Fatal(w.Code, w.Body.String())
+		}
+	}
+	toggle(true, 403)
+	for i := 0; i < 2; i++ {
+		if w := e.do("POST", "/api/me/repulse-cast", token, nil); w.Code != 200 {
+			t.Fatal(w.Body.String())
+		}
+		toggle(true, 200)
+	}
+	if w := e.do("GET", "/api/me", token, nil); !strings.Contains(w.Body.String(), `"cloud_cloak":true`) {
+		t.Fatal(w.Body.String())
+	}
+	toggle(false, 200)
+}

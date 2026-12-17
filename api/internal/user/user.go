@@ -81,6 +81,8 @@ type User struct {
 	TitanSlayer bool `json:"titan_slayer"`
 	// 調查兵團制服開關（S237）：TitanSlayer 才能打開；打開後選任何角色都套上制服（ScoutAvatar 本來就穿）
 	ScoutUniform bool `json:"scout_uniform"`
+	RepulseCast  bool `json:"repulse_cast"`
+	CloudCloak   bool `json:"cloud_cloak"`
 	// 所屬團隊（S225，一人一隊）；nil＝沒有團隊，他的工單蓋在預設城市
 	TeamID *int64 `json:"team_id"`
 	// 新人職類（S246，Tracks 之一）；nil＝沒設。結業後保留

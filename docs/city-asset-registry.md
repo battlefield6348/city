@@ -42,6 +42,7 @@ S212 建立（Retro 2.5D 路線圖階段 04）。記錄城市用到的每一包�
 | `shrine-pixel` | 神社像素圖 | imagegen 生成 | 未宣告 | — | `sprites/shrine-pixel` | `sprites/shrine-pixel/README.md` | 現有俯視 2D 的神社 | 不使用 | 退場 | AI 生成未宣告授權 | 主規格禁止 AI 圖當正式畫面；Retro 沿用 3D 神社，這組階段 16 移除 |
 | `spring-pixel` | 溫泉大姊像素圖 | imagegen 生成（參考使用者提供的真人照片） | 未宣告 | — | `sprites/spring-pixel` | `sprites/spring-pixel/README.md` | 現有俯視 2D 的溫泉大姊 | 不使用 | 退場 | AI 生成未宣告授權 | 以真人照片當參考，發布前要確認當事人同意；Retro 沿用 3D 大姊，這組階段 16 移除 |
 | `water-normals` | 海浪法線貼圖 | three.js authors | MIT | r170 | `textures/waternormals.jpg` | `textures/License.txt` | 海面細紋 | 使用中 | 沿用 | 需標示出處 | MIT 要保留版權聲明（授權檔已保留） |
+| `storm-cloak` | 曉之披風雷雲紋 | OpenAI Codex | 未另行宣告 | 1 | `textures/storm.svg` | — | 神羅天征獎勵披風背紋 | 使用中 | 沿用 | AI 生成未宣告授權 | 原創紅色雷雲與閃電圖案 |
 | `scout-emblem` | 調查兵團徽章 | 《進擊的巨人》原作者與出版社 | 第三方著作權 | — | `textures/scout` | `textures/scout/License.txt` | 鉤索兵披風背後的徽章 | 使用中 | 沿用 | 第三方著作權 | 對外發布前要取得授權或換成原創圖案 |
 | `oiia-cat-sound` | OIIA 貓音效 | 不明（網路迷因音訊） | 不明 | — | `sounds/OIIAOIIA CAT but in 4K (Not Actually) copy.mp3` | （無） | 住家貓的 OIIA 旋轉音效 | 使用中 | 沿用 | 缺授權檔 | 沒有授權檔也沒有來源紀錄，第三方權利風險高；發布前要確認或換掉 |
 | `sea-roar` | 海怪吼聲 | Bikkit99（Freesound 837799） | CC0 | — | `sounds/sea` | `sounds/sea/License.txt` | 海怪吼叫 | 使用中 | 沿用 | 通過 |  |

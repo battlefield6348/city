@@ -300,3 +300,9 @@ describe('parseHits 魔法傷害 d', () => {
     expect(one({ d: 10 })?.damage).toBeUndefined();
   });
 });
+
+it('直擊蓄力傷害只限魔法城，保留光彈命中掃把騎士的判定', () => {
+  const hit = [{ to: 1, w: 'pistol', k: 'spell-direct', d: 900 }];
+  expect(parseHits({ hit }, 1)).toEqual([{ w: 'pistol', cop: false }]);
+  expect(parseHits({ hit }, 1, true)).toEqual([{ w: 'pistol', cop: false, how: 'spell-direct', damage: 100 }]);
+});

@@ -45,7 +45,7 @@ export interface CityTheme {
   portal: boolean; // 以魔法傳送門取代高架、捷運與機場
   guards: boolean; // 魔法衛兵（S229）：警察換成穿長袍的衛兵，徒步、傳送光圈現身、施法；不派警車、警用直升機、警方戰鬥機（magicGuards.ts）
   extras: boolean; // 額外玩法與元素（S229）：false 時沒有野生 UFO、可駕駛 UFO、異世界廢車場、秘技變怪獸／巨人，C 輪盤沒有 UFO 格；魔法城只留基本步行探索
-  wand: boolean; // 只有魔杖（S229）：沒有槍、手榴彈、刀，換武器輪盤只有魔杖；左鍵光彈、按住右鍵畫符再左鍵發射（spells/wandSpell.ts）
+  wand: boolean; // 只有魔杖（S229）：沒有槍、手榴彈、刀，換武器輪盤只有魔杖；右鍵畫符、左鍵蓄力放開施放（spells/wandSpell.ts）
 }
 
 const BASE: Omit<CityTheme, 'wall' | 'windowHomes' | 'windowLit' | 'windowGain' | 'lamps' | 'night' | 'clock' | 'rain' | 'sky' | 'green' | 'attractions' | 'accentTint' | 'accentGlow' | 'neon' | 'walled' | 'clear'> = {

@@ -225,7 +225,9 @@ func Register(api *gin.RouterGroup, db *gorm.DB) {
 	authed.PUT("/me/avatar", sessionOnly, changeAvatar(db))
 	authed.PUT("/me/color", sessionOnly, changeColor(db))
 	authed.PUT("/me/age-gate", sessionOnly, changeAgeGate(db))
-	authed.POST("/me/titan-slain", sessionOnly, titanSlain(db))
+	authed.POST("/me/titan-slain", sessionOnly, unlockReward(db, "titan_slayer"))
+	authed.POST("/me/repulse-cast", sessionOnly, unlockReward(db, "repulse_cast"))
+	authed.PUT("/me/cloud-cloak", sessionOnly, changeCloudCloak(db))
 	authed.PUT("/me/scout-uniform", sessionOnly, changeScoutUniform(db))
 
 	// 檢視者也能建 token（只能唯讀），所以不掛 RequireWriter
@@ -386,13 +388,13 @@ func changePassword(db *gorm.DB) gin.HandlerFunc {
 	}
 }
 
-// titanSlain 城市裡砍倒巨人的獎勵（S197）：記下來，之後角色多一個調查兵團可以選。
+// unlockReward 記錄砍倒巨人或施放神羅天征，欄位由路由指定。
 // 城市的戰鬥是各自電腦算的，後端沒辦法驗真的砍倒了（同其他城市玩法，信任登入的人）；重複送沒差。
-func titanSlain(db *gorm.DB) gin.HandlerFunc {
+func unlockReward(db *gorm.DB, column string) gin.HandlerFunc {
 	return func(c *gin.Context) {
 		id := user.Current(c).ID
 		var u user.User
-		if err := db.Model(&user.User{}).Where("id = ?", id).Update("titan_slayer", true).Error; err != nil ||
+		if err := db.Model(&user.User{}).Where("id = ?", id).Update(column, true).Error; err != nil ||
 			db.First(&u, id).Error != nil {
 			abort(c, http.StatusInternalServerError, "儲存失敗")
 			return
@@ -419,6 +421,31 @@ func changeScoutUniform(db *gorm.DB) gin.HandlerFunc {
 		id := me.ID
 		var u user.User
 		if err := db.Model(&user.User{}).Where("id = ?", id).Update("scout_uniform", *req.ScoutUniform).Error; err != nil ||
+			db.First(&u, id).Error != nil {
+			abort(c, http.StatusInternalServerError, "儲存失敗")
+			return
+		}
+		c.JSON(http.StatusOK, u)
+	}
+}
+
+func changeCloudCloak(db *gorm.DB) gin.HandlerFunc {
+	return func(c *gin.Context) {
+		var req struct {
+			CloudCloak *bool `json:"cloud_cloak"`
+		}
+		if err := c.ShouldBindJSON(&req); err != nil || req.CloudCloak == nil {
+			abort(c, http.StatusBadRequest, "cloud_cloak 要是 true 或 false")
+			return
+		}
+		me := user.Current(c)
+		if *req.CloudCloak && !me.RepulseCast {
+			abort(c, http.StatusForbidden, "要先在城市裡施放神羅天征才能穿曉之披風")
+			return
+		}
+		id := me.ID
+		var u user.User
+		if err := db.Model(&user.User{}).Where("id = ?", id).Update("cloud_cloak", *req.CloudCloak).Error; err != nil ||
 			db.First(&u, id).Error != nil {
 			abort(c, http.StatusInternalServerError, "儲存失敗")
 			return

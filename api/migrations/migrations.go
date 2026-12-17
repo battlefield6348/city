@@ -40,6 +40,7 @@ var all = []*gormigrate.Migration{
 	createLabProgress,
 	createMentions,
 	addNewcomerRole,
+	addCloudCloak,
 }
 
 // Run 套用尚未執行的 migration。

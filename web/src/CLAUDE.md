@@ -80,3 +80,5 @@
 - S232 巨人城中世紀建築：工單房子、石塔、市政廳、油燈路燈用 Kenney Fantasy Town Kit 零件拼（`city/medievalCity.ts`），細節見 `city/CLAUDE.md`。
 
 - S240：`realtime.ts` 加 `onMention(handler)`（伺服器的 `mention` 事件只送給本人；重連成功也呼叫一次補抓）；`App.vue` 頁首右邊在工作指南前面掛 `MentionBell`（`:key` 跟帳號換）。
+
+- S250 城市施法成功時由 CityView 透過 auth 儲存解鎖，AvatarModal 控制穿戴。

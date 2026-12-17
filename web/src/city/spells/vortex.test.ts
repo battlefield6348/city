@@ -17,7 +17,7 @@ it('魔杖的 S、內螺旋、Z 加上偏轉和手抖仍能分辨', () => {
 it('黑洞封包保留圖案，建築收縮，旋風仍會捲起建築', () => {
   const c = castOf(spiralStroke(2.5, -1, false));
   const at = { x: 0, y: 0, z: 0 };
-  const shot = parseSpells({ sp: [packSpell(c.kind, at, at, c.stroke, c.power)] })[0]!;
+  const shot = parseSpells({ sp: [packSpell(c.kind, at, at, c.stroke, 0.5)] })[0]!;
   expect(shot.kind).toBe('blackHole');
   expect(shot.stroke.length).toBeGreaterThan(2);
   expect(nextRuin(shot.kind, null)).toBe('implode');

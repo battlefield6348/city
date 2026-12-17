@@ -20,7 +20,7 @@ export function residentStreetOutfit(id: number): StreetOutfit | null {
   const pick = (Math.imul(id, 0x9e3779b1) >>> 0) % 8;
   return STREET_KEYS[pick] ?? null;
 }
-export type NpcOutfit = SiteKind | 'spring' | 'bouncer' | 'bouncer-ear' | 'scout' | StreetOutfit;
+export type NpcOutfit = SiteKind | 'spring' | 'bouncer' | 'bouncer-ear' | 'scout' | 'cloud' | StreetOutfit;
 const CLOTHES: Record<NpcOutfit, { shirt: string; pants: string }> = {
   ...STREET_OUTFITS,
   mazu: { shirt: '#193b70', pants: '#171a20' },
@@ -31,6 +31,7 @@ const CLOTHES: Record<NpcOutfit, { shirt: string; pants: string }> = {
   spring: { shirt: '#f1eadb', pants: '#f1eadb' },
   bouncer: { shirt: '#17181c', pants: '#121316' },
   'bouncer-ear': { shirt: '#17181c', pants: '#121316' },
+  cloud: { shirt: '#191823', pants: '#181821' },
   scout: { shirt: '#6e4b2d', pants: '#ece6d6' }
 };
 
@@ -236,6 +237,8 @@ export function dressNpc(root: THREE.Object3D, kind: NpcOutfit) {
     box(torso, '#f3f2ee', [0.085, 0.15, 0.012], [0, 0.085, 0.171]); // 西裝外套中間露出的白襯衫
     box(torso, '#0b0c0f', [0.026, 0.13, 0.014], [0, 0.075, 0.18]); // 黑領帶
     if (h) bouncerGear(root, head, h, kind === 'bouncer-ear');
+  } else if (kind === 'cloud') {
+    scoutCloak(torso, true);
   } else if (kind === 'scout') {
     for (const x of [-0.06, 0.06]) box(torso, '#2b2017', [0.022, 0.26, 0.012], [x, 0.05, 0.172]); // 胸前兩條皮帶
     scoutCloak(torso);

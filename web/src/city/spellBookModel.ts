@@ -29,7 +29,7 @@ function drawPage(canvas: HTMLCanvasElement, index: number, side: number) {
     lines.forEach((line, i) => text(line, 303 + (i - (lines.length - 1) / 2) * 56, 43));
     text('‹ 上頁   滾輪翻頁', 445, 33);
   } else {
-    text(points.length ? '右鍵畫符' : '左鍵發射', 63, 43);
+    text(points.length ? '右鍵畫符' : '右鍵畫點', 63, 43);
     if (points.length) {
       ctx.beginPath();
       for (const p of points) ctx.lineTo(50 + p.x * 1.3, 102 + p.y * 1.25);
@@ -41,8 +41,8 @@ function drawPage(canvas: HTMLCanvasElement, index: number, side: number) {
       ctx.beginPath();
       ctx.arc(50 + points[0]!.x * 1.3, 102 + points[0]!.y * 1.25, 17, 0, Math.PI * 2);
       ctx.fill();
-      text('紅點起筆', 399, 34);
     } else text('✦', 239, 155);
+    text('左鍵蓄力，放開施放', 398, 32);
     text('Esc 點頁   下頁 ›', 445, 33);
   }
 }

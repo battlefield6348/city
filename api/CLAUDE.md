@@ -40,3 +40,5 @@ Go 後端（gin + gorm + PostgreSQL），提供 IINI City 的 REST API。
 
 - S239：`internal/labprogress` 實驗室學習紀錄（`/api/lab/progress`、管理員 `/api/lab/progress/all`，API token 不能用），migration `202612081300_create_lab_progress` 建 `lab_progress`（每人每課一列），見該目錄 CLAUDE.md。
 - S240：`internal/mention` 工單標記（`/api/me/mentions`、`/api/me/mentions/read`，檢視者可用、唯讀 token 只能讀），migration `202612081500_create_mentions` 建 `mentions`，見該目錄 CLAUDE.md。
+
+- S250 城市獎勵使用登入工作階段，施放神羅天征解鎖曉之披風。與砍倒巨人相同，施放由玩家端判定。

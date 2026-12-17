@@ -88,6 +88,12 @@ export const useAuthStore = defineStore('auth', () => {
     user.value = await api<User>('PUT', '/me/age-gate', { age_gate: ageGate });
   }
 
+  async function unlockCloudCloak() {
+    user.value = await api<User>('POST', '/me/repulse-cast');
+  }
+  async function setCloudCloak(on: boolean) {
+    user.value = await api<User>('PUT', '/me/cloud-cloak', { cloud_cloak: on });
+  }
   // 城市裡砍倒巨人（S197）：記下來，角色多一個調查兵團可以選
   async function titanSlain() {
     user.value = await api<User>('POST', '/me/titan-slain');
@@ -99,5 +105,5 @@ export const useAuthStore = defineStore('auth', () => {
   }
 
   return { token, user, isAdmin, canEdit, clear, login, logout, ensureUser,
-    refreshUser, setAvatar, setColor, setAgeGate, titanSlain, setScoutUniform };
+    refreshUser, setAvatar, setColor, setAgeGate, titanSlain, setScoutUniform, unlockCloudCloak, setCloudCloak };
 });
