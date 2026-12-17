@@ -71,7 +71,9 @@ var ErrUnauthorized = errors.New("unauthorized")
 type Authenticator func(token string) (int64, error)
 
 type client struct {
-	id int64
+	shots []*elementShot
+	clash *elementClash
+	id    int64
 	// user：登入的帳號 id（mention 只送給這個帳號）
 	user int64
 	// inCity：送過 city、還沒送 city-leave（在城市頁）；只有這些連線收 city、left。用 Hub.mu 保護
@@ -88,9 +90,10 @@ type client struct {
 func (c *client) close() { c.once.Do(func() { close(c.send) }) }
 
 type Hub struct {
-	mu      sync.Mutex
-	clients map[*client]struct{}
-	lastID  int64
+	nextShot int64
+	mu       sync.Mutex
+	clients  map[*client]struct{}
+	lastID   int64
 }
 
 func NewHub() *Hub { return &Hub{clients: map[*client]struct{}{}} }
@@ -163,6 +166,9 @@ func (h *Hub) add(c *client) {
 func (h *Hub) setInCity(c *client, in bool, cityRoom int64) bool {
 	h.mu.Lock()
 	changed := c.inCity != in
+	if !in || cityRoom != c.cityRoom {
+		h.leaveElements(c)
+	}
 	c.inCity = in
 	c.cityRoom = cityRoom
 	h.mu.Unlock()
@@ -171,6 +177,7 @@ func (h *Hub) setInCity(c *client, in bool, cityRoom int64) bool {
 
 func (h *Hub) remove(c *client) {
 	h.mu.Lock()
+	h.leaveElements(c)
 	delete(h.clients, c)
 	h.mu.Unlock()
 	c.close()

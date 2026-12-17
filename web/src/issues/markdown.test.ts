@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { renderMarkdown } from './markdown';
+import { renderMarkdown, toggleTask } from './markdown';
 
 const box = ['┌────┬────┐', '│ A  │ B  │', '├────┼────┤', '│ 1  │ 2  │', '└────┴────┘'].join('\n');
 
@@ -65,5 +65,25 @@ describe('renderMarkdown 附件圖片', () => {
     expect(renderMarkdown('https://example.com')).toContain('target="_blank"');
     expect(renderMarkdown('[a](/guide/start)')).not.toContain('target=');
     expect(renderMarkdown('[a](/api/attachments/7)')).not.toContain('target=');
+  });
+});
+
+describe('任務清單', () => {
+  it('[ ]／[x] 畫成勾選框並帶原文行號，預設不能點', () => {
+    const html = renderMarkdown('驗收\n\n- [ ] 甲\n- [x] 乙\n- 丙');
+    expect(html).toContain('<input type="checkbox" class="task" data-task-line="2" disabled> 甲');
+    expect(html).toContain('data-task-line="3" checked disabled> 乙');
+    expect(html).not.toContain('data-task-line="4"');
+  });
+  it('tasks 開著才能點', () => {
+    expect(renderMarkdown('- [ ] 甲', true)).not.toContain('disabled');
+  });
+  it('toggleTask 只改那一行', () => {
+    const src = '- [ ] 甲\n  1. [X] 乙\n不是清單 [ ]';
+    expect(toggleTask(src, 0)).toBe('- [x] 甲\n  1. [X] 乙\n不是清單 [ ]');
+    expect(toggleTask(src, 1)).toBe('- [ ] 甲\n  1. [ ] 乙\n不是清單 [ ]');
+    expect(toggleTask(src, 2)).toBeNull();
+    expect(toggleTask(src, 9)).toBeNull();
+    expect(toggleTask('> - [ ] 引用內', 0)).toBe('> - [x] 引用內');
   });
 });

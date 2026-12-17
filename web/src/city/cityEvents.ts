@@ -1,3 +1,4 @@
+import type { ElementCast, ClashHud } from './spells/elements';
 import type { SpellKind } from './spells/wandSpell';
 import type { SwimStatus } from './swimming';
 import type { LootBag, OwnedLoot } from './costco';
@@ -40,9 +41,14 @@ export interface LapTimer {
 export interface CitySceneEvents {
   guardKills?: (total: number) => void;
   musou?: (charge: number, seconds: number) => void;
+  restored?: () => void; // S250 魔法城這一輪的破壞復原了
   redStars?: (n: number) => void; // 魔法城擊破滿 50 名的紅星（噬光幽影）
   chill?: (level: number) => void; // 噬光幽影靠近，畫面變冷（0～1）
-  spell?: (kind: SpellKind, cooldownLeft: number) => void;
+  element?: (data: ElementCast | { click: number }) => boolean;
+  clash?: (state: ClashHud | null, result?: string) => void;
+  spell?: (kind: SpellKind, cooldownLeft: number, needMana?: number) => void; // needMana：魔力不足沒放出去，需要百分之幾
+  turnBook?: (direction: number) => void;
+  spellLoaded?: (kind: SpellKind | null) => void; // 畫好等左鍵蓄力的招式；null 是發射了或取消
   mana?: (percent: number, shield: boolean, barrage: boolean) => void; // 魔法城魔力（S229）
   combiner?: (view: { mine: Role | null; names: (string | null)[]; left: number | null; running: boolean; title: boolean }) => void; // 合體出擊報到名單與倒數（S207）
   combinerPilot?: (hud: PilotHud | null) => void; // 合體後駕駛中的 HUD（S207 第 3 段）；結束是 null
@@ -71,6 +77,7 @@ export interface CitySceneEvents {
   gossip?: () => void;
   civic?: () => void; // 市政大樓：俯瞰點大樓、2D 點廣場、走到大門口按 E（S130），CityView 開市政功能選單
   lab?: () => void; // 市郊高級實驗室（S193）：走到門口按 E，CityView 開實驗室課程
+  school?: () => void; // 新人村訓練所（S247）：巨人城北門內側按 E，CityView 開必修課程
   flight?: (departure: CityDeparture) => void;
   springBoard?: () => void;
   beach: (near: boolean) => void; // 走到沙灘附近（S132，換成海浪環境音），離開給 false
@@ -210,7 +217,7 @@ export interface RebuildHud { floor: number; total: number; flash: 'perfect' | '
 /** 駕駛中的 HUD（S207 第 3 段）：機器人血、必殺技能量、三人狀態燈（有人駕駛、按了 F）、自己管哪些部位、剩幾秒。 */
 export interface PilotHud { hp: number; maxHp: number; foe: { hp: number; max: number; name: string } | null; energy: number; lights: { role: Role; name: string | null; f: boolean; online: boolean }[]; mine: Role[]; left: number }
 
-export type CarHint = 'hop' | 'warship-aa' | 'aa-gun' | 'warship-helm' | 'warship-steer' | 'warship-load' | 'room' | 'room-exit' | 'room-helm' | 'room-sight' | 'room-rack' | 'room-breech' | 'room-carry' | 'cannon' | 'gunnery' | 'sea-monster' | 'civic' | 'lab' | 'terminal' | 'coach' | 'magic-portal' | 'city-gate' | 'combiner-pad' | 'combiner-wait' | 'combiner-run' | 'combiner-pilot' | 'home-door' | 'home-console' | 'home-bed' | 'home-desk' | 'home-calc' | 'home-life-book' | 'home-arcade' | 'home-notebook' | 'home-chair' | 'home-study-chair' | 'home-study-desk' | 'home-pig' | 'home-pig-bowl' | 'home-pig-pen' | 'home-pig-pen-gate' | 'labor-door' | 'labor-ore' | 'home-sofa-buddy' | 'home-upper-sofa' | 'wildlife' | 'home-cat' | 'home-use' | 'costco-door' | 'costco-lift' | 'rush-bell' | 'costco-ps5' | 'costco-gta6' | 'costco-snatch' | 'costco-checkout' | 'costco-hotdog' | 'army-drive' | 'army-fly' | 'gondola-board' | 'gondola-wait' | 'gondola-ride' | 'gondola-exit' | 'spring-board' | 'gossip' | 'enter' | 'drive' | 'heli' | 'pilot' | 'ride' | 'carride' | 'plane' | 'flying' | 'boat' | 'boating' | 'station' | 'platform' | 'transfer' | 'board' | 'train-stop' | 'temple' | `rite-${SpotId}` | 'tool' | 'sweep' | 'lounge' | 'cafe-seat' | 'lying' | 'office-door' | 'office-exit' | 'office-seat' | 'office-screen' | 'office-bar' | 'chair' | null;
+export type CarHint = 'hop' | 'warship-aa' | 'aa-gun' | 'warship-helm' | 'warship-steer' | 'warship-load' | 'room' | 'room-exit' | 'room-helm' | 'room-sight' | 'room-rack' | 'room-breech' | 'room-carry' | 'cannon' | 'gunnery' | 'sea-monster' | 'civic' | 'lab' | 'school' | 'terminal' | 'coach' | 'ferry' | 'magic-portal' | 'city-gate' | 'combiner-pad' | 'combiner-wait' | 'combiner-run' | 'combiner-pilot' | 'home-door' | 'home-console' | 'home-bed' | 'home-desk' | 'home-calc' | 'home-life-book' | 'home-arcade' | 'home-notebook' | 'home-chair' | 'home-study-chair' | 'home-study-desk' | 'home-pig' | 'home-pig-bowl' | 'home-pig-pen' | 'home-pig-pen-gate' | 'labor-door' | 'labor-ore' | 'home-sofa-buddy' | 'home-upper-sofa' | 'wildlife' | 'home-cat' | 'home-use' | 'costco-door' | 'costco-lift' | 'rush-bell' | 'costco-ps5' | 'costco-gta6' | 'costco-snatch' | 'costco-checkout' | 'costco-hotdog' | 'army-drive' | 'army-fly' | 'gondola-board' | 'gondola-wait' | 'gondola-ride' | 'gondola-exit' | 'spring-board' | 'gossip' | 'enter' | 'drive' | 'heli' | 'pilot' | 'ride' | 'carride' | 'plane' | 'flying' | 'boat' | 'boating' | 'station' | 'platform' | 'transfer' | 'board' | 'train-stop' | 'temple' | `rite-${SpotId}` | 'tool' | 'sweep' | 'lounge' | 'cafe-seat' | 'lying' | 'office-door' | 'office-exit' | 'office-seat' | 'office-screen' | 'office-bar' | 'chair' | null;
 
 // hit：被車撞、被打倒（S35 的朗讀都是「你倒下了」）；fall：跳傘摔死（S36）
 export type DeathCause = 'hit' | 'fall' | 'drown';
@@ -221,4 +228,4 @@ export const ELEVATOR_SECONDS = 1.6;
 // door 站在能上頂樓的門口、up／down 搭電梯中、roof 在頂樓、fall 自由落體、chute 開傘了；floors 是那棟蓋好的層數（空中是 0）
 export type TowerHint = { phase: 'door' | 'up' | 'down' | 'roof' | 'fall' | 'chute'; floors: number } | null;
 
-export type CityDeparture = 'airport' | 'coach' | 'portal';
+export type CityDeparture = 'airport' | 'coach' | 'portal' | 'ferry'; // ferry：新人村碼頭渡船（S249）

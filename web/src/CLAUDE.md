@@ -1,7 +1,7 @@
 # web/src/
 
-- S245 外部展示版（`STATIC`）：`App.vue` 不畫頁首、`guide-tour-host`、`guide-announcement`，並把 `--iini-header-h` 設成 0px。
-- S245：`App.vue` 600px 以下的頁首導覽改一排橫向捲動（不換行），手機直向時頁首不再吃掉半個畫面。
+- S251 外部展示版（`STATIC`）：`App.vue` 不畫頁首、`guide-tour-host`、`guide-announcement`，並把 `--iini-header-h` 設成 0px。
+- S251：`App.vue` 600px 以下的頁首導覽改一排橫向捲動（不換行），手機直向時頁首不再吃掉半個畫面。
 
 - S242：城市地形與碰撞查詢入口是 `city/world/cityWorld.ts`。
 
@@ -83,3 +83,7 @@
 - S232 巨人城中世紀建築：工單房子、石塔、市政廳、油燈路燈用 Kenney Fantasy Town Kit 零件拼（`city/medievalCity.ts`），細節見 `city/CLAUDE.md`。
 
 - S240：`realtime.ts` 加 `onMention(handler)`（伺服器的 `mention` 事件只送給本人；重連成功也呼叫一次補抓）；`App.vue` 頁首右邊在工作指南前面掛 `MentionBell`（`:key` 跟帳號換）。
+
+- S250 城市施法成功時由 CityView 透過 auth 儲存解鎖，AvatarModal 控制穿戴。
+
+- S250 realtime.ts 的 sendElement 和 onElement 走獨立的 WebSocket 事件，普通 city 訊息不解析為對波比分。

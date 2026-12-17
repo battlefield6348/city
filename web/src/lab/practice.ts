@@ -2,6 +2,9 @@
 // 模擬終端機不連網：照 Site 表（網域 → IP、憑證狀態、狀態碼）產生 nslookup／dig／curl 的輸出，學員打錯網域、加 -k、用 IP 連都會得到對應的結果。
 
 // 說明的 **粗體** 與 `程式碼`；先跳脫再換標記，內容是寫死的課程文字（課程步驟卡與練習共用）
+import type { PipeScene } from './iso';
+import type { Box } from './practiceDocker';
+
 const esc = (s: string) => s.replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' })[c]!);
 export const rich = (s: string) => esc(s).replace(/\*\*(.+?)\*\*/g, '<strong>$1</strong>').replace(/`(.+?)`/g, '<code>$1</code>');
 
@@ -16,9 +19,10 @@ export const isAsk = (q: Question): q is Ask => 'answers' in q;
 // 比對時不分大小寫、忽略空白、前後的反引號與結尾斜線（https://a/ 跟 https://a 都算）
 const norm = (s: string) => s.trim().toLowerCase().replace(/^`+|`+$/g, '').replace(/\s+/g, '').replace(/\/+$/, '');
 export const checkAnswer = (a: Ask, input: string) => norm(input) !== '' && a.answers.some((x) => norm(x) === norm(input));
-/** 終端機任務：一個情境（brief）、這個任務的網站表、查完回答的題組。 */
-export interface Case { title: string; brief: string; sites: Site[]; asks: Question[] }
-export interface Practice { quiz: Quiz[]; cases: Case[] }
+/** 終端機任務：sites 給 nslookup／curl 用（分享 01）；有 boxes 的改模擬 docker 指令（分享 04，practiceDocker.ts）；
+ *  有 pipeline 的不打指令，改成點 pipeline 的格子看 log（分享 06，practiceCi.ts）。 */
+export interface Case { title: string; brief: string; sites?: Site[]; boxes?: Box[]; pipeline?: PipeScene; asks: Question[] }
+export interface Practice { quiz: Quiz[]; cases: Case[]; termLabel?: string } // termLabel：任務頁籤的名字，預設「模擬終端機」
 
 const REASON: Record<number, string> = { 200: 'OK', 301: 'Moved Permanently', 401: 'Unauthorized', 404: 'Not Found', 502: 'Bad Gateway', 504: 'Gateway Time-out' };
 const DNS = '10.0.0.2';

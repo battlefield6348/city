@@ -68,6 +68,7 @@ func create(db *gorm.DB) gin.HandlerFunc {
 			Email       *string `json:"email"`
 			Password    string  `json:"password"`
 			Role        Role    `json:"role"`
+			Track       *string `json:"track"` // 新人職類（S246），空字串或沒給＝不設
 		}
 		if err := c.ShouldBindJSON(&req); err != nil {
 			abort(c, http.StatusBadRequest, "格式錯誤")
@@ -88,7 +89,12 @@ func create(db *gorm.DB) gin.HandlerFunc {
 			return
 		}
 		if !req.Role.valid() {
-			abort(c, http.StatusBadRequest, "角色只能是 admin、member 或 viewer")
+			abort(c, http.StatusBadRequest, roleError)
+			return
+		}
+		track := emptyToNil(req.Track)
+		if track != nil && !ValidTrack(*track) {
+			abort(c, http.StatusBadRequest, trackError)
 			return
 		}
 		hash, err := HashPassword(req.Password)
@@ -96,7 +102,7 @@ func create(db *gorm.DB) gin.HandlerFunc {
 			abort(c, http.StatusInternalServerError, "建立帳號失敗")
 			return
 		}
-		u := User{Username: username, DisplayName: req.DisplayName, Email: emptyToNil(req.Email), PasswordHash: &hash, Role: req.Role, Active: true}
+		u := User{Username: username, DisplayName: req.DisplayName, Email: emptyToNil(req.Email), PasswordHash: &hash, Role: req.Role, Active: true, Track: track}
 		if err := db.Create(&u).Error; err != nil {
 			if isUniqueViolation(err) {
 				abort(c, http.StatusConflict, "帳號已存在（已移除的成員也會占用帳號名稱）")
@@ -125,6 +131,8 @@ func update(db *gorm.DB, revoke RevokeFunc) gin.HandlerFunc {
 			Password    *string `json:"password"`
 			// 團隊（S225）：0 是移出團隊；null 跟沒給一樣不改
 			TeamID *int64 `json:"team_id"`
+			// 新人職類（S246）：空字串清掉；null 跟沒給一樣不改
+			Track *string `json:"track"`
 		}
 		if err := c.ShouldBindJSON(&req); err != nil {
 			abort(c, http.StatusBadRequest, "格式錯誤")
@@ -158,13 +166,21 @@ func update(db *gorm.DB, revoke RevokeFunc) gin.HandlerFunc {
 		}
 		if req.Role != nil {
 			if !req.Role.valid() {
-				abort(c, http.StatusBadRequest, "角色只能是 admin、member 或 viewer")
+				abort(c, http.StatusBadRequest, roleError)
 				return
 			}
 			changes["role"] = *req.Role
 		}
 		if req.Active != nil {
 			changes["active"] = *req.Active
+		}
+		if req.Track != nil {
+			t := emptyToNil(req.Track)
+			if t != nil && !ValidTrack(*t) {
+				abort(c, http.StatusBadRequest, trackError)
+				return
+			}
+			changes["track"] = t
 		}
 		if req.TeamID != nil {
 			if *req.TeamID == 0 {
@@ -210,6 +226,14 @@ func update(db *gorm.DB, revoke RevokeFunc) gin.HandlerFunc {
 				return errBadRequest{"至少要保留一位啟用中的管理員"}
 			}
 
+			// 新人（S246）：設成新人清掉結業時間；新人被改回 member 就是結業
+			if req.Role != nil && *req.Role != u.Role {
+				if *req.Role == RoleNewcomer {
+					changes["graduated_at"] = nil
+				} else if u.Role == RoleNewcomer && *req.Role == RoleMember {
+					changes["graduated_at"] = time.Now()
+				}
+			}
 			if err := tx.Model(&u).Updates(changes).Error; err != nil {
 				return err
 			}

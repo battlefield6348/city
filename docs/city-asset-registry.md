@@ -42,6 +42,7 @@ S212 建立（Retro 2.5D 路線圖階段 04）。記錄城市用到的每一包�
 | `shrine-pixel` | 神社像素圖 | imagegen 生成 | 未宣告 | — | `sprites/shrine-pixel` | `sprites/shrine-pixel/README.md` | 現有俯視 2D 的神社 | 不使用 | 退場 | AI 生成未宣告授權 | 主規格禁止 AI 圖當正式畫面；Retro 沿用 3D 神社，這組階段 16 移除 |
 | `spring-pixel` | 溫泉大姊像素圖 | imagegen 生成（參考使用者提供的真人照片） | 未宣告 | — | `sprites/spring-pixel` | `sprites/spring-pixel/README.md` | 現有俯視 2D 的溫泉大姊 | 不使用 | 退場 | AI 生成未宣告授權 | 以真人照片當參考，發布前要確認當事人同意；Retro 沿用 3D 大姊，這組階段 16 移除 |
 | `water-normals` | 海浪法線貼圖 | three.js authors | MIT | r170 | `textures/waternormals.jpg` | `textures/License.txt` | 海面細紋 | 使用中 | 沿用 | 需標示出處 | MIT 要保留版權聲明（授權檔已保留） |
+| `storm-cloak` | 曉之披風雷雲紋 | OpenAI Codex | 未另行宣告 | 1 | `textures/storm.svg` | — | 神羅天征獎勵披風背紋 | 使用中 | 沿用 | AI 生成未宣告授權 | 原創紅色雷雲與閃電圖案 |
 | `scout-emblem` | 調查兵團徽章 | 《進擊的巨人》原作者與出版社 | 第三方著作權 | — | `textures/scout` | `textures/scout/License.txt` | 鉤索兵披風背後的徽章 | 使用中 | 沿用 | 第三方著作權 | 對外發布前要取得授權或換成原創圖案 |
 | `oiia-cat-sound` | OIIA 貓音效 | 不明（網路迷因音訊） | 不明 | — | `sounds/OIIAOIIA CAT but in 4K (Not Actually) copy.mp3` | （無） | 住家貓的 OIIA 旋轉音效 | 使用中 | 沿用 | 缺授權檔 | 沒有授權檔也沒有來源紀錄，第三方權利風險高；發布前要確認或換掉 |
 | `sea-roar` | 海怪吼聲 | Bikkit99（Freesound 837799） | CC0 | — | `sounds/sea` | `sounds/sea/License.txt` | 海怪吼叫 | 使用中 | 沿用 | 通過 |  |
@@ -65,8 +66,9 @@ S212 建立（Retro 2.5D 路線圖階段 04）。記錄城市用到的每一包�
 | `magic-town` | 魔法學院城的魔法樹與貓頭鷹 | Quaternius（Tree Light，CC0）、Google Data Arts Team（Flying Owl，CC-BY 3.0）（逐檔記在授權檔） | CC0 與 CC-BY 3.0 混雜 | 逐檔（2026-12-08 下載） | `models/magic-town` | `models/magic-town/License.txt` | S229 魔法學院城外觀第二輪：行道樹換成會發光的魔法樹（tree-light-double、tree-light）、天上飛過的貓頭鷹（owl-flying） | 使用中 | 沿用 | 需標示作者 | owl-flying.glb 是 CC-BY 3.0，要標示 Google Data Arts Team；兩棵樹是 CC0 |
 | `stone-paving` | 石板路貼圖 | ambientCG | CC0 | 2026-12-08 下載，Color 貼圖縮成 512 | `textures/stone-paving` | `textures/stone-paving/License.txt` | S229 魔法學院城外觀第二輪：車道方塊石（cobblestone）、人行道不規則石板（flagstone） | 使用中 | 沿用 | 通過 |  |
 | `kaykit-adventurers` | Adventurers Character Pack — Mage | Kay Lousberg（KayKit） | CC0 | 1.0（2026-12-08 下載） | `models/kaykit-adventurers` | `models/kaykit-adventurers/License.txt` | S229 魔法學院城的魔法衛兵（穿長袍、拿法杖，取代警察；只放 mage.glb） | 使用中 | 沿用 | 通過 | 只在魔法城載入；手上的法術書、單手魔杖藏起來只留法杖 |
+| `pixelfx` | 魔法命中像素特效 | Patch、Hugo Duprez（pixelfx） | MIT | 0.3.1（5294518，2026-12-16 烤成連續圖） | `textures/pixelfx` | `textures/pixelfx/License.txt` | S229 魔法攻擊招式命中的特效（web/scripts/pixelfx.mjs 產生） | 使用中 | 沿用 | 需標示出處 | MIT 要保留版權聲明（授權檔已保留） |
 
-授權狀態統計：通過 27 項、需標示作者 8 項、AI 生成未宣告授權 3 項、需標示出處 2 項、來源不明 2 項、第三方著作權 1 項、缺授權檔 1 項、再散布待確認 1 項（照 JSON 算的，改了清冊要更新；S229 外觀第二輪重算，含 magic-town、stone-paving、kaykit-adventurers）。
+授權狀態統計：通過 27 項、需標示作者 8 項、AI 生成未宣告授權 3 項、需標示出處 3 項、來源不明 2 項、第三方著作權 1 項、缺授權檔 1 項、再散布待確認 1 項（照 JSON 算的，改了清冊要更新；S229 外觀第二輪重算，含 magic-town、stone-paving、kaykit-adventurers）。
 
 ## 發布前要處理的
 

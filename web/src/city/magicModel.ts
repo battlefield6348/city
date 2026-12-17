@@ -6,6 +6,8 @@ import * as THREE from 'three';
 import type { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
 import type { CityLayout } from './layout';
 import type { Box } from './walk';
+import { breaksLantern, ruinSeconds, type RuinMark } from './spells/ruin';
+import { suctionMatrix } from './ruinModel';
 import { candleBob, candlesAt, lanternBob, lanternsAt, magicDecor, owlAt, OWL_COUNT, type Lantern, type MagicItem, type MagicPiece, type RoofPiece } from './magic';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import { lampPosts } from './layout';
@@ -107,6 +109,7 @@ export interface MagicCity {
   /** 每格：燈籠上下飄（t 是秒） */
   update(t: number): void;
   collapse(shapes: ReadonlyMap<string, THREE.Matrix4 | null>): void;
+  applyMarks(marks: RuinMark[]): void;
   dispose(): void;
 }
 
@@ -238,19 +241,33 @@ export function makeMagicCity(layout: CityLayout, kit: MagicKit, plate: number):
     }
   }
   let lastT: number | null = null;
+  const affected = new Map<Lantern, RuinMark>();
+  const swallowed = new Map<number, { start: THREE.Vector3; hole: RuinMark }>();
+  let holes: RuinMark[] = [];
 
   const update = (t: number) => {
+    const wall = Date.now() / 1000;
+    const float = (item: Lantern, y: number, scale: number) => {
+      const hit = affected.get(item);
+      pos.set(item.x, y, item.z);
+      if (!hit) return scale;
+      const age = wall - (hit.at ?? 0);
+      if (hit.kind !== 'blackHole' || age >= ruinSeconds('implode')) return 0;
+      const matrix = suctionMatrix(pos, hit, age);
+      pos.applyMatrix4(matrix);
+      return scale * matrix.elements[0];
+    };
     lanterns.forEach((l, i) => {
-      const y = lanternBob(l, t) + plate;
-      if (lanternMesh) lanternMesh.setMatrixAt(i, m4.compose(pos.set(l.x, y, l.z), q.setFromAxisAngle(up, l.phase + t * 0.15), scl.set(LANTERN_SCALE, LANTERN_SCALE, LANTERN_SCALE)));
-      haloPos?.setXYZ(i, l.x, y + LANTERN_MID, l.z);
+      const size = float(l, lanternBob(l, t) + plate, LANTERN_SCALE);
+      if (lanternMesh) lanternMesh.setMatrixAt(i, m4.compose(pos, q.setFromAxisAngle(up, l.phase + t * 0.15), scl.setScalar(size)));
+      haloPos?.setXYZ(i, pos.x, size ? pos.y + LANTERN_MID : -999, pos.z);
     });
     if (lanternMesh) lanternMesh.instanceMatrix.needsUpdate = true;
     if (haloPos) haloPos.needsUpdate = true;
     candles.forEach((c, i) => {
-      const y = candleBob(c, t) + plate;
-      if (candleMesh) candleMesh.setMatrixAt(i, m4.compose(pos.set(c.x, y, c.z), q.setFromAxisAngle(up, c.phase), scl.set(CANDLE_SCALE, CANDLE_SCALE, CANDLE_SCALE)));
-      candleHalo?.pos.setXYZ(i, c.x, y + CANDLE_TOP, c.z);
+      const size = float(c, candleBob(c, t) + plate, CANDLE_SCALE);
+      if (candleMesh) candleMesh.setMatrixAt(i, m4.compose(pos, q.setFromAxisAngle(up, c.phase), scl.setScalar(size)));
+      candleHalo?.pos.setXYZ(i, pos.x, size ? pos.y + CANDLE_TOP : -999, pos.z);
     });
     if (candleMesh) candleMesh.instanceMatrix.needsUpdate = true;
     if (candleHalo) {
@@ -263,6 +280,21 @@ export function makeMagicCity(layout: CityLayout, kit: MagicKit, plate: number):
       owls.forEach((o, i) => {
         const p = owlAt(i, now, layout);
         o.obj.position.set(p.x, p.y + plate, p.z);
+        let capture = swallowed.get(i);
+        if (!capture) {
+          const hole = holes.find(m => wall - m.at! < ruinSeconds('implode') && o.obj.position.distanceTo(m) <= m.r);
+          if (hole) {
+            capture = { start: o.obj.position.clone(), hole };
+            swallowed.set(i, capture);
+          }
+        }
+        o.obj.visible = !capture || wall - capture.hole.at! < ruinSeconds('implode');
+        if (!o.obj.visible) return;
+        if (capture) {
+          const matrix = suctionMatrix(capture.start, capture.hole, wall - capture.hole.at!);
+          o.obj.position.copy(capture.start).applyMatrix4(matrix);
+          o.obj.scale.setScalar(matrix.elements[0]);
+        } else o.obj.scale.setScalar(1);
         o.obj.rotation.set(0, p.yaw, p.bank, 'YXZ');
         o.mixer?.update(dt);
       });
@@ -273,6 +305,19 @@ export function makeMagicCity(layout: CityLayout, kit: MagicKit, plate: number):
   return {
     root,
     update,
+    applyMarks(marks) {
+      affected.clear();
+      holes = marks.filter(m => m.kind === 'blackHole' && m.at !== undefined);
+      if (!holes.length) swallowed.clear();
+      for (const l of lanterns) {
+        const hit = marks.find(m => breaksLantern(m, l.x, l.z));
+        if (hit) affected.set(l, hit);
+      }
+      for (const c of candles) {
+        const hole = holes.find(m => breaksLantern(m, c.x, c.z));
+        if (hole) affected.set(c, hole);
+      }
+    },
     collapse(shapes) {
       const changed = new Set<THREE.InstancedMesh>();
       for (const [key, shape] of shapes) {
@@ -341,13 +386,21 @@ export function pavedBoxes(items: { x: number; y: number; z: number; sx?: number
  * 市政廣場的學院城堡（原點在廣場中心、y 0 是街區面、正面朝 +z），占地照 cityHallBodies：
  * [0] 主樓那塊放主塔（方塔加高窗尖頂、上面再疊一座六角尖塔）、四角圓塔加巫師帽尖頂、兩翼六角塔、四周城牆；
  * [1] 柱廊與大台階那塊放兩座門樓夾著城門；[2] 後方（原本夜店那塊）放一座藏書塔。
- * 每件都是 Castle Kit 零件拉伸後擺上去（同材質，場景會 mergeStatic 合成一塊）。
+ * 每件都是 Castle Kit 零件拉伸後擺上去（同材質）。一座塔一個子群組（name 是破壞用的 key、userData 是中心與邊長），城牆跟最近的塔一組：S250 每座塔各自打得壞。
  */
 export function makeMagicCastle(kit: MagicKit, bodies: Box[]): THREE.Group {
   const g = new THREE.Group();
   g.name = 'magic-castle';
   const any = kit.parts.values().next().value as MagicPartMesh | undefined;
   const mat = new THREE.MeshLambertMaterial({ map: any?.map ?? null });
+  let into = g;
+  const tower = (key: string, x: number, z: number, size: number) => {
+    into = new THREE.Group();
+    into.name = `civic:${key}`;
+    into.userData = { x, z, size };
+    g.add(into);
+  };
+  const nearest = (x: number, z: number) => (into = [...g.children].sort((a, b) => Math.hypot(a.userData.x - x, a.userData.z - z) - Math.hypot(b.userData.x - x, b.userData.z - z))[0] as THREE.Group);
   const put = (part: MagicPart, x: number, y: number, z: number, sx: number, sy: number, sz: number, ry = 0) => {
     const src = kit.parts.get(part);
     if (!src) return 0;
@@ -357,7 +410,7 @@ export function makeMagicCastle(kit: MagicKit, bodies: Box[]): THREE.Group {
     mesh.rotation.y = ry;
     mesh.castShadow = true;
     mesh.receiveShadow = true;
-    g.add(mesh);
+    into.add(mesh);
     src.geo.computeBoundingBox();
     return src.geo.boundingBox!.max.y * sy; // 這件的高度，往上疊用
   };
@@ -376,6 +429,7 @@ export function makeMagicCastle(kit: MagicKit, bodies: Box[]): THREE.Group {
     // 主塔：方塔三節加高窗尖頂，頂上再疊一座細高的六角尖塔
     const kw = Math.min(4.2, w * 0.32);
     const kd = Math.min(3.4, d * 0.72);
+    tower('keep', cx, cz, kw);
     const top = stack(cx, cz, [['squareBase', kw, 1.4, kd], ['squareWindows', kw, 1.3, kd], ['squareWindows', kw, 1.3, kd], ['squareTopRoof', kw * 1.04, 1.5, kd * 1.04]]);
     const sw = kw * 0.42;
     let y = top - 0.6;
@@ -385,7 +439,8 @@ export function makeMagicCastle(kit: MagicKit, bodies: Box[]): THREE.Group {
     // 四角圓塔：塔身兩節、巫師帽尖頂、頂上小三角旗
     const tr = Math.min(1.7, d * 0.36);
     const corners: [number, number][] = [[main.minX + tr / 2, main.minZ + tr / 2], [main.maxX - tr / 2, main.minZ + tr / 2], [main.minX + tr / 2, main.maxZ - tr / 2], [main.maxX - tr / 2, main.maxZ - tr / 2]];
-    for (const [x, z] of corners) {
+    for (const [i, [x, z]] of corners.entries()) {
+      tower(`corner${i}`, x, z, tr);
       const h = stack(x, z, [['towerRound', tr, 1.6, tr], ['towerRound', tr * 0.92, 1.4, tr * 0.92], ['towerRoundRoof', tr * 0.95, 1.35, tr * 0.95]]);
       put('pennant', x, h - 0.15, z, 0.8, 0.8, 0.8);
     }
@@ -393,6 +448,7 @@ export function makeMagicCastle(kit: MagicKit, bodies: Box[]): THREE.Group {
     const wingX = (kw / 2 + (w / 2 - tr)) / 2;
     for (const side of [-1, 1]) {
       const hw = Math.min(1.5, d * 0.32);
+      tower(`wing${side}`, cx + side * wingX, cz - d * 0.15, hw);
       stack(cx + side * wingX, cz - d * 0.15, [['hexBase', hw, 1.2, hw], ['hexMid', hw, 2, hw], ['hexMid', hw, 2, hw], ['turretRoof', hw * 1.05, 1.8, hw * 1.05]]);
     }
     // 城牆：主樓那塊四邊，角塔之間每段約 1.6 一節（牆原始 1 × 1.31 × 1，厚度壓成 0.45）
@@ -408,6 +464,7 @@ export function makeMagicCastle(kit: MagicKit, bodies: Box[]): THREE.Group {
       const seg = (b - a) / n;
       for (let i = 0; i < n; i++) {
         const mid = a + seg * (i + 0.5);
+        nearest(vertical ? at : mid, vertical ? mid : at);
         if (vertical) put('wall', at, 0, mid, 0.45, wallH, seg);
         else put('wall', mid, 0, at, seg, wallH, 0.45);
       }
@@ -420,9 +477,11 @@ export function makeMagicCastle(kit: MagicKit, bodies: Box[]): THREE.Group {
     const gw = Math.min(1.6, (front.maxZ - front.minZ) * 0.7);
     const spread = (front.maxX - front.minX) / 2 - gw / 2 - 0.2;
     for (const side of [-1, 1]) {
+      tower(`gatehouse${side}`, cx + side * spread, cz, gw);
       stack(cx + side * spread, cz, [['squareBase', gw, 1.3, gw], ['squareWindows', gw * 0.95, 1.2, gw * 0.95], ['spire', gw, gw * 1.1, gw]]);
       put('banner', cx + side * (spread - gw / 2 - 0.02), 0.4, cz + gw / 2 + 0.02, 0.7, 0.75, 0.7, -Math.PI / 2);
     }
+    tower('gate', cx, cz, spread * 1.4);
     put('gate', cx, 0, cz + 0.2, 3, 2.2, spread * 1.4, Math.PI / 2);
     // 門楣上的牆把兩座門樓連起來
     put('wall', cx, 2, cz, spread * 2 - gw, 0.55, 0.5);
@@ -432,6 +491,7 @@ export function makeMagicCastle(kit: MagicKit, bodies: Box[]): THREE.Group {
     const cx = (back.minX + back.maxX) / 2;
     const cz = (back.minZ + back.maxZ) / 2;
     const bw = Math.min(back.maxX - back.minX, back.maxZ - back.minZ) * 0.8;
+    tower('library', cx, cz, bw);
     stack(cx, cz, [['squareDoor', bw, 1.5, bw], ['squareWindows', bw, 1.4, bw], ['squareMid', bw, 1.2, bw], ['spire', bw * 1.02, bw * 1.1, bw * 1.02]], Math.PI);
   }
   return g;

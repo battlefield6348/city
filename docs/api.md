@@ -47,7 +47,7 @@ curl -s "$IINI_URL/api/issues?type=story&status=todo,in_progress" -H "Authorizat
 | `GET /api/people` | 成員清單（`id`、顯示名稱）；`assignable: true` 的人才能當負責人；`removed: true` 是已移除的成員，只用來顯示舊單上的名字；每筆另帶 `avatar`（城市角色 `male-a`～`f`、`female-a`～`f`，`null`＝沒選過）、`team_id`（所屬團隊，S225，`null`＝沒有團隊） |
 | `GET /api/teams` | 團隊清單（S225）：`id`、`name`、`theme`（城市主題 `default` 一般、`cyberpunk` 賽博龐克、`magic` 魔法學院城〔S229〕、`titan` 巨人〔S231〕），照名稱排；新增、改名、刪除與指派成員只能管理員在網頁「成員管理」做，token 不能改 |
 | `GET /api/labels/colors` | 標籤顏色：`{"標籤名稱": "色票 id"}`，只列有人設過顏色的標籤（沒列的網站顯示預設灰色）；色票 id 是 `blue`、`sky`、`teal`、`green`、`lime`、`purple`、`indigo`、`pink`、`brown`、`gray` |
-| `GET /api/me` | token 的主人（管理員的 token 在這裡顯示成 `member`，因為 token 不能做管理動作）；`avatar` 是城市裡的角色（`male-a`～`f`、`female-a`～`f`，`null`＝沒選過），只能在網頁右上角選單「選擇角色」改，token 改不了；`color` 是自己的顏色（`#rrggbb`，城市裡指派給他的單屋頂用這個顏色，`null`＝沒選過、依帳號自動分配），在選單「選擇顏色」改，token 也改不了；`titan_slayer` 是城市裡砍倒過巨人（解鎖調查兵團）、`scout_uniform` 是有沒有打開調查兵團制服（在「選擇角色」裡切，token 改不了） |
+| `GET /api/me` | token 的主人（管理員的 token 在這裡顯示成 `member`，因為 token 不能做管理動作）；`avatar` 是城市裡的角色（`male-a`～`f`、`female-a`～`f`，`null`＝沒選過），只能在網頁右上角選單「選擇角色」改，token 改不了；`color` 是自己的顏色（`#rrggbb`，城市裡指派給他的單屋頂用這個顏色，`null`＝沒選過、依帳號自動分配），在選單「選擇顏色」改，token 也改不了；`titan_slayer` 是城市裡砍倒過巨人（解鎖調查兵團）、`scout_uniform` 是有沒有打開調查兵團制服（在「選擇角色」裡切，token 改不了）；`role` 可能是 `newcomer`（新人，S246：權限同 `member`，網頁版必修課完成後自動改回 `member`），新人帶 `track`（職類 `frontend`／`backend`／`app`／`ops`／`uiux`／`ai`，`null`＝沒設），`graduated_at` 是從新人結業的時間（`null`＝不是從新人結業的）；角色與職類只有管理員能在成員管理改，必修進度（`/api/me/training`）只限網頁登入、token 不能用 |
 
 ## 修改（要可讀寫的 token）
 
@@ -113,7 +113,7 @@ S120 起。只有管理員在網頁登入後能看；API token（包括管理員
 
 | 端點 | 說明 |
 | --- | --- |
-| `GET /api/stats` | 統計總表。`?sprints=1,2,3` 指定統計期間的 Sprint（不給＝全部已開始的 Sprint）。回 `sprint_options`（可選的 Sprint，未開始的不列：`id`、`name`、`state`、`start_date`、`end_date`）、`epics`（專案完成度，目前狀態、不吃 `sprints`：`key`、`summary`、`status`，以及 Epic 底下 Story 層級工單的 `total`、`done`、`points`、`done_points`）、`members`（`id`、`name`、`role`、`active`；期間內的 `sprints` 參與 Sprint 數、`done_count`、`done_points`、`done_unestimated` 完成但沒估點的張數、`reported` 開單數；目前狀態的 `open_count`、`open_points` 手上工單） |
+| `GET /api/stats` | 統計總表。`?sprints=1,2,3` 指定統計期間的 Sprint（不給＝全部已開始的 Sprint）。回 `sprint_options`（可選的 Sprint，未開始的不列：`id`、`name`、`state`、`start_date`、`end_date`）、`epics`（專案完成度，目前狀態、不吃 `sprints`：`key`、`summary`、`status`，以及 Epic 底下 Story 層級工單的 `total`、`done`、`points`、`done_points`）、`members`（`id`、`name`、`role`（含 `newcomer` 新人）、`active`；期間內的 `sprints` 參與 Sprint 數、`done_count`、`done_points`、`done_unestimated` 完成但沒估點的張數、`reported` 開單數；目前狀態的 `open_count`、`open_points` 手上工單） |
 | `GET /api/stats/members/:id` | 某位成員的明細，同樣吃 `?sprints=`：`done` 是期間內完成的工作項、`open` 是目前手上的，每筆有 `key`、`parent_key`（Sub-task 才有）、`summary`、`type`、`status`、`story_points`、`sprint_name` |
 
 算法：有 Sub-task 的工單算 Sub-task 的負責人（Sprint 用父工單的），沒拆的算工單本身；只記現在的負責人；完成只算排進期間內 Sprint 的工作項。

@@ -88,3 +88,7 @@ Vue 3 前端（Vite + TypeScript + naive-ui + pinia + vue-router）。結構與�
 - S229 外觀第二輪：`public/models/magic-town/`（Quaternius「Tree Light」兩款 CC0、Google Data Arts Team「Flying Owl」CC-BY 3.0，作者寫在同層 `License.txt`）是魔法城行道樹與貓頭鷹；`public/textures/stone-paving/`（ambientCG PavingStones070／054，CC0，縮成 512）是石板路貼圖；`graveyard-kit/` 的 `candle` 也拿來當浮空蠟燭。都由 `src/city/magicModel.ts` 用
 - GitHub Pages 展示版：`vite.config.ts` 的 `base` 讀 `VITE_BASE`（預設 `/`），路由用 `createWebHistory(BASE_URL)`；**程式裡引用 `public/` 的檔案一律加 `import.meta.env.BASE_URL` 前綴**，寫死 `/models/...` 在 Pages（`/<repo>/`）底下會 404；`VITE_STATIC=on` 見 `src/api/CLAUDE.md`、`docs/deploy.md`。
 - S229 噬光幽影：`public/models/wraith/`（Google Data Arts Team「Rising Shadow Man」CC-BY 3.0、Mint「Ghost Character」AI 生成 CC0，作者寫在同層 `License.txt`），`src/city/shadowWraith.ts` 用
+
+- S250 神羅天征獎勵披風使用 public/textures/storm.svg，來源登記於 docs/city-asset-registry。
+
+- S250 魔法城火水對波需要支援 element 的 API，使用 VITE_PLAY_MODE=on。手持書新增水球畫法。

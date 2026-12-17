@@ -28,8 +28,28 @@ S229 畫符施法的純函式核心（不碰 Three.js 物件、不碰 DOM），�
 
 一般雜訊：直線、圓、三角 100%，星 99.7%，閃電 99.5%（失敗都是 `null`、沒有互相認錯）。重雜訊（頂點抖 10%、旋轉 ±45°）：星 95.2%、閃電 96.1%，其他 100%。亂畫 96.4% 回 `null`（誤認多是閃電 2.1%）。
 
-- 魔法傷害（2026-12-09 使用者：畫越大越久傷害越高）：`spellDamage(power, seconds)` 大小與畫的秒數各佔一半，`SPELL_DMG_MIN` 20～`SPELL_DMG_MAX` 100，畫到 `DRAW_FULL_SECONDS` 3 秒算滿。只用在閃電、三角爆炸：場景 `endInk` 記按下到放開的秒數，`explode(…, how, damage)` 打給別人的 `Hit` 多帶 `d`（`combat.ts` 的 `parseHits` 只收 `spell-*` 爆炸的、夾在 1～武器傷害），自己炸到自己也照它扣。推飛、冰凍、光彈照舊。
+- 所有法術先右鍵畫符，光彈點一下。castOf 只決定種類與筆畫。chargePower 只看左鍵按住的時間，4 秒滿，放開時套用威力。直擊與爆炸的 spellDamage 為 20～100，斬擊 45～90，星光轟炸每束 2～6。刀面方向取自筆畫，寬度與距離依蓄力計算。
 
-- 魔力與星光轟炸（2026-12-09 使用者）：`MANA_MAX` 1000 格（一格 0.1%）；護盾擋下一下扣 `shieldCost(傷害)`（傷害 1 點 1 格）、轟炸每道光束扣 1 格，歸零兩個都關；沒在轟炸、`MANA_IDLE` 秒沒用就回，`MANA_REFILL` 秒回滿。星星改成轟炸（`SPELLS.star.label`，沒有冷卻；護盾也拿掉冷卻）：每 `BARRAGE_TICK` 對 `BARRAGE_RANGE` 內每個目標射 `barrageBeams` 道（1～`BARRAGE_MAX_BEAMS`）、每道 `BARRAGE_DAMAGE`；打給別人的傷害每 `BARRAGE_FLUSH` 合成一下送（`k: 'spell-barrage'`、`d`，不然被收的人照手榴彈冷卻擋掉）。
+- 施放扣魔力（2026-12-17 使用者：範圍越大扣越多）：`spellCost(招式, power)`，攻擊招式與斬擊 30～500 格（3%～50%，蓄滿整座城）、治癒最多 150、光痕與變身固定 30；光彈、變回、傳送（還沒有效果）不扣，護盾與轟炸照舊只在擋下、射光束時扣。場景 `payMana` 在 `endSpellCharge`、`castSelf` 扣：不夠就不放、畫好的留著、提示需要幾 %。新招式有範圍的要進 `CITY_WIDE`，不然只扣最少。
+
+- 魔力與星光轟炸（2026-12-09 使用者）：`MANA_MAX` 1000 格（一格 0.1%）；護盾擋下一下扣 `shieldCost(傷害)`（傷害 1 點 1 格）、轟炸每道光束扣 1 格，歸零兩個都關；沒在轟炸、`MANA_IDLE` 秒沒用就回，`MANA_REFILL` 秒回滿（30 秒）。星星改成轟炸（`SPELLS.star.label`，沒有冷卻；護盾也拿掉冷卻）：每 `BARRAGE_TICK` 對 `BARRAGE_RANGE` 內每個目標射 `barrageBeams` 道（1～`BARRAGE_MAX_BEAMS`）、每道 `BARRAGE_DAMAGE`；打給別人的傷害每 `BARRAGE_FLUSH` 合成一下送（`k: 'spell-barrage'`、`d`，不然被收的人照手榴彈冷卻擋掉）。
 
 - 變身（2026-12-09 使用者）：`recognizer.ts` 多 `cee`（C，開口朝右）、`uncee`（反向 C），範本 `arcStroke(開口, 起筆端, 弧度)`，上下兩端起筆 × 240／290 度；`uncee` 是 `isSelfSpell`。
+
+- 命中像素特效（2026-12-16 使用者：融合 pixelfx）：`pixelFx.json` 是 `web/scripts/pixelfx.mjs` 從 pixelfx（MIT）烤出來的連續圖表（圖在 `public/textures/pixelfx/`），**不要手改**，要換特效、剪輯起點、大小改腳本的 `TABLE` 再跑。`spellView.ts` 的 `SpellFx.pixel(name, at, r)` 播一輪（面向鏡頭、15 fps、材質共用只換 UV），大小照招式範圍 `spellRadius`；哪一招用哪個在場景 `spellVisual`（自己與別人放的都走這裡，不用另外同步）。雷電原本的 3D 閃電線、光明與冰霜命中時的金色光環由它取代；被定身的人身上那圈照舊。治癒、護盾、傳送不是攻擊，沒換。
+
+- 破壞與斬擊（S250，2026-12-16 使用者）：規則在 `ruin.ts`（純函式）、畫面在 `../ruinModel.ts`。`nextRuin(招式, 目前樣子)` 決定變成什麼、`ruinShape(樣子, 秒)` 是每一刻的變形；`RUIN_STYLES`、`MARK_KINDS` 是同步用索引，**只往後加**。`standing` 的（推歪、冰封、還在燒）還擋子彈、有屋頂，場景放 `leans`，倒了的放 `collapses`（帶 `style`，動完 `settled` 就不再每格算）。
+  - 場景入口：`spellEffect` → `ruinAt`（自己的招式）、`castSlash`（斬擊，不走準心 `shoot`）、`setRuin`（自己與別人的都走這裡）、`updateRuins`、`placeRuins`（有變動或城市重建才擺一次）、`restoreCity`。`ghostSpell` **不算破壞**：別人的招式結果由他自己送 `{ru}`，重算會兩邊不一樣。
+  - 打得壞的目標一律走 `ruinTargets()`／`ruinTarget(key)`（工單建築＋城堡的塔），不要直接找 `layout.buildings`；城堡由 `splitCastle` 照 `makeMagicCastle` 的子群組（`civic:*`）拆成一座塔一個 InstancedMesh，記在 `castle`，不進 `layout`。
+  - 已經壞掉的再被打，動畫要從**現在的樣子**開始（`topple` 從歪的角度、`crumble` 從半截），不要接到從整棟開始的樣子，不然看起來像先長回來。
+  - 攻擊範圍：場景一律用 `reachOf(招式, power, 打中點)`（`spellRadius` 加 `cityReach`），不要直接叫 `spellRadius`——少了 `full` 會退回舊的小範圍，而且自己與別人算出來要一樣（`chargePower` 的 power 先向下取整到同步的兩位小數）。大範圍的破壞排進 `ruinQueue` 照 `waveSpeed` 分批做；特效數量都有上限，加新特效時也要有。
+  - `{ru}` 要在 CityView 的 `parsePeer` 之前攔下，不然會被當成壞的狀態。
+  - 斬擊：`castOf` 直線一律是 `slash`，向右尖角 > 是推飛（封包沿用 line）。畫好後刀痕中點移到準心（`endInk`，2026-12-16 使用者：偏在右邊不直覺），從準心砍出去。切開的樓是把那一棟複製成兩份、各用一個裁切面；材質 `clone()` 不會帶 `onBeforeCompile`，要自己搬。
+
+- S250 repulse 神羅天征：右鍵畫 W，放開右鍵後按住左鍵蓄力，放開左鍵施放，同步封包省略筆畫，4 秒滿蓄力，半徑從 2 到最遠城角，耗魔 3%～50%。pushVector 傳入零方向以中心向外推。建築直接 topple，地面痕跡按半徑區分。
+
+- S250 黑洞與旋風：魔杖 castOf 只將向內螺旋映射為 blackHole，向外為 none，往下畫 S 才放旋風（沿用封包代號 spiral）。手勢實驗室的 recognize 仍辨識兩個方向的螺旋。黑洞使用 pixelfx 的 shadow/black-hole，15 FPS、60 格。
+
+- S250 黑洞：implode 封包尾端為中心三座標，blackHole 地面痕跡附本輪開始後的秒數。ruinModel.suctionMatrix 讓建築、樹木、燈籠、蠟燭及貓頭鷹繞中心移動並縮小。
+
+- S250 三角形沿用 triangle 代號，發射火球。橫向波浪辨識為 water，與往下畫 S 的旋風分開。兩招速度 9，蓄力影響範圍、傷害與碰撞容許距離，對波勝負只看 3 秒內有效點擊數。

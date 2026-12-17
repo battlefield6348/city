@@ -13,6 +13,7 @@ export const ENCLOSE_PAD = 3; // 要圈進牆裡的東西（住家含泳池、�
 export const COACH_R = 2; // 驛馬車站多近算到了
 export const TOWER = 2.6; // 城門兩旁的塔（邊長）
 export const TOWER_H = WALL_H + 2.2;
+export const SCHOOL_HALF = 1.4; // 訓練所房子半邊長（S247）
 
 export type WallSide = 'n' | 'e' | 's' | 'w';
 export type PieceKind = 'wall' | 'lintel' | 'tower';
@@ -23,6 +24,7 @@ export interface TitanWall {
   pieces: WallPiece[]; // 牆段與門楣（門楣 bottom = GATE_H）
   gates: Gate[];
   coach: { at: Point; hut: Box; side: WallSide }; // at：站在這裡按 E；hut：站房（擋人擋車）
+  school: { at: Point; hall: Box }; // 新人村訓練所（S247）：北門內側；at 站在這裡按 E 上課，hall 房子（擋人擋車）
 }
 
 const OUT: Record<WallSide, Point> = { n: { x: 0, z: -1 }, e: { x: 1, z: 0 }, s: { x: 0, z: 1 }, w: { x: -1, z: 0 } };
@@ -68,13 +70,21 @@ export function titanWallFor(city: Box, enclose: Box[] = []): TitanWall {
   const at = { x: s.at.x + g + 2.2, z: s.at.z - TOWER / 2 - 1.6 };
   const hut = { minX: at.x + 0.7, maxX: at.x + 2.7, minZ: at.z - 1, maxZ: at.z + 1 };
   const coach = { at, hut, side: 's' as const };
-  return { line, pieces, gates, coach };
+  // 訓練所（S247）：北門內側、路的東邊，跟驛馬車站對稱；房子再往東，門朝西
+  const n = gates.find((q) => q.side === 'n')!;
+  const sat = { x: n.at.x + g + 2.2, z: n.at.z + TOWER / 2 + 1.6 };
+  const hall = { minX: sat.x + 0.7, maxX: sat.x + 0.7 + 2 * SCHOOL_HALF, minZ: sat.z - SCHOOL_HALF, maxZ: sat.z + SCHOOL_HALF };
+  return { line, pieces, gates, coach, school: { at: sat, hall } };
 }
 
 /** 擋人擋車的地面方框（牆、塔；門楣不算；站房另外給），各邊加 radius */
 export function wallBoxes(w: TitanWall, radius: number): Box[] {
   const grow = (b: Box) => ({ minX: b.minX - radius, maxX: b.maxX + radius, minZ: b.minZ - radius, maxZ: b.maxZ + radius });
   return w.pieces.filter((p) => p.bottom === 0).map((p) => grow(p.box));
+}
+
+export function nearSchool(w: TitanWall, p: Point): boolean {
+  return Math.hypot(p.x - w.school.at.x, p.z - w.school.at.z) < COACH_R;
 }
 
 export function nearCoach(w: TitanWall, p: Point): boolean {

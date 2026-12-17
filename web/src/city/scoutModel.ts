@@ -2,6 +2,7 @@ import * as THREE from 'three';
 
 // 鉤索兵（S197）的披風：綠色鐘形斗篷掛在背上，背後貼使用者給的徽章圖（2026-11-26：先試過自己畫，使用者要直接用他給的圖）。座標是 Kenney 角色 torso 骨頭的局部單位（+z 是正面，胸口約 z 0.17，同 npcModel 的 box）
 const CLOAK = '#2f5537';
+let cloudTex: THREE.Texture | null = null;
 let emblemTex: THREE.Texture | null = null;
 
 // 背上的徽章：使用者 2026-11-26 給的圖（「不要畫，直接貼在披風上」），去掉白底存成 public/textures/scout/emblem.png（456×512，來源見同層 License.txt）；整頁共用一張、不釋放
@@ -69,14 +70,14 @@ function band(t0: number, t1: number, out: number, color: string, flat = false) 
  * 下襬有往下變深的褶子、外綠內深綠、領口一圈翻領、下襬一道縫線、前面兩顆銅扣；徽章是貼著斗篷曲面的一片（側看不會翹出來）。
  * 不戴帽兜（使用者：所有人不要戴頭套）。
  */
-export function scoutCloak(torso: THREE.Object3D) {
+export function scoutCloak(torso: THREE.Object3D, cloud = false) {
   const cape = new THREE.Group();
   const geo = capeGeometry(0);
-  const outer = new THREE.Mesh(geo, new THREE.MeshLambertMaterial({ color: CLOAK, vertexColors: true, side: THREE.FrontSide }));
-  const inner = new THREE.Mesh(geo.clone(), new THREE.MeshLambertMaterial({ color: LINING, side: THREE.BackSide }));
+  const outer = new THREE.Mesh(geo, new THREE.MeshLambertMaterial({ color: cloud ? '#181823' : CLOAK, vertexColors: true, side: THREE.FrontSide }));
+  const inner = new THREE.Mesh(geo.clone(), new THREE.MeshLambertMaterial({ color: cloud ? '#781527' : LINING, side: THREE.BackSide }));
   cape.add(outer, inner);
-  cape.add(band(0, 0.13, 0.012, '#26482f', true)); // 翻領
-  cape.add(band(0.9, 0.93, 0.004, '#1d3824')); // 下襬縫線
+  cape.add(band(0, 0.13, 0.012, cloud ? '#a72136' : '#26482f', true)); // 翻領
+  cape.add(band(0.9, 0.93, 0.004, cloud ? '#ce3648' : '#1d3824')); // 下襬縫線
   // 前面兩顆銅扣：領口兩邊開口處
   const brass = new THREE.MeshLambertMaterial({ color: '#b08a3e' });
   for (const s of [-1, 1]) {
@@ -89,7 +90,11 @@ export function scoutCloak(torso: THREE.Object3D) {
     cape.add(knob);
   }
   // 徽章：同一個圓錐上中間一小塊（背後平的那段），貼圖照弧長與高度的比例；自己微微發光（夜裡看得出圖案）
-  const tex = emblem();
+  if (cloud && !cloudTex) {
+    cloudTex = new THREE.TextureLoader().load(`${import.meta.env.BASE_URL}textures/storm.svg`);
+    cloudTex.colorSpace = THREE.SRGBColorSpace;
+  }
+  const tex = cloud ? cloudTex : emblem();
   const bh = 0.25, t0 = 0.17, t1 = t0 + bh / HEIGHT;
   const rMid = radiusAt((t0 + t1) / 2) + 0.004;
   const arc = (bh * EMBLEM_ASPECT) / rMid;

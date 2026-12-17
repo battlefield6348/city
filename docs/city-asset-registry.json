@@ -350,6 +350,21 @@
       "notes": "MIT 要保留版權聲明（授權檔已保留）"
     },
     {
+      "id": "storm-cloak",
+      "name": "曉之披風雷雲紋",
+      "author": "OpenAI Codex",
+      "source": "專案內繪製 SVG",
+      "license": "未另行宣告",
+      "version": "1",
+      "path": "textures/storm.svg",
+      "licenseFile": null,
+      "use": "神羅天征獎勵披風背紋",
+      "classic": "使用中",
+      "retro": "沿用",
+      "check": "AI 生成未宣告授權",
+      "notes": "原創紅色雷雲與閃電圖案"
+    },
+    {
       "id": "scout-emblem",
       "name": "調查兵團徽章",
       "author": "《進擊的巨人》原作者與出版社",
@@ -659,6 +674,21 @@
       "retro": "沿用",
       "check": "通過",
       "notes": "只在魔法城載入；手上的法術書、單手魔杖藏起來只留法杖"
+    },
+    {
+      "id": "pixelfx",
+      "name": "魔法命中像素特效",
+      "author": "Patch、Hugo Duprez（pixelfx）",
+      "source": "https://github.com/patch-gg/pixelfx",
+      "license": "MIT",
+      "version": "0.3.1（5294518，2026-12-16 烤成連續圖）",
+      "path": "textures/pixelfx",
+      "licenseFile": "textures/pixelfx/License.txt",
+      "use": "S229 魔法攻擊招式命中的特效（web/scripts/pixelfx.mjs 產生）",
+      "classic": "使用中",
+      "retro": "沿用",
+      "check": "需標示出處",
+      "notes": "MIT 要保留版權聲明（授權檔已保留）"
     }
   ]
 }

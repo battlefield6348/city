@@ -1,14 +1,17 @@
 // S229 魔杖施法的畫面：按住右鍵時疊在畫面上的 2D 光痕（SpellInk）、飛出去的發光形狀與招式特效（SpellFx）。
 // 規則與參數在 spells/wandSpell.ts（純函式）；這裡只畫，打中誰由 CityScene 在發射當下判定好、飛到才跑 onLand。
 import * as THREE from 'three';
+import { pressure, type Clash } from './spells/elements';
 import type { Point } from './spells/recognizer';
 import { circleStroke, shieldStroke, starStroke } from './spells/recognizer';
 import { normalizeStroke, toLinePositions } from './spells/strokeShape';
+import pixelFx from './spells/pixelFx.json';
 import { SHIELD_CENTER_Y, SPELLS, STAR_LIFE, starStep, type SpellKind } from './spells/wandSpell';
+import { waveSpeed } from './spells/ruin';
 
 type V3 = { x: number; y: number; z: number };
 
-/** 按住右鍵時的 2D 光痕：蓋在城市畫面上的 canvas（不擋滑鼠），每加一點重畫整筆。 */
+/** 按住右鍵時（與畫好等發射時）的 2D 光痕：蓋在城市畫面上的 canvas（不擋滑鼠），每加一點重畫整筆。 */
 export class SpellInk {
   readonly canvas = document.createElement('canvas');
   private ctx = this.canvas.getContext('2d');
@@ -25,8 +28,9 @@ export class SpellInk {
     return { w: this.host.clientWidth, h: this.host.clientHeight };
   }
 
-  show(on: boolean) {
+  show(on: boolean, opacity = 1) {
     this.canvas.style.display = on ? 'block' : 'none';
+    this.canvas.style.opacity = String(opacity);
     if (!on) return;
     const { w, h } = this.size();
     this.dpr = Math.min(2, window.devicePixelRatio || 1);
@@ -40,7 +44,7 @@ export class SpellInk {
     if (!c) return;
     c.setTransform(this.dpr, 0, 0, this.dpr, 0, 0);
     c.clearRect(0, 0, this.canvas.width, this.canvas.height);
-    if (points.length < 2) return;
+    if (!points.length) return;
     c.lineCap = 'round';
     c.lineJoin = 'round';
     // 外圈柔光＋白芯
@@ -92,6 +96,8 @@ const SHOCK_SECONDS = 0.55; // 地上的擴散衝擊環
 const SPARK_SECONDS = 0.8; // 命中粒子
 
 interface Flight {
+  shotId?: number;
+  speed: number;
   root: THREE.Group; // 位置與朝向（+z 朝回施法的人，形狀照畫的樣子給後面的人看）
   spin: THREE.Group; // 繞前進方向轉
   trail: THREE.Points;
@@ -104,15 +110,21 @@ interface Flight {
   kind: SpellKind;
   color: string;
   onLand: (() => void) | null;
+  grow: number;
 }
 
 interface Star { obj: THREE.Group; pos: V3; vel: V3; age: number; target: (() => V3 | null) | null; hit: (() => void) | null }
 interface Ring { obj: THREE.Group; age: number; life: number; follow: (() => V3 | null) | null }
 interface Flash { obj: THREE.Sprite; age: number; scale: number }
 interface Shock { obj: THREE.Mesh; age: number; r: number }
-interface Sparks { obj: THREE.Points; vel: Float32Array; age: number; life: number; gravity: number; size: number; grow: number; alpha: number }
+interface Sparks { absorb?: V3; obj: THREE.Points; vel: Float32Array; age: number; life: number; gravity: number; size: number; grow: number; alpha: number }
 interface Pillar { obj: THREE.Mesh; age: number }
 interface Ward { obj: THREE.Group; age: number; size: number }
+/** 命中的像素特效（pixelfx，MIT；連續圖由 web/scripts/pixelfx.mjs 烤）。 */
+export type PixelName = keyof typeof pixelFx.sheets;
+interface Pixel { obj: THREE.Sprite; name: PixelName; age: number; step?: (at: THREE.Vector3, dt: number, remaining: number) => void }
+const PIXEL_URL = `${import.meta.env.BASE_URL}textures/pixelfx/`;
+
 interface Beam { obj: THREE.Mesh; age: number }
 const BEAM_SECONDS = 0.22; // 轟炸光束留多久
 // 轟炸飛彈（2026-12-09 使用者：像飛彈會轉彎、有飛行時間、打中有反饋）：先往旁邊甩出去再追，越飛轉得越急
@@ -121,11 +133,23 @@ const MISSILE_SPEED = 9;
 const MISSILE_TURN = 4; // 一開始每秒轉向的力道，之後越來越大
 const MISSILE_LIFE = 2.5;
 interface Aura { obj: THREE.Group; bubble: THREE.Mesh; glyphs: THREE.Group; start: number; age: number; life: number; follow: () => V3 | null }
+const MAX_EXTRA_PIXELS = 30;
+const SLASH_FADE = 0.35; // 斬擊掃過的光面
 const PILLAR_SECONDS = 1.6; // 治療光柱
+
+/** 連續圖第 frame 格的四角 UV（左下、右下、右上、左上）。 */
+export function pixelUv(name: PixelName, frame: number): number[] {
+  const { cols, rows } = pixelFx.sheets[name];
+  const u = (frame % cols) / cols, v = 1 - (Math.floor(frame / cols) + 1) / rows;
+  const [u1, v1] = [u + 1 / cols, v + 1 / rows];
+  return [u, v, u1, v, u1, v1, u, v1];
+}
 
 /** 飛出去的魔法：發光形狀、光尾、星星分裂、定身光環、命中閃光。只有畫面。 */
 export class SpellFx {
   private flights: Flight[] = [];
+  private duels = new Map<number, { root: THREE.Group; joint: THREE.Sprite; arms: THREE.Group[]; state: Clash; ratio: number; follow?: (shot: Clash['a']) => THREE.Vector3 }>();
+  private balls = new Map<string, THREE.ShaderMaterial>();
   private stars: Star[] = [];
   private rings: Ring[] = [];
   private flashes: Flash[] = [];
@@ -136,6 +160,9 @@ export class SpellFx {
   private auras: Aura[] = [];
   private beams: Beam[] = [];
   private missiles: Missile[] = [];
+  private pixels: Pixel[] = [];
+  private slashes: Pillar[] = [];
+  private pixelMats = new Map<PixelName, THREE.SpriteMaterial>();
   private beamGeo = new THREE.BoxGeometry(1, 1, 1).translate(0, 0, 0.5);
   private beamMat = new THREE.MeshBasicMaterial({ color: '#e9b8ff', transparent: true, opacity: 0.9, depthWrite: false, blending: THREE.AdditiveBlending });
   private bubbleGeo = new THREE.SphereGeometry(1, 32, 20);
@@ -146,6 +173,15 @@ export class SpellFx {
 
   constructor(private scene: THREE.Scene, private glow: THREE.Texture) {
     this.trailMat = new THREE.PointsMaterial({ map: glow, size: 0.13, vertexColors: true, transparent: true, depthWrite: false, blending: THREE.AdditiveBlending });
+    // 一開始就載：第一發飛到時圖要在了
+    const loader = new THREE.TextureLoader();
+    for (const name of Object.keys(pixelFx.sheets) as PixelName[]) {
+      const map = loader.load(`${PIXEL_URL}${name}.png`);
+      map.colorSpace = THREE.SRGBColorSpace;
+      map.magFilter = map.minFilter = THREE.NearestFilter;
+      map.generateMipmaps = false;
+      this.pixelMats.set(name, new THREE.SpriteMaterial({ map, transparent: true, depthWrite: false }));
+    }
   }
 
   private dots(color: string, size: number) {
@@ -161,10 +197,49 @@ export class SpellFx {
     return s;
   }
 
+  private ball(kind: 'triangle' | 'water', size: number) {
+    let material = this.balls.get(kind);
+    if (!material) {
+      material = new THREE.ShaderMaterial({
+        uniforms: {
+          tint: { value: new THREE.Color(SPELLS[kind].color) },
+          core: { value: new THREE.Color(kind === 'water' ? '#96ffff' : '#fff283') }
+        },
+        vertexShader: `
+          varying vec3 pos, n, eye;
+          void main() {
+            vec4 p = modelViewMatrix * vec4(position,1.);
+            pos = position;
+            n = normalMatrix * normal;
+            eye = -p.xyz;
+            gl_Position = projectionMatrix * p;
+          }`,
+        fragmentShader: `
+          varying vec3 pos, n, eye;
+          uniform vec3 tint, core;
+          void main() {
+            float edge = 1. - abs(dot(normalize(n), normalize(eye)));
+            float swirl = sin(pos.y*13. + 4.*sin(4.*pos.x + pos.z*6.));
+            float light = .14 + .6*smoothstep(.36,1.,swirl) + .85*edge*edge;
+            gl_FragColor = vec4(mix(tint,core,min(light,1.)),1.);
+            #include <colorspace_fragment>
+          }`
+      });
+      this.balls.set(kind, material);
+    }
+    const ball = new THREE.Mesh(this.bubbleGeo, material);
+    ball.scale.setScalar(size);
+    return ball;
+  }
+
   /** 一個發光形狀（中心在原點、xy 平面）：形狀點陣＋中間一顆光點；光彈只有光點。 */
   // fine：小盾這種小形狀的光點跟著縮（飛行中的招式光點最小照 0.45 那麼大，縮下去會變暗）
   private shape(kind: SpellKind, stroke: Point[], size: number, closed = false, color = SPELLS[kind].color, fine = false) {
     const g = new THREE.Group();
+    if (kind === 'water' || kind === 'triangle') {
+      g.add(this.ball(kind, size), this.orb(color, size * 4));
+      return g;
+    }
     if (kind === 'tap' || stroke.length < 2) {
       g.add(this.orb(color, size * 1.6), this.orb('#ffffff', size * 0.6));
       return g;
@@ -178,8 +253,8 @@ export class SpellFx {
   }
 
   /** 發射：從 from 立起形狀、朝 to 飛，邊飛邊轉、拖光尾；飛到跑 onLand。color 換顏色（S229 魔法衛兵的藍白光彈）。 */
-  // size：形狀半邊長（世界單位），照畫的大小換算（wandSpell 的 spellSize ÷ 2）
-  cast(kind: SpellKind, stroke: Point[], from: V3, to: V3, onLand: (() => void) | null = null, color = SPELLS[kind].color, size = SPELLS[kind].size) {
+  // size：形狀半邊長（世界單位），照蓄力換算（wandSpell 的 spellSize ÷ 2）
+  cast(kind: SpellKind, stroke: Point[], from: V3, to: V3, onLand: (() => void) | null = null, color = SPELLS[kind].color, size = SPELLS[kind].size, grow = 1, shotId?: number, speed = SPELLS[kind].speed) { // grow：飛到終點時變幾倍大
     const f = new THREE.Vector3(from.x, from.y, from.z);
     const t = new THREE.Vector3(to.x, to.y, to.z);
     const len = f.distanceTo(t);
@@ -198,7 +273,81 @@ export class SpellFx {
     const trail = new THREE.Points(tg, this.trailMat);
     trail.frustumCulled = false;
     this.scene.add(root, trail);
-    this.flights.push({ root, spin, trail, hist, from: f, dir, len, d: 0, age: 0, kind, color, onLand });
+    this.flights.push({ shotId, speed, root, spin, trail, hist, from: f, dir, len, d: 0, age: 0, kind, color, onLand, grow });
+  }
+
+  stopBall(id: number) {
+    const i = this.flights.findIndex(f => f.shotId === id);
+    if (i < 0) return;
+    const [f] = this.flights.splice(i, 1);
+    this.dropFlight(f!);
+  }
+
+  private dropFlight(f: Flight) {
+    this.drop(f.root);
+    f.trail.removeFromParent();
+    f.trail.geometry.dispose();
+  }
+
+  clash(state: Clash, follow?: (shot: Clash['a']) => THREE.Vector3) {
+    const {a, b, phase} = state;
+    const old = this.duels.get(a.id);
+    if (phase === 'end' || phase === 'cancel') {
+      if (old) {
+        this.spark(old.joint.position, '#e1faff', 55, 3, { rise: 1.6 });
+        this.dropDuel(old.root);
+        this.duels.delete(a.id);
+        return old.joint.position.clone();
+      }
+      return;
+    }
+    if (old) { old.state = state; return; }
+    this.stopBall(a.id);
+    this.stopBall(b.id);
+    const root = new THREE.Group();
+    const joint = this.orb('#fffce5', 2.1);
+    const arms = [a,b].map(shot => {
+      const arm = new THREE.Group();
+      for (const [width, opacity] of [[0.055,1],[0.13,0.8],[0.24,0.24]] as const) {
+        const mesh = new THREE.Mesh(this.pillarGeo, new THREE.MeshBasicMaterial({
+          color: width < 0.1 ? '#fffce4' : SPELLS[shot.kind].color, transparent: true, opacity,
+          depthWrite: false, blending: THREE.AdditiveBlending, side: THREE.DoubleSide
+        }));
+        mesh.scale.set(width,1,width);
+        arm.add(mesh);
+      }
+      // 兩條螺旋光絲沿光束向交會點流動。
+      const strand = new THREE.Group();
+      for (const phase of [0, Math.PI]) {
+        const path = Array.from({length: 97}, (_, i) => {
+          const t = i / 96, angle = phase + 15 * t;
+          const r = 0.15 + 0.18 * Math.sin(Math.PI * t);
+          return new THREE.Vector3(r * Math.cos(angle), t, r * Math.sin(angle));
+        });
+        strand.add(new THREE.Line(new THREE.BufferGeometry().setFromPoints(path),
+          new THREE.LineBasicMaterial({color: SPELLS[shot.kind].color, transparent: true, blending: THREE.AdditiveBlending, depthWrite: false})));
+      }
+      arm.add(strand);
+      root.add(arm);
+      return arm;
+    });
+    root.add(joint);
+    this.scene.add(root);
+    this.duels.set(a.id, { state, root, joint, arms, ratio: 0.5, follow });
+  }
+
+  private dropDuel(root: THREE.Group) {
+    root.traverse(o => {
+      if (o instanceof THREE.Line) o.geometry.dispose();
+      if (o instanceof THREE.Mesh || o instanceof THREE.Line) o.material.dispose();
+    });
+    this.drop(root);
+  }
+
+  resetElements() {
+    for (const {root} of this.duels.values()) this.dropDuel(root);
+    this.duels.clear();
+    for (const f of [...this.flights]) if (f.shotId !== undefined) this.stopBall(f.shotId);
   }
 
   /** 定身光環：躺平繞著打中點轉 life 秒；r 是半徑，follow 給了就跟著那個人（被定身的人身上一圈）。 */
@@ -213,9 +362,32 @@ export class SpellFx {
   }
 
   /** 地上的擴散衝擊環：從打中點往外擴到半徑 r（範圍魔法的範圍就畫這麼大）。 */
-  shock(at: V3, r: number, color: string) {
-    const obj = new THREE.Mesh(this.shockGeo, new THREE.MeshBasicMaterial({ color, transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, side: THREE.DoubleSide }));
-    obj.position.set(at.x, at.y + 0.05, at.z);
+  shock(at: V3, r: number, color: string, sphere = false) {
+    const obj = sphere ? new THREE.Mesh(this.bubbleGeo, new THREE.ShaderMaterial({
+      uniforms: { tint: { value: new THREE.Color(color) }, progress: { value: 0 } },
+      transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, side: THREE.DoubleSide,
+      vertexShader: `
+        varying vec3 n, eye, axis;
+        void main() {
+          vec4 p = modelViewMatrix * vec4(position, 1.);
+          n = normalMatrix * normal;
+          eye = -p.xyz;
+          axis = position;
+          gl_Position = projectionMatrix * p;
+        }`,
+      fragmentShader: `
+        varying vec3 n, eye, axis;
+        uniform vec3 tint;
+        uniform float progress;
+        void main() {
+          float rim = pow(max(0., 1. - abs(dot(normalize(n), normalize(eye)))), 2.);
+          vec3 d = normalize(axis);
+          float arc = sin(26. * d.y + 4. * sin(d.x * 5. + d.z * 3.) - progress * 12.);
+          float glow = .075 + .85 * rim + .21 * smoothstep(.88, 1., arc);
+          gl_FragColor = vec4(mix(tint, vec3(1.), rim), glow * (1. - smoothstep(.58, 1., progress)));
+        }`
+    })) : new THREE.Mesh(this.shockGeo, new THREE.MeshBasicMaterial({ color, transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, side: THREE.DoubleSide }));
+    obj.position.set(at.x, at.y + (sphere ? SHIELD_CENTER_Y : 0.05), at.z);
     obj.scale.setScalar(0.1);
     obj.renderOrder = 2;
     this.scene.add(obj);
@@ -224,13 +396,14 @@ export class SpellFx {
 
   /** 命中粒子：n 顆往四周噴、受重力、淡掉。 */
   /** `dark`：一般混色（疊加的深色看不見，煙霧用）；`grow`：粒子大小活到最後變幾倍；`alpha`：一開始多不透明。 */
-  spark(at: V3, color: string, n = 40, speed = 3, opts: { life?: number; gravity?: number; rise?: number; spread?: number; size?: number; dark?: boolean; grow?: number; alpha?: number } = {}) {
+  spark(at: V3, color: string, n = 40, speed = 3, opts: { origins?: V3[]; life?: number; gravity?: number; rise?: number; spread?: number; size?: number; dark?: boolean; grow?: number; alpha?: number } = {}) {
     const pos = new Float32Array(n * 3);
     const vel = new Float32Array(n * 3);
     const { life = SPARK_SECONDS, gravity = 5, rise = 0, spread = 0, size = 0.12, dark = false, grow = 1, alpha = 1 } = opts;
     for (let i = 0; i < n; i++) {
       const sa = Math.random() * Math.PI * 2, sr = spread * Math.sqrt(Math.random());
-      pos.set([at.x + Math.cos(sa) * sr, at.y, at.z + Math.sin(sa) * sr], i * 3);
+      const origin = opts.origins?.[i % opts.origins.length] ?? at;
+      pos.set([origin.x + Math.cos(sa) * sr, origin.y, origin.z + Math.sin(sa) * sr], i * 3);
       const a = Math.random() * Math.PI * 2;
       const up = Math.random();
       const v = speed * (0.4 + Math.random() * 0.6);
@@ -240,7 +413,7 @@ export class SpellFx {
     const obj = new THREE.Points(geo, new THREE.PointsMaterial({ map: this.glow, color, size, transparent: true, opacity: alpha, depthWrite: false, blending: dark ? THREE.NormalBlending : THREE.AdditiveBlending }));
     obj.frustumCulled = false;
     this.scene.add(obj);
-    this.sparks.push({ obj, vel, age: 0, life, gravity, size, grow, alpha });
+    this.sparks.push({ absorb: opts.origins ? at : undefined, obj, vel, age: 0, life, gravity, size, grow, alpha });
   }
 
   /** 治療光環（螺旋回血）：腳下綠色擴散環照範圍 r、綠光柱、上飄的綠光粒子。 */
@@ -327,6 +500,36 @@ export class SpellFx {
     this.spark(at, SPELLS.shield.color, 8, 1.2, { life: 0.35, gravity: 2, size: 0.07 });
   }
 
+  /** 命中的像素特效：面向鏡頭播一輪，r 是招式範圍半徑；材質共用，每個只有自己的 UV。 */
+  pixel(name: PixelName, at: V3, r: number, extra = false, step?: Pixel['step']) { // extra：大範圍時每棟各放一個，同時太多就省略
+    if (extra && this.pixels.length >= MAX_EXTRA_PIXELS) return;
+    const { w, h, pivot, radius } = pixelFx.sheets[name];
+    const [l, t] = [-pivot[0]!, pivot[1]!];
+    const obj = new THREE.Sprite(this.pixelMats.get(name)!);
+    obj.geometry = new THREE.BufferGeometry()
+      .setAttribute('position', new THREE.Float32BufferAttribute([l, t - h, 0, l + w, t - h, 0, l + w, t, 0, l, t, 0], 3))
+      .setAttribute('uv', new THREE.Float32BufferAttribute(pixelUv(name, 0), 2))
+      .setIndex([0, 1, 2, 0, 2, 3]);
+    obj.frustumCulled = false;
+    obj.position.set(at.x, at.y, at.z);
+    obj.scale.setScalar(r / radius);
+    obj.renderOrder = 3;
+    this.scene.add(obj);
+    this.pixels.push({ obj, name, age: 0, step });
+  }
+
+  /** 斬擊掃過的面：從眼前到遠處一片淡光，外加一條亮的刀痕，很快淡掉（S250）。 */
+  slash(eye: V3, d0: V3, d1: V3, range: number) {
+    const p = (d: V3, k: number) => new THREE.Vector3(eye.x + d.x * k, eye.y + d.y * k, eye.z + d.z * k);
+    const color = SPELLS.slash.color;
+    const geo = new THREE.BufferGeometry().setFromPoints([p(d0, 1.2), p(d1, 1.2), p(d1, range), p(d0, range)]).setIndex([0, 1, 2, 0, 2, 3]);
+    const obj = new THREE.Mesh(geo, new THREE.MeshBasicMaterial({ color, transparent: true, opacity: 0.35, depthWrite: false, side: THREE.DoubleSide, blending: THREE.AdditiveBlending }));
+    obj.frustumCulled = false;
+    obj.renderOrder = 2;
+    this.scene.add(obj);
+    this.slashes.push({ obj, age: 0 });
+  }
+
   /** 命中閃一下。 */
   flash(at: V3, kind: SpellKind, color = SPELLS[kind].color, scale = 0.5) {
     const obj = this.orb(color, scale);
@@ -336,11 +539,30 @@ export class SpellFx {
   }
 
   update(dt: number) {
+    for (const duel of this.duels.values()) {
+      const {a,b,clicks} = duel.state;
+      const start = duel.follow?.(a) ?? new THREE.Vector3().copy(a.from);
+      const end = duel.follow?.(b) ?? new THREE.Vector3().copy(b.from);
+      duel.ratio = THREE.MathUtils.damp(duel.ratio, pressure(...clicks), 14, dt);
+      const joint = duel.joint.position.lerpVectors(start, end, duel.ratio);
+      const pulse = 1 + Math.sin(performance.now() * 0.026) * 0.14;
+      duel.arms.forEach((arm, i) => {
+        arm.position.copy(i ? end : start);
+        const axis = joint.clone().sub(arm.position);
+        arm.scale.set(pulse, axis.length(), pulse);
+        arm.quaternion.setFromUnitVectors(THREE.Object3D.DEFAULT_UP, axis.normalize());
+        arm.rotateY(performance.now() * 0.016);
+        if (Math.random() < dt * 14) this.spark(arm.position.clone().lerp(joint, Math.random()),
+          SPELLS[i ? b.kind : a.kind].color, 4, 1.4, { life: 0.24, size: 0.12 });
+      });
+      duel.joint.scale.setScalar(2.1 * pulse);
+      if (Math.random() < dt * 18) this.spark(joint, '#f1faff', 6, 2.8, {life: 0.28, rise: 1.3});
+    }
     this.flights = this.flights.filter((f) => {
       f.age += dt;
-      f.d = Math.min(f.len, f.d + SPELLS[f.kind].speed * dt);
+      f.d = Math.min(f.len, f.d + f.speed * dt);
       f.root.position.copy(f.from).addScaledVector(f.dir, f.d);
-      f.root.scale.setScalar(Math.min(1, 0.3 + f.age * 6)); // 剛放出來時從小立起來
+      f.root.scale.setScalar(Math.min(1, 0.3 + f.age * 6) * (1 + ((f.grow - 1) * f.d) / (f.len || 1))); // 剛放出來時從小立起來
       f.spin.rotation.z += SPELLS[f.kind].spin * dt;
       // 光尾每 TRAIL_STEP 補一點（飛得快、畫面慢時也是一條連續的光，不是幾顆珠子）
       const hx = f.hist[0]!, hy = f.hist[1]!, hz = f.hist[2]!;
@@ -351,12 +573,13 @@ export class SpellFx {
         for (let j = 0; j < k; j++) f.hist.set([p.x + (hx - p.x) * (j / k), p.y + (hy - p.y) * (j / k), p.z + (hz - p.z) * (j / k)], j * 3);
       }
       f.trail.geometry.attributes.position!.needsUpdate = true;
+      if ((f.kind === 'triangle' || f.kind === 'water') && Math.random() < dt * 28) {
+        this.spark(p, f.color, 5, 0.7, {life: 0.32, rise: f.kind === 'water' ? -0.3 : 0.6, size: 0.09});
+      }
       if (f.d < f.len) return true;
       f.onLand?.();
-      this.flash(f.root.position, f.kind, f.color, f.kind === 'tap' ? 0.5 : 1.2);
-      this.drop(f.root);
-      f.trail.removeFromParent();
-      f.trail.geometry.dispose();
+      if (f.shotId === undefined) this.flash(f.root.position, f.kind, f.color, f.kind === 'tap' ? 0.5 : 1.2 * Math.min(6, f.grow));
+      this.dropFlight(f);
       return false;
     });
     this.stars = this.stars.filter((s) => {
@@ -408,6 +631,28 @@ export class SpellFx {
       m.hit(m.pos);
       this.spark(m.pos, '#f3d2ff', 14, 2.2, { life: 0.35, size: 0.05 }); // 打中：一小團火花加閃光
       this.flash(m.pos, 'star', undefined, 0.5);
+      this.pixel('mana', m.pos, 0.35);
+      return false;
+    });
+    this.slashes = this.slashes.filter((s) => {
+      s.age += dt;
+      (s.obj.material as THREE.MeshBasicMaterial).opacity = 0.35 * Math.max(0, 1 - s.age / SLASH_FADE);
+      if (s.age < SLASH_FADE) return true;
+      this.dropSlash(s);
+      return false;
+    });
+    this.pixels = this.pixels.filter((p) => {
+      const remaining = pixelFx.sheets[p.name].frames / pixelFx.fps - p.age;
+      p.step?.(p.obj.position, Math.min(dt, remaining), remaining);
+      p.age += dt;
+      const frame = Math.floor(p.age * pixelFx.fps);
+      if (frame < pixelFx.sheets[p.name].frames) {
+        const uv = p.obj.geometry.attributes.uv as THREE.BufferAttribute;
+        uv.copyArray(pixelUv(p.name, frame)).needsUpdate = true;
+        return true;
+      }
+      p.obj.removeFromParent();
+      p.obj.geometry.dispose();
       return false;
     });
     this.beams = this.beams.filter((b) => {
@@ -458,9 +703,14 @@ export class SpellFx {
     });
     this.shocks = this.shocks.filter((s) => {
       s.age += dt;
-      const t = s.age / SHOCK_SECONDS;
-      s.obj.scale.setScalar(s.r * (1 - Math.pow(1 - Math.min(1, t), 3)));
-      (s.obj.material as THREE.MeshBasicMaterial).opacity = Math.max(0, 1 - t);
+      const t = s.age / Math.max(SHOCK_SECONDS, s.r / waveSpeed(s.r));
+      if (s.obj.material instanceof THREE.ShaderMaterial) {
+        s.obj.scale.setScalar(s.r * t);
+        s.obj.material.uniforms.progress!.value = t;
+      } else {
+        s.obj.scale.setScalar(s.r * (1 - Math.pow(1 - Math.min(1, t), 3)));
+        (s.obj.material as THREE.MeshBasicMaterial).opacity = Math.max(0, 1 - t);
+      }
       if (t < 1) return true;
       s.obj.removeFromParent();
       (s.obj.material as THREE.Material).dispose();
@@ -480,6 +730,12 @@ export class SpellFx {
       const m = s.obj.material as THREE.PointsMaterial;
       const k = Math.min(1, s.age / s.life);
       m.opacity = s.alpha * Math.max(0, 1 - k);
+      if (s.absorb) {
+        const { x, y, z } = s.absorb;
+        s.obj.rotation.y = k * 5;
+        s.obj.scale.setScalar(1 - k);
+        s.obj.position.set(-x, -y, -z).applyQuaternion(s.obj.quaternion).multiplyScalar(1 - k).add(s.absorb);
+      }
       if (s.grow !== 1) m.size = s.size * (1 + (s.grow - 1) * k);
       if (s.age < s.life) return true;
       s.obj.removeFromParent();
@@ -498,6 +754,12 @@ export class SpellFx {
     });
   }
 
+  private dropSlash(s: Pillar) {
+    s.obj.removeFromParent();
+    s.obj.geometry.dispose();
+    (s.obj.material as THREE.Material).dispose();
+  }
+
   private dropAura(a: Aura) {
     (a.bubble.material as THREE.Material).dispose();
     this.drop(a.obj);
@@ -508,17 +770,20 @@ export class SpellFx {
     for (const b of this.beams) b.obj.removeFromParent();
     this.beams = [];
     this.missiles = [];
+    for (const p of this.pixels) (p.obj.removeFromParent(), p.obj.geometry.dispose());
+    this.pixels = [];
+    for (const s of this.slashes) this.dropSlash(s);
+    this.slashes = [];
+    for (const m of this.pixelMats.values()) (m.map?.dispose(), m.dispose());
     this.beamGeo.dispose();
     this.beamMat.dispose();
     for (const a of this.auras) this.dropAura(a);
     this.wards = [];
     this.auras = [];
     this.bubbleGeo.dispose();
-    for (const f of this.flights) {
-      this.drop(f.root);
-      f.trail.removeFromParent();
-      f.trail.geometry.dispose();
-    }
+    this.resetElements();
+    for (const mat of this.balls.values()) mat.dispose();
+    for (const f of this.flights) this.dropFlight(f);
     for (const s of this.stars) this.drop(s.obj);
     for (const r of this.rings) this.drop(r.obj);
     for (const f of this.flashes) this.drop(f.obj);

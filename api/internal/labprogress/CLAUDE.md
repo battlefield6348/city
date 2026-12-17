@@ -20,3 +20,5 @@
 ## 與上層的關係
 
 表 `lab_progress`（migration `202612081300_create_lab_progress`，`user_id` 參照 `users`）；前端是 `web/src/lab/progress.ts`、`views/LabRecordsView.vue`。
+
+- S246 新人結業：`GET /api/me/training`（同樣 `SessionOnly`）回 `{track, newcomer, graduated, lessons}`，`lessons` 是 `user.Training` 算的每門必修狀態；`training()` 讀自己的紀錄算必修，新人全部完成就 `UPDATE users SET role = 'member', graduated_at = now() WHERE role = 'newcomer'`（條件帶角色、看 `RowsAffected`，管理員同時改角色不會被蓋，也不會錯報結業）。`PUT /lab/progress/:lesson` 寫完紀錄，登入者是新人就跑一次 `training()`；GET 也會跑，所以必修表改小後新人下次打開就結業。

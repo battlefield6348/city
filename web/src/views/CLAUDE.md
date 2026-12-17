@@ -1,7 +1,7 @@
 # web/src/views/
 
-- S245 外部展示版（`STATIC`）：`CityView` 加 `city-page--demo`，不顯示篩選與統計、圖例、工單提示框（`hover` 不設 `tip`）、子母畫面、鍵盤說明，`pick` 不開工單。
-- S245：`CityView` 在 `TOUCH`、走路假鎖、沒死時掛 `CityTouchControls`（`z-index: 3`，只蓋下方七成，右上工具列照常點得到）；窄／矮螢幕（`max-width: 700px`、`max-height: 500px`）城市頁高度用 `100dvh`、不設最小高度，工具列橫向捲動、篩選往下讓、說明文字與圖例收掉；觸控裝置藏鍵盤說明（保留 `walk-hint--choose`）。
+- S251 外部展示版（`STATIC`）：`CityView` 加 `city-page--demo`，不顯示篩選與統計、圖例、工單提示框（`hover` 不設 `tip`）、子母畫面、鍵盤說明，`pick` 不開工單。靜態版無帳號後端與角色選單，施放神羅天征不送披風解鎖請求。
+- S251：`CityView` 在 `TOUCH`、走路假鎖、沒死時掛 `CityTouchControls`（`z-index: 3`，只蓋下方七成，右上工具列照常點得到）；窄／矮螢幕（`max-width: 700px`、`max-height: 500px`）城市頁高度用 `100dvh`、不設最小高度，工具列橫向捲動、篩選往下讓、說明文字與圖例收掉；觸控裝置藏鍵盤說明（保留 `walk-hint--choose`）。
 
 - 城市頁建立場景前透過 `cityRuntime.ts` 設定團隊主題。HUD 型別從 `cityEvents.ts` 匯入。
 - Backlog 勾選工單後在視窗底部顯示懸浮批次操作列，清空選取後收起。
@@ -56,7 +56,7 @@
 - `CityView.vue` 的遊戲時間與四季（S84、S85，見 `city/atmosphere.ts`、`city/season.ts`）：**畫面上不顯示時間也不顯示季節、也不讓使用者選季節**（2026-11-04 使用者要求拿掉 HUD 時鐘與季節鈕；時間與季節只是城市自己的樣子，季節照真實日期）。`tickClock`（每秒，只有 `PLAY` 才建 `setInterval`）只更新 `nightNow`：聖地的夜晚環境音，行走時看夜色（`clockNight()` > 0.55 夜晚、< 0.45 白天、中間維持原狀，遲滯：黃昏時環境音不會一直開開關關），俯瞰照深淺色（`setSoundNight` 的 watch 同時看 `theme.isDark`、`cityMode`、`nightNow`）；頁首的深淺色切換在遊玩模式照常可用，只影響介面。**網址 `?time=21:30`、`?season=winter` 只有開發時有效**（`import.meta.env.DEV`，正式建置整段不會進去；測試、截圖用，改了網址也會跟著換）
 - `CityView.vue` 的賽道計時（S88-3）：場景的 `lapTimer` 事件（`LapTimer`）存在 `lapTimer`，右上角（通緝星星底下）`.lap-timer` 顯示哪條賽道與第幾圈、這圈時間（`lapTime` 照 m:ss.d）、檢查點幾 / 幾、上一圈、最佳；只在 walk 模式、沒死時顯示（`data-testid="city-lap-timer"`）
 - `CityView.vue` 的多人競賽（S88-4）：`race = useCityRace(...)`（宣告在 `scene` 之後），收到的城市狀態交給 `race.receive`、`dropPeer` 時 `race.drop`，每次送狀態前 `race.tick()` 拿 `rc`／`rp` 放進狀態；手機傳 `race` slot 放 `CityRaceApp`，畫面上掛 `CityRace`；`onPhoneKey` 的 Y／N 交給 `race.key`（聊天開著時不理）
-- `MembersView.vue`：admin 的成員管理（角色：成員／管理員／檢視者；標籤文字與顏色查 `ROLE_LABELS`、`ROLE_TAG_TYPES`，選項也從 `ROLE_LABELS` 產生），`n-data-table` 列出帳號；新增與編輯共用一個 modal（`editing` 為 null 是新增）；編輯時密碼留空代表不重設；編輯自己時角色與啟用開關停用、不顯示重設密碼（改自己的密碼走頁首選單）；Email 清空時送空字串（送 null 後端會當成不改）；停用中、不是自己的列多一個「移除」（popconfirm；名下有單時提示張數，張數從 `people` store 的 `assigned_count` 取，所以 mount 時也 `people.ensure()`），移除後不再出現在清單與篩選，舊單仍顯示名字；移除成功要自己 `people.refresh()`（自己造成的即時通知會被忽略，不重抓的話同一個分頁的篩選還會有這個人）
+- `MembersView.vue`：admin 的成員管理（角色：成員／管理員／檢視者／新人〔S246〕；標籤文字與顏色查 `ROLE_LABELS`、`ROLE_TAG_TYPES`，選項也從 `ROLE_LABELS` 產生），`n-data-table` 列出帳號；新增與編輯共用一個 modal（`editing` 為 null 是新增）；編輯時密碼留空代表不重設；編輯自己時角色與啟用開關停用、不顯示重設密碼（改自己的密碼走頁首選單）；Email 清空時送空字串（送 null 後端會當成不改）；停用中、不是自己的列多一個「移除」（popconfirm；名下有單時提示張數，張數從 `people` store 的 `assigned_count` 取，所以 mount 時也 `people.ensure()`），移除後不再出現在清單與篩選，舊單仍顯示名字；移除成功要自己 `people.refresh()`（自己造成的即時通知會被忽略，不重抓的話同一個分頁的篩選還會有這個人）
 - `TokensView.vue`：個人 API token（`/tokens`，頁首選單進來）；`n-data-table` 列名稱、開頭幾碼、權限、建立、最後使用、到期，撤銷用 popconfirm；建立 modal 選名稱、唯讀／可讀寫（檢視者停用、一律送唯讀）、效期（30 / 90 / 365 天、不過期，`NEVER`＝0 送 null）；建立後同一個 modal 改顯示原文（`data-testid="created-token"`，只顯示這一次）與「複製」，modal `@after-leave` 時清掉原文——http 部署（非 localhost）沒有 clipboard API，失敗時提示手動選取；頁面說明連到 `/api-docs`，建立後的對話框裡的連結開新分頁（`router.resolve` 取網址；在這裡跳頁會讓還沒存的 token 消失）；S152：管理員多一個「用途：績效評核專用」勾選（`token-reviews`，送 `reviews`，非管理員一律送 false、後端也擋；勾了自動切成可讀寫，唯讀的填不了評核），清單「權限」欄多藍色「績效評核」標籤
 - `ApiDocsView.vue`：API 說明（`/api-docs`，所有登入者）；build 時用 `?raw` 讀 repo 根目錄的 `docs/api.md`，用 `renderMarkdown` 渲染，內容只維護那一份；`export IINI_URL=` 那行換成 `window.location.origin`；「複製全文」（http 部署沒有 clipboard API 時提示改用下載）、「下載 Markdown」（`iini-api.md`）——網址打開的是前端頁面，AI 抓不到內容，要給 AI 就複製或下載原文；表格與程式碼的樣式寫在本檔（用 `--iini-*` 變數）
 
@@ -254,3 +254,12 @@ CityView 載入時 `loadRebuilds`（`GET /api/city/rebuilds`，`parseRebuilds`�
 - 展示版（`VITE_STATIC=on`）：`CityView` 右上角多一個「城市風格」下拉（`DEMO_CITIES`，見 `src/api/CLAUDE.md`），選了改網址 `?team=` 觸發整頁重載換主題。
 
 - S229 噬光幽影：`CityView` 收場景 `redStars`（給 `CityWanted` 的 `red`，通緝星後面的紅星）與 `chill`（`.wraith-chill` 全畫面四周結霜，`opacity` 照它、只在走路時顯示）。
+
+- S247 新人村：`CityView` 掛載時先抓 `/teams`，登入者是新人先 `auth.refreshUser()`，`cityFor` 算出的城市跟網址的 `cityTeam` 不同就 `window.location.replace` 到 `?team=`（主題是編譯期常數，要整頁載入）；場景 `school` 事件走 `openSchool`：同一個 `.city-lab` 疊層、上面多一排 `school-bar`（`city-school`，`GET /me/training` 的必修課，點了換課；開啟時跳到第一門還沒完成的課），關掉時新人重查一次，結業了就 `refreshUser` 並恭喜；提示文字 `school`。 S247-3：`updateStayIn` 照 `canLeave(auth.user)` 給 `scene.setStayIn`（`stayInText`：還差的課取 `lessonById` 標題冒號前那段），watch `[scene, 角色]`（immediate；新人且還沒抓過時先 `getMyTraining`），訓練所關掉沒結業也重算一次；只在新人村（`cityTheme.walled`）擋，沒有新人村時不擋；第一次抓訓練進度就已結業時先 `refreshUser`（角色變了 watch 會再跑）。
+- S249 渡海：`CityFlight` 的 `sail(team, name)` 事件走 `sail`：關選單、`scene.sail(go)` 讓船出港，船開完（約 10 秒）`go` 設 `sailTo` 蓋上 `city-sailing` 讀取畫面（沿用 `.boot` 樣式）再 `window.location.assign` 到 `?team=`；提示文字 `ferry`。
+
+- S246 新人：`MembersView` 角色多「新人」（`ROLE_LABELS`／`ROLE_TAG_TYPES` 綠色），選了才出現職類下拉（`member-track`，`TRACK_LABELS`：前端／後端／App／維運／UIUX／AI）；清單角色欄新人寫「新人・職類」（`roleText`）；職類只在角色是新人時送（空字串清掉），改回成員時不送、後端保留原本的職類；新增時直接帶 `track`。
+
+- S250 CityView 以 spellLoaded 顯示目前法術名稱、蓄力和耗魔。成功施放神羅天征才記錄解鎖。新玩家進城時主機優先補送破壞。
+
+- S250 CityView 訂閱 element，只有對波雙方顯示剩餘秒數、點擊數及自己使用的元素。離開時解除訂閱，連線重設時清掉對波。

@@ -127,3 +127,60 @@ func TestLabProgressRejectsBadInput(t *testing.T) {
 		}
 	}
 }
+
+// S246 新人結業：GET /me/training 列必修與進度；新人最後一門必修完成時角色自動改回 member 並記結業時間。
+func TestNewcomerGraduatesAfterRequiredLessons(t *testing.T) {
+	e := testutil.NewEnv(t, "labprogress")
+	id := e.SeedUser("rookie", "rookie-pass", user.RoleNewcomer)
+	e.SeedUser("vet", "vet-pass", user.RoleMember)
+	rookie, vet := e.Login("rookie", "rookie-pass"), e.Login("vet", "vet-pass")
+	if err := e.DB.Exec("UPDATE users SET track = 'frontend' WHERE id = ?", id).Error; err != nil {
+		t.Fatal(err)
+	}
+
+	type training struct {
+		Track     *string `json:"track"`
+		Newcomer  bool    `json:"newcomer"`
+		Graduated bool    `json:"graduated"`
+		Lessons   []struct {
+			Lesson   string `json:"lesson"`
+			Complete bool   `json:"complete"`
+			Need     int    `json:"need"`
+		} `json:"lessons"`
+	}
+	var tr training
+	testutil.Decode(t, e.Do("GET", "/api/me/training", rookie, nil), &tr)
+	if !tr.Newcomer || tr.Graduated || len(tr.Lessons) != 4 || tr.Lessons[3].Lesson != "nginx" {
+		t.Fatalf("新人必修 %+v", tr)
+	}
+	role := func() (user.Role, bool) {
+		var u user.User
+		e.DB.First(&u, id)
+		return u.Role, u.GraduatedAt != nil
+	}
+	put := func(lesson string, body any) {
+		if c := e.Do("PUT", "/api/lab/progress/"+lesson, rookie, body).Code; c != 204 {
+			t.Fatalf("記錄 %s %d", lesson, c)
+		}
+	}
+	put("scrum", map[string]any{"step": 11, "done": true})
+	put("git-rebase", map[string]any{"step": 6, "done": true})
+	put("nginx", map[string]any{"step": 13, "done": true})
+	put("http", map[string]any{"step": 11, "done": true, "solved": []string{"q0", "q1"}})
+	if r, g := role(); r != user.RoleNewcomer || g {
+		t.Fatalf("練習沒全對就結業 %s %v", r, g)
+	}
+	put("http", map[string]any{"step": 11, "solved": []string{"q2", "q3", "q4", "q5", "c0:0", "c0:1", "c0:2", "c1:0", "c1:1", "c1:2", "c1:3", "c2:0", "c2:1", "c2:2", "c3:0", "c3:1", "c3:2", "c4:0", "c4:1"}})
+	if r, g := role(); r != user.RoleMember || !g {
+		t.Fatalf("必修全完成應結業 %s %v", r, g)
+	}
+	testutil.Decode(t, e.Do("GET", "/api/me/training", rookie, nil), &tr)
+	if tr.Newcomer || !tr.Graduated {
+		t.Fatalf("結業後 %+v", tr)
+	}
+	// 非新人：不是新人、也沒結業
+	testutil.Decode(t, e.Do("GET", "/api/me/training", vet, nil), &tr)
+	if tr.Newcomer || tr.Graduated {
+		t.Fatalf("老員工 %+v", tr)
+	}
+}

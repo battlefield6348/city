@@ -426,7 +426,7 @@ const outDist = (b: Beach, p: Point) => p.x * b.out.x + p.z * b.out.z;
  * 在機場順時針那一邊補上沙灘與海（S132）：沙灘內緣在那個方向所有東西（外環、園區、賽道、基地、機場、avoid——八卦山）最外面再 BEACH_GAP，
  * 郊區範圍（bounds、zone）往海那邊延伸到淺水區外緣。要在 leisureFor 之後呼叫（八卦山的範圍算進 avoid）。
  */
-export function addBeach(s: Suburbs, avoid: Box[] = []): Beach {
+export function addBeach(s: Suburbs, avoid: Box[] = [], port = true): Beach {
   const side = CW[s.hw?.airport?.side ?? 'e'];
   const out = OUT[side];
   const far = (b: Box) => (out.x ? (out.x > 0 ? b.maxX : -b.minX) : out.z > 0 ? b.maxZ : -b.minZ);
@@ -446,6 +446,7 @@ export function addBeach(s: Suburbs, avoid: Box[] = []): Beach {
   const ring = s.roads[0]!.pts.map((q) => q.x * lat.x + q.z * lat.z);
   const shore = sand + SAND_W;
   const beach: Beach = { side, out, sand, shore, ...beachProps({ out, shore, sand }, Math.min(...ring), Math.max(...ring)) };
+  if (!port) beach.noPort = true;
   const edge = beach.shore + SHORE_WIGGLE + SHALLOW_W;
   const b = s.bounds;
   if (out.x > 0) b.maxX = Math.max(b.maxX, edge);

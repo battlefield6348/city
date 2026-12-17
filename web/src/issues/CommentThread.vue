@@ -1,11 +1,14 @@
 <script setup lang="ts">
-import { computed, ref, watch } from 'vue';
+import { computed, nextTick, ref, watch } from 'vue';
+import { useRoute, useRouter } from 'vue-router';
 import { NButton, NPopconfirm, NSpace, useMessage } from 'naive-ui';
 
 import { api } from '@/api/client';
+import { copyText } from '@/clipboard';
+import MarkdownPreview from '@/issues/MarkdownPreview.vue';
 import MentionInput from '@/issues/MentionInput.vue';
-import { keepFocus, leftEditor } from '@/issues/blurSave';
-import { renderMarkdown } from '@/issues/markdown';
+import { keepFocus, leftEditor, togglePreview } from '@/issues/blurSave';
+import { clickedTask, renderMarkdown, toggleTask } from '@/issues/markdown';
 import { handleAttachmentClick } from '@/issues/attachments';
 import { useAttachmentImages } from '@/issues/attachmentImages';
 import { useAttachmentInsert } from '@/issues/useAttachmentInsert';
@@ -34,12 +37,18 @@ const posting = ref(false);
 // 正在編輯的留言 id 與草稿；存檔失敗時保留草稿
 const editingId = ref<number | null>(null);
 const editDraft = ref('');
+// 新留言、改留言各自的「預覽」切換
+const draftPreview = ref(false);
+const editPreview = ref(false);
 
 async function load() {
   const key = props.issueKey;
   try {
     const list = await api<Comment[]>('GET', `/issues/${key}/comments`);
-    if (key === props.issueKey) comments.value = list;
+    if (key === props.issueKey) {
+      comments.value = list;
+      focusLinked();
+    }
   } catch (e) {
     message.error((e as Error).message);
   }
@@ -48,6 +57,7 @@ watch(
   () => props.issueKey,
   () => {
     draft.value = '';
+    draftPreview.value = false;
     editingId.value = null;
     load();
   },
@@ -67,6 +77,7 @@ async function post() {
     if (key !== props.issueKey) return;
     comments.value.push(c);
     draft.value = '';
+    draftPreview.value = false;
   } catch (e) {
     message.error((e as Error).message);
   } finally {
@@ -80,6 +91,7 @@ async function startEdit(c: Comment) {
   if (editingId.value !== null) return;
   editingId.value = c.id;
   editDraft.value = c.body;
+  editPreview.value = false;
 }
 
 // 沒改就直接結束編輯；儲存中不重送（失焦和按「儲存」可能接連觸發）；上傳中不存（佔位文字還在）
@@ -109,6 +121,21 @@ function onEditBlur(e: FocusEvent, c: Comment) {
   if (leftEditor(e) && editDraft.value.trim()) saveEdit(c);
 }
 
+// 自己留言裡的任務清單直接勾；存的時候不收下一個（同描述）
+let togglingTask = false;
+async function toggleCommentTask(c: Comment, line: number) {
+  const next = toggleTask(c.body, line);
+  if (togglingTask || next === null) return;
+  togglingTask = true;
+  try {
+    Object.assign(c, await api<Comment>('PATCH', `/comments/${c.id}`, { body: next }));
+  } catch (e) {
+    message.error((e as Error).message);
+  } finally {
+    togglingTask = false;
+  }
+}
+
 async function remove(c: Comment) {
   try {
     await api('DELETE', `/comments/${c.id}`);
@@ -136,9 +163,32 @@ watch(uploading, (n) => {
   if (n === 0 && c && box && !box.contains(document.activeElement) && editDraft.value.trim()) saveEdit(c);
 });
 useAttachmentImages(root, () => `${editingId.value}|${comments.value.map((c) => c.body).join('\u0000')}`);
-const html = computed(() => new Map(comments.value.map((c) => [c.id, renderMarkdown(c.body)])));
-function onBodyClick(e: MouseEvent) {
-  handleAttachmentClick(e, (id) => emit('preview', id), (err) => message.error(err.message));
+const html = computed(() => new Map(comments.value.map((c) => [c.id, renderMarkdown(c.body, auth.canEdit && isMine(c))])));
+// 自己的留言像描述一樣點了就編輯；點附件、連結、選取文字（要複製）時不進
+function onBodyClick(e: MouseEvent, c: Comment) {
+  const task = clickedTask(e);
+  if (task !== null) return void toggleCommentTask(c, task);
+  if (handleAttachmentClick(e, (id) => emit('preview', id), (err) => message.error(err.message))) return;
+  if (!auth.canEdit || !isMine(c) || (e.target as HTMLElement).closest('a') || window.getSelection()?.toString()) return;
+  startEdit(c);
+}
+
+// 留言連結（S245）：?comment=<id> 開工單後捲到那則並標亮
+const route = useRoute();
+const router = useRouter();
+const linkedId = ref<number | null>(null);
+function focusLinked() {
+  const id = Number(route.query.comment);
+  if (!id || !comments.value.some((c) => c.id === id)) return;
+  linkedId.value = id;
+  void nextTick(() => root.value?.querySelector(`[data-comment="${id}"]`)?.scrollIntoView({ block: 'center' }));
+}
+watch(() => route.query.comment, focusLinked);
+async function copyCommentLink(c: Comment) {
+  const href = router.resolve({ name: 'issue-full', params: { key: props.issueKey }, query: { comment: c.id } }).href;
+  const url = new URL(href, window.location.origin).href;
+  if (await copyText(url)) message.success('已複製留言連結');
+  else window.prompt('請複製留言連結', url);
 }
 
 // 只有作者能改；本人或 admin 能刪（使用者決定）
@@ -149,15 +199,16 @@ const fmt = (s: string) => new Date(s).toLocaleString('zh-TW', { hour12: false }
 <template>
   <section ref="root" class="comments">
     <h4>留言（{{ comments.length }}）</h4>
-    <div v-for="c in comments" :key="c.id" class="comment" :data-comment="c.id">
+    <div v-for="c in comments" :key="c.id" class="comment" :class="{ linked: linkedId === c.id }" :data-comment="c.id">
       <n-space justify="space-between" align="center">
         <span>
           <strong>{{ people.nameOf(c.author_id) }}</strong>
           <span class="muted">{{ fmt(c.created_at) }}<template v-if="c.updated_at !== c.created_at">（已編輯）</template></span>
         </span>
-        <n-space v-if="editingId !== c.id && auth.canEdit" size="small">
-          <n-button v-if="isMine(c)" size="tiny" quaternary @click="startEdit(c)">編輯</n-button>
-          <n-popconfirm v-if="isMine(c) || auth.isAdmin" @positive-click="remove(c)">
+        <n-space v-if="editingId !== c.id" size="small">
+          <n-button size="tiny" quaternary @click="copyCommentLink(c)">複製連結</n-button>
+          <n-button v-if="auth.canEdit && isMine(c)" size="tiny" quaternary @click="startEdit(c)">編輯</n-button>
+          <n-popconfirm v-if="auth.canEdit && (isMine(c) || auth.isAdmin)" @positive-click="remove(c)">
             <template #trigger>
               <n-button size="tiny" quaternary type="error">刪除</n-button>
             </template>
@@ -165,28 +216,35 @@ const fmt = (s: string) => new Date(s).toLocaleString('zh-TW', { hour12: false }
           </n-popconfirm>
         </n-space>
       </n-space>
-      <div v-if="editingId === c.id" data-editing @focusout="onEditBlur($event, c)" @mousedown="keepFocus">
-        <mention-input v-model:value="editDraft" autofocus escape v-on="editInput" @submit="saveEdit(c)" @escape="editingId = null" />
+      <div v-if="editingId === c.id" data-editing data-editor @focusout="onEditBlur($event, c)" @mousedown="keepFocus">
+        <mention-input v-show="!editPreview" v-model:value="editDraft" autofocus escape v-on="editInput" @submit="saveEdit(c)" @escape="editingId = null" />
+        <markdown-preview v-if="editPreview" :source="editDraft" />
         <n-space style="margin-top: 6px" align="center">
           <n-button size="small" type="primary" :disabled="uploading > 0" @click="saveEdit(c)">{{ uploading ? '上傳中…' : '儲存' }}</n-button>
           <n-button size="small" @click="editingId = null">取消</n-button>
+          <n-button size="small" quaternary @click="togglePreview($event, editPreview, (v: boolean) => (editPreview = v))">{{ editPreview ? '繼續編輯' : '預覽' }}</n-button>
           <span class="muted">點到別處自動儲存，Esc 取消</span>
         </n-space>
       </div>
       <!-- renderMarkdown 已跳脫原始 HTML -->
-      <div v-else class="markdown" @click="onBodyClick" v-html="html.get(c.id)" />
+      <div v-else class="markdown" :class="{ editable: auth.canEdit && isMine(c) }" @click="onBodyClick($event, c)" v-html="html.get(c.id)" />
     </div>
-    <template v-if="auth.canEdit">
+    <div v-if="auth.canEdit" data-editor>
       <mention-input
+        v-show="!draftPreview"
         v-model:value="draft"
         @submit="post"
         placeholder="寫下留言（支援 Markdown、@ 標記人，可直接貼上或拖進圖片、檔案）"
         v-on="draftInput"
       />
-      <n-button size="small" type="primary" style="margin-top: 6px" :loading="posting" :disabled="!draft.trim() || uploading > 0" @click="post">
-        {{ uploading ? '上傳中…' : '送出留言' }}
-      </n-button>
-    </template>
+      <markdown-preview v-if="draftPreview" :source="draft" />
+      <n-space style="margin-top: 6px">
+        <n-button size="small" type="primary" :loading="posting" :disabled="!draft.trim() || uploading > 0" @click="post">
+          {{ uploading ? '上傳中…' : '送出留言' }}
+        </n-button>
+        <n-button size="small" quaternary @click="togglePreview($event, draftPreview, (v: boolean) => (draftPreview = v))">{{ draftPreview ? '繼續編輯' : '預覽' }}</n-button>
+      </n-space>
+    </div>
   </section>
 </template>
 
@@ -196,6 +254,12 @@ const fmt = (s: string) => new Date(s).toLocaleString('zh-TW', { hour12: false }
   border-radius: 6px;
   padding: 10px 12px;
   margin-bottom: 10px;
+}
+.comment.linked {
+  outline: 2px solid var(--iini-accent);
+}
+.markdown.editable {
+  cursor: text;
 }
 .muted {
   color: var(--iini-text-muted);
@@ -219,4 +283,8 @@ h4 {
   padding: 8px;
   overflow-x: auto;
 }
+/* 任務清單（`- [ ]`）：勾選框取代項目符號 */
+.markdown :deep(li.task-item) { list-style: none; }
+.markdown :deep(input.task) { margin: 0 4px 0 -20px; vertical-align: middle; }
+.markdown :deep(input.task:not([disabled])) { cursor: pointer; }
 </style>

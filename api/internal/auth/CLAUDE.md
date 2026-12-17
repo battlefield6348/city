@@ -45,3 +45,5 @@
 - S237：`PUT /me/scout-uniform`（`changeScoutUniform`，sessionOnly）：`{scout_uniform: bool}` 調查兵團制服開關；沒送欄位 400、沒砍過巨人（`TitanSlayer`）打開回 403、關掉不用解鎖；`viewer_test.go` 的個人設定清單也列它。只控制外觀，立體機動裝置與馬照舊看角色是不是調查兵團（前端判斷）。
 - S239：`viewer_test.go` 白名單多 `PUT /api/lab/progress/:lesson`（實驗室學習紀錄，檢視者也記自己的；路由在 `internal/labprogress`）。
 - S240：`RequireWritableToken` 只擋唯讀 token 的修改、不擋檢視者（`/api/me/mentions`）；`viewer_test.go` 白名單多 `POST /api/me/mentions/read`。
+
+- S250 POST /me/repulse-cast 可重送。PUT /me/cloud-cloak 要求 cloud_cloak 布林值，未解鎖開啟回 403。兩者限 session，允許個人設定。

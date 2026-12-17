@@ -46,6 +46,9 @@ export interface PeerState {
   disguiseOf?: number; // 變成哪位玩家（連線編號，wire `di`）：他講話，這個人頭上也冒同樣的氣泡
   barrage?: { n: number; pts: [number, number, number][] }; // 星光轟炸這一輪真的射向哪幾點（bt：[輪號, x,y,z…]，最多 4 點）
   wraiths?: WraithWire; // 噬光幽影（S229，wh）：他身邊的幽影在哪、哪一種
+  cloud?: boolean;
+  shieldRadius?: number;
+  charging?: number;
   magic?: number; // 魔法城（S229）：位元 1 絕對防禦開著、2 星光轟炸中（mg）
   combiner?: { role: Role; go: number | null }; // 合體機器人報到（S207，cb）：站哪座出擊平台、出擊時間
   pig?: PigFormKind; // /pig 變身大豬（S199，走路時送 pg: 1~13）
@@ -115,6 +118,9 @@ export interface PeerWire {
   wh?: unknown; // 噬光幽影（S229）：[[x, y, z, 種類]…]
   dg?: unknown;
   di?: unknown;
+  cloud?: 1;
+  shieldRadius?: number;
+  charging?: number;
   mg?: number; // 魔法：位元 1 護盾、2 轟炸（S229）
   cb?: number[]; // 合體機器人報到（S207）：[角色 0 頭胸／1 手／2 腳, 出擊時間毫秒]
   pg?: PigWireCode; // /pig 變身大豬（1~13 種款式）
@@ -223,6 +229,9 @@ export function parsePeer(data: unknown, variants: number): PeerState | null {
     ...((wh) => (wh ? { wraiths: wh } : {}))(parseWraiths(d.wh)),
     ...(typeof d.dg === 'string' && d.dg.length <= 40 ? { disguise: d.dg } : {}),
     ...(typeof d.dg === 'string' && Number.isInteger(d.di) && (d.di as number) >= 0 ? { disguiseOf: d.di as number } : {}),
+    ...(d.cloud === 1 ? { cloud: true } : {}),
+    ...(typeof d.shieldRadius === 'number' && d.shieldRadius >= 0.5 && d.shieldRadius <= 1 ? { shieldRadius: d.shieldRadius } : {}),
+    ...(typeof d.charging === 'number' && d.charging >= 0 && d.charging <= 1 ? { charging: d.charging } : {}),
     ...(Number.isInteger(d.mg) && (d.mg as number) > 0 && (d.mg as number) < 4 ? { magic: d.mg as number } : {}),
     ...(d.m === 'walk' && parsePigKind(d.pg) ? { pig: parsePigKind(d.pg) } : {}),
     ...(d.m === 'walk' && typeof d.pp === 'number' && d.pp >= 1 && d.pp <= 8 && Number.isInteger(d.pp)

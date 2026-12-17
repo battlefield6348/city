@@ -96,10 +96,14 @@ import type { TrackKind } from '@/city/raceTrack';
 import { useCityRace } from '@/city/useCityRace';
 import { layoutCity, type Building } from '@/city/layout';
 import { cityTeamFromQuery, resolveTeamCity, teamIssues } from '@/city/teamCity';
+import { canLeave, cityFor, missingLessons } from '@/city/newcomer';
+import { getMyTraining, type Training } from '@/api/lab';
+import { lessonById } from '@/lab/lessons';
 import { CITY_THEMES, type CityTheme } from '@/city/cityThemes';
 import { CYBER_LABELS } from '@/city/cyberArms';
 import { MUSOU_CHARGE, MUSOU_SECONDS } from '@/city/magicGuards';
-import { COOLDOWN, MAX_SPELLS, parseSpells, SPELLS, type SpellKind } from '@/city/spells/wandSpell'; // S229 魔杖施法同步
+import { spellBook } from '@/city/spells/spellBook';
+import { spellCost, COOLDOWN, MAX_SPELLS, parseSpells, SPELLS, type SpellKind } from '@/city/spells/wandSpell'; // S229 魔杖施法同步
 import { isGrand, MIN_FLOORS, parseRebuilds, type Offset, type Rebuild } from '@/city/rebuild';
 import { FLASH_SECONDS } from '@/city/rebuildGame';
 import { HIDDEN_STALE_AFTER, IDLE_EVERY, parseChat, parsePeer, parsePing, type Ping, type PingKind, STALE_AFTER, type PeerMode } from '@/city/peers';
@@ -119,7 +123,8 @@ import { usePersonLabel } from '@/issues/usePersonLabel';
 import { usePeopleStore } from '@/stores/people';
 import { useThemeStore } from '@/stores/theme';
 import { sumPoints } from '@/sprints/points';
-import { connectionId, onDataChange, onSummon, sendCity, setCityRoom, type CityEvent } from '@/realtime';
+import { pressure, type ClashHud } from '@/city/spells/elements';
+import { connectionId, onElement, sendElement, onDataChange, onSummon, sendCity, setCityRoom, type CityEvent } from '@/realtime';
 
 const route = useRoute();
 const router = useRouter();
@@ -573,8 +578,10 @@ const CAR_HINT_TEXT: Record<NonNullable<CarHint>, string> = {
   gossip: '山頂傳聞板 · 按 E 看傳聞／留紙條',
   civic: '市政大樓大門口 · 按 E 進去看看',
   lab: '高級實驗室 · 按 E 進入課程',
+  school: '訓練所 · 按 E 上必修課',
   terminal: '機場航廈 · 按 E 選航線（景點、其他團隊城市）',
   coach: '驛馬車站 · 按 E 搭車前往其他團隊的城市',
+  ferry: '渡船碼頭 · 按 E 搭船渡海到其他城市',
   'magic-portal': '魔法傳送門 · 按 E 選擇目的地',
   'city-gate': '城門 · 按 E 開門（幾秒後自己關上）',
   'combiner-pad': '合體出擊平台 · 按 E 待命（三座平台都有人就出擊）· 按 R 直接出擊（缺的部位交給頭胸控制）',
@@ -688,6 +695,8 @@ const scoped = ref(false);
 // 命中標記（S35 射擊回饋）：每次打中加一（換 key 重播），kill 是打倒
 const hitMark = ref({ n: 0, kill: false });
 // S229 魔杖：放出去的招式名（準心下方閃一下）、愛心治癒冷卻到幾點（Date.now 毫秒）
+const clash = ref<ClashHud | null>(null);
+const spellLoaded = ref<SpellKind | null>(null); // 畫好、等左鍵蓄力
 const spellCast = ref<{ n: number; text: string; cool: boolean } | null>(null);
 const healUntil = ref(0);
 const healLeft = ref(0);
@@ -711,8 +720,38 @@ function onGuardKills(total: number) {
 }
 onBeforeUnmount(() => clearTimeout(killMilestoneTimer));
 let healTimer: ReturnType<typeof setInterval> | null = null;
+const bookIndex = ref(0);
+let lastPageTurn = -Infinity;
+function turnBook(direction: number) {
+  bookIndex.value = (bookIndex.value + direction + spellBook.length) % spellBook.length;
+  scene.value?.setBookPage(bookIndex.value);
+}
+function onBookWheel(e: WheelEvent) {
+  if (!showBook.value || cookView.value || templeOpen.value || e.ctrlKey || !e.deltaY || e.defaultPrevented) return;
+  const target = document.pointerLockElement ?? e.target;
+  if (!(target instanceof Element) || !host.value?.contains(target) || !target.closest('.city-labels')) return;
+  e.preventDefault();
+  // 觸控板一次滑動會連續送出多個滾輪事件。
+  if (e.timeStamp - lastPageTurn < 120) return;
+  lastPageTurn = e.timeStamp;
+  turnBook(Math.sign(e.deltaY));
+}
+const page = computed(() => spellBook[bookIndex.value]!);
+const showBook = computed(() => cityTheme.value.wand && cityMode.value === 'walk' && !dead.value && (!piloting.value || broomActive.value) && !rebuildHud.value && !view2d.value && !viewRetro.value);
 const mana = ref({ pct: 100, shield: false, barrage: false }); // 魔法城魔力（S229）
-function onSpell(kind: SpellKind, left: number) {
+let unlockingCloak = false;
+function onSpell(kind: SpellKind, left: number, needMana = 0) {
+  if (needMana) {
+    spellCast.value = { n: (spellCast.value?.n ?? 0) + 1, text: `魔力不足，${SPELLS[kind].label}需要 ${needMana}%`, cool: true };
+    return;
+  }
+  if (!STATIC && kind === 'repulse' && left === 0 && !auth.user?.repulse_cast && !unlockingCloak) {
+    unlockingCloak = true;
+    auth.unlockCloudCloak().then(
+      () => message.success('解鎖「曉之披風」！到右上角「選擇角色」穿上', { duration: 8000 }),
+      () => message.error('披風解鎖未儲存，請重新施放神羅天征')
+    ).finally(() => { unlockingCloak = false; });
+  }
   const label = kind === 'tap' ? '' : left > 0 ? `${SPELLS[kind].label}冷卻中 ${left} 秒` : SPELLS[kind].label;
   if (label) spellCast.value = { n: (spellCast.value?.n ?? 0) + 1, text: label, cool: left > 0 };
   if (kind === 'heart' && left === 0) healUntil.value = Date.now() + (COOLDOWN.heart ?? 0) * 1000;
@@ -774,7 +813,7 @@ const towerText = computed(() => {
 // 遊玩模式關閉（S52）時不走進城市，角色模型不載
 const myAvatar = computed(() => (PLAY && auth.user ? avatarOf(auth.user) : null));
 // 選了調查兵團（S197 獎勵）或打開制服開關（S237，其他角色也套上）：一直穿制服與披風
-watch([() => isScout(auth.user) || !!auth.user?.scout_uniform, scene], ([on, sc]) => sc?.setScoutUniform(on), { immediate: true });
+watch([() => isScout(auth.user) || !!auth.user?.scout_uniform, scene, () => auth.user?.cloud_cloak], ([on, sc]) => sc?.setScoutUniform(on, !!auth.user?.cloud_cloak), { immediate: true });
 // 立體機動裝置與馬只給選了調查兵團角色的人（制服開關只換外觀），跟下面武器盤、叫車盤畫的格子同一個條件
 watch([() => isScout(auth.user), scene], ([on, sc]) => sc?.setScoutKit(on), { immediate: true });
 watch(
@@ -786,6 +825,13 @@ onMounted(async () => {
   // 團隊城市主題（S225）：著色器在建場景後編譯，所以先讀到這座城市的主題；讀不到照一般主題
   const teams = await api<Team[]>('GET', '/teams').catch(() => [] as Team[]);
   if (!host.value) return; // 等 /teams 時離開了頁面
+  // 新人村（S247）：還沒結業的新人一律去新人村；先重抓 /me（可能剛在別的分頁結業）
+  if (auth.user?.role === 'newcomer') await auth.refreshUser();
+  const target = cityFor(auth.user, teams, cityTeam);
+  if (target !== cityTeam) {
+    window.location.replace(router.resolve({ name: route.name ?? 'city', params: route.params, query: { ...route.query, team: String(target ?? 0) } }).href);
+    return;
+  }
   const { theme: selectedTheme, aiCityTeamId } = resolveTeamCity(teams, cityTeam);
   aiCityTeamIdRef.value = aiCityTeamId;
   cityTheme.value = selectedTheme;
@@ -828,6 +874,7 @@ onMounted(async () => {
     gossip: () => { gossipOpen.value = true; },
     civic: () => { civicOpen.value = true; },
     lab: () => { labOpen.value = true; },
+    school: () => void openSchool(),
     flight: (departure) => { flightDeparture.value = departure; flightOpen.value = true; },
     ps6: () => { ps6Open.value = true; },
     work: () => { workOpen.value = true; },
@@ -923,12 +970,20 @@ onMounted(async () => {
     ping: (kind, at) => sendPing(kind, at),
     scope: (on) => (scoped.value = on),
     hitMarker: (kill) => (hitMark.value = { n: hitMark.value.n + 1, kill }),
+    element: sendElement,
+    clash: (state, result) => {
+      clash.value = state;
+      if (result) message.info(result, { duration: 1800 });
+    },
     spell: onSpell,
+    turnBook,
+    spellLoaded: (kind) => (spellLoaded.value = kind),
     mana: (pct: number, shield: boolean, barrage: boolean) => (mana.value = { pct, shield, barrage }),
     guardKills: onGuardKills,
     redStars: (n) => (redStars.value = n),
     chill: (level) => (chill.value = level),
     musou: (charge, seconds) => (musou.value = { charge, seconds }),
+    restored: () => message.info('✨ 魔法城復原了', { duration: 3000 }),
     charge: power => { grenadeCharge.value = power; },
     weapon: (w, a, re) => {
       weapon.value = w;
@@ -1172,7 +1227,49 @@ const labOpen = ref(false);
 const flightOpen = ref(false); // 機場景點航線（S205）
 const flightDeparture = ref<CityDeparture>('airport');
 watch(flightOpen, (on) => scene.value?.setSuspended(on)); // 搭機時城市整個停掉，下飛機接著跑、人還在航廈入口
+// 新人村渡船（S249）：選好目的地後關選單、船出港約 10 秒，再蓋上讀取畫面整頁載入那座城市
+const sailTo = ref<string | null>(null);
+function sail(team: number, name: string) {
+  flightOpen.value = false;
+  const go = () => { sailTo.value = name; window.location.assign(router.resolve({ name: 'city', query: { team } }).href); };
+  if (scene.value) scene.value.sail(go);
+  else go();
+}
 const labAt = ref({ lesson: 'http', step: 0 });
+// 新人村訓練所（S247）：同一個課程疊層，上面多一排自己的必修；關掉時重查，剛結業就重抓 /me 並恭喜
+const schoolOpen = ref(false);
+const training = ref<Training | null>(null);
+async function openSchool() {
+  schoolOpen.value = labOpen.value = true;
+  training.value = await getMyTraining().catch(() => null);
+  const missing = training.value ? missingLessons(training.value) : [];
+  if (missing.length && !missing.includes(labAt.value.lesson)) labAt.value = { lesson: missing[0]!, step: 0 };
+}
+watch(labOpen, async (on) => {
+  if (on || !schoolOpen.value) return;
+  schoolOpen.value = false;
+  if (auth.user?.role !== 'newcomer') return;
+  const t = await getMyTraining().catch(() => null);
+  if (t) training.value = t;
+  if (!t?.graduated) return updateStayIn();
+  await auth.refreshUser();
+  message.success('恭喜結業！城門、驛馬車站都能出去了');
+});
+// 出城限制（S247-3）：還沒結業的新人開城門、搭驛馬車、翻牆都被擋，場景講這句（列出還差的課）
+function stayInText(t: Training | null) {
+  const left = t ? missingLessons(t).map((id) => lessonById(id)?.title.split('：')[0] ?? id) : [];
+  return `還沒結業，出不了城${left.length ? `，還差：${left.join('、')}` : ''}（北門旁的訓練所按 E 上課）`;
+}
+function updateStayIn() {
+  // 只在新人村擋（沒有新人村時新人留在原本的城市，不擋）
+  scene.value?.setStayIn(canLeave(auth.user) || !cityTheme.value.walled ? null : stayInText(training.value));
+}
+watch([scene, () => auth.user?.role], async ([sc]) => {
+  if (!sc) return;
+  if (!canLeave(auth.user) && !training.value) training.value = await getMyTraining().catch(() => null);
+  if (training.value?.graduated && !canLeave(auth.user)) return auth.refreshUser(); // 剛結業：角色變了會再跑一次
+  updateStayIn();
+}, { immediate: true });
 const guildOpen = ref(false);
 const ps6Open = ref(false);
 const workOpen = ref(false);
@@ -1744,6 +1841,8 @@ function onPhoneKey(e: KeyboardEvent) {
     else if (e.code === 'KeyM') setMap(true);
   }
 }
+window.addEventListener('wheel', onBookWheel, { capture: true, passive: false });
+onBeforeUnmount(() => window.removeEventListener('wheel', onBookWheel, true));
 window.addEventListener('keydown', onPhoneKey);
 onBeforeUnmount(() => window.removeEventListener('keydown', onPhoneKey));
 // 回到俯瞰時手機、地圖跟著收起來
@@ -1818,6 +1917,7 @@ const EVENTS_PER_SECOND = 5; // 主機每秒最多處理每個人幾個車流事
 function receiveCityEvent(e: CityEvent) {
   if (e.type === 'reset') {
     kitchen.leave(false);
+    scene.value?.resetElements();
     for (const id of online.keys()) dropPeer(id);
     return;
   }
@@ -1834,7 +1934,7 @@ function receiveCityEvent(e: CityEvent) {
   const ping = parsePing(e.data);
   if (ping) return showPing(e.from, people.nameOf(e.user), ping);
   // 合體駕駛的快速通道（S207 第 3 段）：另外一則 {cp}，交給場景驗
-  if (e.data && typeof e.data === 'object' && 'cp' in e.data) {
+  if (e.data && typeof e.data === 'object' && 'cp' in e.data && !('m' in e.data)) {
     scene.value?.setPilotWire(e.from, (e.data as { cp: unknown }).cp);
     return;
   }
@@ -1880,6 +1980,10 @@ function receiveCityEvent(e: CityEvent) {
     if (typeof at === 'number' && Number.isFinite(at) && Math.abs(at - Date.now() / 1000) < 120) scene.value?.setRushAt(at);
     return;
   }
+  if (e.data && typeof e.data === 'object' && 'ru' in e.data) {
+    scene.value?.applyRuins((e.data as { ru: unknown }).ru, e.from); // S250 魔法城破壞
+    return;
+  }
   // PS5 搶購賽主機的整份（S180）：另外一則，不是狀態
   if (e.data && typeof e.data === 'object' && 'rush' in e.data) {
     const th = trafficHost();
@@ -1895,6 +1999,7 @@ function receiveCityEvent(e: CityEvent) {
   const s = parsePeer(e.data, CAR_VARIANTS);
   if (!s || s.mode === 'off') return dropPeer(e.from);
   const prev = online.get(e.from);
+  if (!prev) ruinFullAt = -Infinity;
   const isUfo = !!s.ufo;
   if (!prev || prev.mode !== s.mode || !!prev.ufo !== isUfo || prev.hidden !== s.hidden) onlineVersion.value++;
   const peer: OnlinePeer = { user: e.user, mode: s.mode, ufo: isUfo, hidden: s.hidden, seen: performance.now(), events: prev?.events ?? 0 };
@@ -1936,7 +2041,7 @@ function receiveCityEvent(e: CityEvent) {
   scene.value?.applyGossipCrowd((e.data as { gc?: unknown }).gc);
   // 打給自己的（S35）：傷害照武器由場景算；同一人同一種武器比冷卻快太多的不算
   const now = performance.now() / 1000;
-  for (const { w, cop, how, damage } of parseHits(e.data, connectionId() ?? -1)) {
+  for (const { w, cop, how, damage } of parseHits(e.data, connectionId() ?? -1, cityTheme.value.wand)) {
     const key = `${e.from}:${cop ? 'cop' : w}`;
     const r = allowHit(lastHits.get(key), now, w);
     lastHits.set(key, r.budget);
@@ -1988,6 +2093,8 @@ function receiveCityEvent(e: CityEvent) {
 }
 let lastSent = '';
 let rushTick = false;
+const RUIN_FULL_MS = 10_000;
+let ruinFullAt = 0;
 let inGuild = false;
 let ufoAbductingOut = false; // 已經告訴大家自己進公會了（送過 off）
 let sentAt = 0;
@@ -2141,6 +2248,12 @@ function publishPresence() {
     const rush = sc.rushSnapshot();
     if (rush) sendCity({ rush });
   }
+  // S250 魔法城破壞：自己造成的馬上送；主機每 RUIN_FULL_MS 送整份，晚進城的人才看得到
+  sc.flushRuins((ru) => sendCity({ ru }));
+  if (host && online.size && performance.now() - ruinFullAt > RUIN_FULL_MS) {
+    ruinFullAt = performance.now();
+    sc.flushRuins((ru) => sendCity({ ru }), true);
+  }
   // 有打中人時一定送（兩拳的內容可能一模一樣，照「沒變就不送」會晚一秒才到）
   if (!traffic && !state.hit && !state.ph && !state.bm && !state.cl && !state.sh && !state.sp && !state.rv && state.lp === undefined && state.cp === undefined && json === lastSent && now - sentAt < IDLE_EVERY * 1000) return;
   if (!sendCity(traffic ? { ...state, t: traffic } : state)) return;
@@ -2169,6 +2282,7 @@ function publishPilot() {
   if (sendCity({ cp: w })) [pilotSent, pilotAt] = [json, now];
 }
 
+if (PLAY) onBeforeUnmount(onElement(event => scene.value?.elementEvent(event, connectionId())));
 onBeforeUnmount(startCityRoomSync(PLAY, receiveCityEvent, publishPresence, publishPilot));
 
 // 即時同步：別人改了相關資料就重抓（300ms 內的多個通知合併成一次）
@@ -2233,7 +2347,7 @@ onBeforeUnmount(offChange);
             <template v-if="cookView" /><!-- 料理中按鍵說明在料理 HUD 右側，頂端這條會被訂單票蓋住 -->
             <span v-else-if="!cityTheme.broom && (view2d || viewRetro || retroLabOn)" class="walk-hint">WASD／方向鍵移動 · Shift 跑步 · 滾輪 縮放 · F 上下車 · 按住 C 叫車輪盤 · R 電梯／換彈 · T 手機 · M 地圖 · 左鍵 朝滑鼠攻擊 · 按住 Tab 換武器 · E 開滑鼠指的工單 · Enter 聊天 · 按住 Alt 標記（G 問號 · B 前往這裡）</span>
             <!-- S229 魔法城：只有魔杖，右鍵是畫符 -->
-            <span v-else-if="cityTheme.wand" class="walk-hint">WASD／方向鍵移動 · Shift 跑步 · 空白鍵 跳 · 按住 C 召喚掃把 · V 切換視角 · 左鍵 光彈 · 按住右鍵畫符、放開施法（直線推飛 · 菱形冰凍 · 閃電落雷 · 三角爆炸 · 愛心治癒 · 盾牌絕對防禦 · 星星轟炸，再畫一次停 · C 變成打到的人，反向 C 變回） · T 手機 · M 地圖 · E 開對到的工單 · Enter 聊天 · Esc 放開滑鼠</span>
+            <span v-else-if="cityTheme.wand" class="walk-hint">WASD／方向鍵移動 · Shift 跑步 · 空白鍵 跳 · 按住 C 召喚掃把 · V 切換視角 · 右鍵畫符 → 按住左鍵蓄力（4 秒滿）→ 放開施放，蓄力中右鍵取消（點一下右鍵備光彈 · W 神羅天征 · 滑鼠滾輪翻魔法書 · 直線斬擊 · ＞ 推飛 · 往內繞圈黑洞 · 往下畫 S 旋風 · 菱形冰凍 · 閃電落雷 · 三角火球 · 橫畫波浪水球 · 對波連點左鍵 · 愛心治癒 · 盾牌防禦，再施放一次關閉 · 星星轟炸，再施放一次停 · C 變成打到的人，反向 C 變回） · T 手機 · M 地圖 · E 開對到的工單 · Enter 聊天 · Esc 放開滑鼠</span>
             <span v-else class="walk-hint">WASD／方向鍵移動 · Shift 跑步 · 空白鍵 跳 · V 切換視角 · F 上下車 · 按住 C 叫車輪盤 · R 電梯／換彈 · T 手機 · M 地圖 · 左鍵 攻擊 · 按住 Tab 換武器 · 右鍵 狙擊鏡 · E 開對到的工單 · Enter 聊天 · 按住 Alt 標記（G 問號 · B 前往這裡） · Esc 放開滑鼠</span>
             <n-button v-if="!cookView" :theme-overrides="cityButtonTheme" size="small" data-testid="walk-exit" @click="exitWalk">回到俯瞰（Q）</n-button>
           </template>
@@ -2417,8 +2531,29 @@ onBeforeUnmount(offChange);
         <div v-if="cityTheme.wand && cityMode === 'walk' && !dead && (!piloting || broomActive) && !rebuildHud" class="hp mana" role="meter" aria-label="魔力" :aria-valuenow="Math.round(mana.pct)" aria-valuemin="0" aria-valuemax="100" data-testid="city-mana">
           <div class="mana-bar" :style="{ width: `${mana.pct}%` }" />
         </div>
+        <div v-if="showBook" class="sr-only" aria-live="polite">
+          魔法書 {{ bookIndex + 1 }} / {{ spellBook.length }} · {{ SPELLS[page.kind].label }} · {{ page.hint }}
+          <template v-if="!locked">
+            <button type="button" @click="turnBook(-1)">上一頁</button>
+            <button type="button" @click="turnBook(1)">下一頁</button>
+          </template>
+        </div>
         <div v-if="chill > 0 && cityMode === 'walk'" class="wraith-chill" :style="{ opacity: chill }" aria-hidden="true" data-testid="city-chill" />
         <div v-if="hurtFlash" :key="hurtFlash" class="hurt-flash" :class="{ 'hurt-flash--crash': hurtByCrash }" aria-hidden="true" data-testid="city-hurt" />
+        <div v-if="clash" class="element-clash" data-testid="element-clash">
+          <strong>連點左鍵推回去　{{ (clash.ms / 1000).toFixed(1) }} 秒</strong>
+          <div class="clash-track"><i :style="{ width: pressure(clash.fire, clash.water) * 100 + '%' }" /></div>
+          <div class="clash-score">
+            <span>{{ clash.mine === 'triangle' ? '你 · ' : '' }}火球 {{ clash.fire }}</span>
+            <span>{{ clash.water }} 水球{{ clash.mine === 'water' ? ' · 你' : '' }}</span>
+          </div>
+        </div>
+        <div v-if="spellLoaded && grenadeCharge !== null" class="spell-loaded">
+          {{ SPELLS[spellLoaded].label }} {{ Math.round(grenadeCharge * 100) }}%
+          <progress :value="grenadeCharge" max="1" aria-label="魔法蓄力" />
+          耗魔 {{ spellCost(spellLoaded, grenadeCharge) / 10 }}% · 放開左鍵施放
+        </div>
+        <div v-if="spellLoaded && grenadeCharge === null && cityMode === 'walk'" class="spell-loaded" data-testid="city-spell-loaded">{{ SPELLS[spellLoaded].label }} · 按住左鍵蓄力，放開施放</div>
         <div v-if="spellCast && cityMode === 'walk'" :key="'sp' + spellCast.n" class="spell-cast" :class="{ 'spell-cast--cool': spellCast.cool }" data-testid="city-spell-cast">{{ spellCast.text }}</div>
         <div v-if="hitMark.n && cityMode === 'walk'" :key="hitMark.n" class="hit-mark" :class="{ 'hit-mark--kill': hitMark.kill }" data-testid="city-hit" />
         <div v-if="healFlash" :key="`heal-${healFlash}`" class="heal-flash" />
@@ -2460,7 +2595,7 @@ onBeforeUnmount(offChange);
         <div v-if="cityMode === 'walk' && !rebuildHud && !kaiju?.mine && !dead && !cookView && (!piloting || inCar || broomActive) && weapon !== 'punch'" class="weapon-label" :class="{ 'weapon-label--wand': cityTheme.wand }" data-testid="city-weapon">
           <template v-if="sanctuary">聖地裡武器收起來了</template>
           <template v-else-if="inOffice">OFFICE 裡武器收起來了</template>
-          <template v-else>{{ weaponLabels[weapon] }}<template v-if="cityTheme.wand"> · {{ healLeft ? `治療 ${healLeft} 秒` : '治療可用' }}<template v-if="mana.shield"> · 🛡 防禦中</template><template v-if="mana.barrage"> · ✦ 轟炸中</template></template><template v-if="isGun(weapon) && !cityTheme.wand"> · {{ reloading ? (cityTheme.neon ? '散熱中…' : '換彈匣中…') : ammoText(weapon) }}</template></template>
+          <template v-else>{{ weaponLabels[weapon] }}<template v-if="cityTheme.wand"> · {{ healLeft ? `治療 ${healLeft} 秒` : '治療可用' }}<template v-if="mana.shield"> · 🛡 防禦中 · 魔力 {{ mana.pct.toFixed(1) }}%</template><template v-if="mana.barrage"> · ✦ 轟炸中</template></template><template v-if="isGun(weapon) && !cityTheme.wand"> · {{ reloading ? (cityTheme.neon ? '散熱中…' : '換彈匣中…') : ammoText(weapon) }}</template></template>
         </div>
         <div v-if="cityTheme.guards && cityMode === 'walk' && !dead && (guardKills || musou.charge || musou.seconds)"
           class="musou-hud" data-testid="city-musou">
@@ -2502,9 +2637,19 @@ onBeforeUnmount(offChange);
         <CitySpringScan v-if="springScanning" :pixel="view2d" @arrive="springScanArrive" @done="springScanning = false" />
         <CityCivic v-if="civicOpen" @close="civicOpen = false" @open="openCivicFeature" />
         <CityAgeGate v-if="ageGateOpen" @answer="answerAgeGate" />
-        <CityFlight v-if="flightOpen" :team="cityTeam" :departure="flightDeparture" :backdrop="(r, q, f) => scene?.flightBackdrop(r, q, f) ?? false" @close="flightOpen = false" />
+        <CityFlight v-if="flightOpen" :team="cityTeam" :departure="flightDeparture" :backdrop="(r, q, f) => scene?.flightBackdrop(r, q, f) ?? false" @close="flightOpen = false" @sail="sail" />
         <div v-if="labOpen" class="city-lab" role="dialog" aria-label="實驗室課程" data-testid="city-lab">
           <button type="button" class="city-lab-close" aria-label="離開實驗室" @click="labOpen = false">✕ 離開實驗室（Esc）</button>
+          <div v-if="schoolOpen" class="school-bar" data-testid="city-school">
+            <strong>訓練所 · 必修課</strong>
+            <span v-if="!training" class="school-note">讀不到必修進度</span>
+            <template v-else>
+              <span class="school-note">{{ training.newcomer ? '全部完成就結業，可以出城' : '你不是新人，可以自由出城；課程照樣能看' }}</span>
+              <button v-for="l in training.lessons" :key="l.lesson" type="button" class="school-lesson" :class="{ done: l.complete, on: l.lesson === labAt.lesson }" @click="labAt = { lesson: l.lesson, step: 0 }">
+                {{ l.complete ? '✓' : '○' }} {{ lessonById(l.lesson)?.title ?? l.lesson }}<template v-if="l.need"> · 練習 {{ l.solved }}/{{ l.need }}</template>
+              </button>
+            </template>
+          </div>
           <LabCourse :lesson-id="labAt.lesson" :step="labAt.step" @go="(lesson, step) => (labAt = { lesson, step })" />
         </div>
         <CityPs6Modal
@@ -2630,7 +2775,7 @@ onBeforeUnmount(offChange);
           </div>
           <transition name="fade">
             <div v-if="(carHint || (promptAlone && promptLabel)) && !dead && !templeOpen && (!piloting || driveHintShown)" class="car-hint" data-testid="car-hint">
-              {{ promptLabel ?? (carHint === 'heli' && cityTheme.broom ? '按 F 騎上掃把' : carHint === 'pilot' && cityTheme.broom ? 'W／S 前後 · A／D 轉向 · 空白鍵 上升 · Shift 下降 · 左鍵 光彈 · 右鍵 畫符 · 著地後按 F 下掃把' : carHint === 'pilot' && cityTheme.neon ? 'W／S 前後 · A／D 轉向 · 空白鍵 上升 · Shift 下降 · 著陸後按 F 下車' : carHint ? CAR_HINT_TEXT[carHint] : '') }}
+              {{ promptLabel ?? (carHint === 'heli' && cityTheme.broom ? '按 F 騎上掃把' : carHint === 'pilot' && cityTheme.broom ? 'W／S 前後 · A／D 轉向 · 空白鍵 上升 · Shift 下降 · 右鍵畫符 · 左鍵蓄力，放開施放 · 著地後按 F 下掃把' : carHint === 'pilot' && cityTheme.neon ? 'W／S 前後 · A／D 轉向 · 空白鍵 上升 · Shift 下降 · 著陸後按 F 下車' : carHint ? CAR_HINT_TEXT[carHint] : '') }}
             </div>
           </transition>
           <div v-if="cityMode === 'walk' && !rebuildHud && carHint !== 'gunnery' && !locked && !cookView && !view2d && !viewRetro && !retroLabOn && !phoneOpen && !mapOpen && !templeOpen && !gossipOpen && !ps6Open && !workOpen && !arcadeSession && !studyDockOpen && !carModOpen && !quitCalcOpen && !springBoardOpen && !springScanning && !dead" class="walk-resume" data-testid="walk-resume">點一下繼續走 · Q 回到俯瞰</div>
@@ -2779,6 +2924,11 @@ onBeforeUnmount(offChange);
 
         <transition name="blackout"><div v-if="blackout" class="blackout" aria-hidden="true" /></transition>
 
+        <div v-if="sailTo !== null" class="boot" role="status" data-testid="city-sailing">
+          <div class="boot-skyline" aria-hidden="true"><span v-for="i in 7" :key="i" :style="{ '--i': i }" /></div>
+          <div class="boot-title">⛵ 渡海前往{{ sailTo }}…</div>
+        </div>
+
         <!-- 載入畫面（S75）：第一次進城市時工單與模型都還沒好，蓋住整個城市，不然會停在城市上空看方塊一個個換成模型 -->
         <transition name="boot">
           <div v-if="!booted" class="boot" :class="{ 'boot--neon': launch }" role="status" data-testid="city-loading">
@@ -2828,7 +2978,12 @@ onBeforeUnmount(offChange);
 
 <style scoped>
 .city-lab { position: absolute; inset: 0; z-index: 40; overflow: auto; background: var(--iini-page); }
-.city-lab-close { position: absolute; top: 14px; right: 18px; z-index: 1; border: 1px solid var(--iini-border); background: var(--iini-card); color: var(--iini-text-strong); border-radius: 8px; padding: 6px 12px; cursor: pointer; font: inherit; }
+.school-bar { position: sticky; top: 0; z-index: 1; display: flex; flex-wrap: wrap; align-items: center; gap: 6px 10px; padding: 10px 200px 10px 18px; background: var(--iini-card); border-bottom: 1px solid var(--iini-border); color: var(--iini-text-strong); }
+.school-note { color: var(--iini-text-muted); font-size: 13px; }
+.school-lesson { border: 1px solid var(--iini-border); background: var(--iini-sunken); color: var(--iini-text-strong); border-radius: 999px; padding: 3px 10px; cursor: pointer; font: inherit; font-size: 13px; }
+.school-lesson.done { color: var(--iini-accent); }
+.school-lesson.on { border-color: var(--iini-accent); }
+.city-lab-close { position: absolute; top: 14px; right: 18px; z-index: 2; border: 1px solid var(--iini-border); background: var(--iini-card); color: var(--iini-text-strong); border-radius: 8px; padding: 6px 12px; cursor: pointer; font: inherit; }
 .city-lab :deep(.lab) { min-height: 100%; padding-top: 52px; }
 .swim-status { position: absolute; bottom: 100px; left: 50%; transform: translateX(-50%); z-index: 4; width: max-content; max-width: calc(100% - 32px); padding: 8px 14px; border: 1px solid #8ed5e2; border-radius: 8px; background: #11384deb; color: #ecfaff; text-align: center; pointer-events: none; font-size: 13px; }
 .swim-danger { border-color: #ff9975; background: #512a22ed; }
@@ -3401,6 +3556,47 @@ onBeforeUnmount(offChange);
     linear-gradient(#ff4b3e, #ff4b3e) center / 100% 3px no-repeat;
   filter: drop-shadow(0 0 1px rgba(0, 0, 0, 0.9));
   animation: hit 0.3s ease-out forwards;
+}
+.element-clash {
+  position: absolute;
+  z-index: 6;
+  left: 50%;
+  top: 22%;
+  transform: translateX(-50%);
+  width: min(330px, 80vw);
+  padding: 12px 18px;
+  background: #101427e8;
+  border: 1px solid #ffffff42;
+  border-radius: 12px;
+  text-align: center;
+  color: white;
+  font-variant-numeric: tabular-nums;
+  pointer-events: none;
+}
+.clash-track { margin: 9px 0 5px; height: 9px; border-radius: 6px; overflow: hidden; background: #209cff; }
+.clash-track i { display: block; height: 100%; background: #ff6323; border-right: 3px solid white; transition: width 80ms linear; }
+.clash-score { display: flex; justify-content: space-between; color: #ffad72; }
+.clash-score span:last-child { color: #7ddaff; }
+.spell-cast,
+.spell-loaded {
+  position: absolute;
+  z-index: 3;
+  top: calc(50% - 72px); /* 準心下面是工單卡片 */
+  left: 50%;
+  transform: translateX(-50%);
+  padding: 2px 10px;
+  border-radius: 999px;
+  color: #f4f8ff;
+  background: rgba(20, 24, 50, 0.72);
+  font-size: 14px;
+  white-space: nowrap;
+  pointer-events: none;
+}
+.spell-cast {
+  animation: hit 1.2s ease-in forwards;
+}
+.spell-cast--cool {
+  color: #ffc9a8;
 }
 .hit-mark--kill {
   width: 38px;

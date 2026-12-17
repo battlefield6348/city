@@ -23,7 +23,7 @@ export const isExplosive = (w: Weapon) => w === 'rocket' || w === 'grenade';
 /** 打得爛載具的（S74）：爆炸物，加上火神機砲（子彈先在開槍的人那邊累積，夠了才打爆，見 `wearDown`）。 */
 export const breaksVehicles = (w: Weapon) => isExplosive(w) || w === 'minigun';
 // 爆炸是什麼炸的（擊殺通知用；2026-11-25 使用者：所有爆炸、怪獸殺人都顯示火箭筒）：傷害照 w（火箭）算，死法照這個寫
-export const BLAST_CAUSES = ['beam', 'titan', 'shell', 'missile', 'blast', 'spell-lightning', 'spell-fire', 'spell-barrage'] as const;
+export const BLAST_CAUSES = ['beam', 'titan', 'shell', 'missile', 'blast', 'spell-lightning', 'spell-fire', 'spell-water', 'spell-barrage', 'spell-slash', 'spell-direct'] as const;
 export type BlastCause = (typeof BLAST_CAUSES)[number];
 const isBlastCause = (k: unknown): k is BlastCause => typeof k === 'string' && (BLAST_CAUSES as readonly string[]).includes(k);
 
@@ -33,7 +33,7 @@ export interface Hit {
   k?: BlastCause; // 爆炸的死法（沒有就是武器本身）
   t?: number; // 打的是他開的車的輪胎（S35 爆胎，位元同 carTire）；不扣血
   cop?: 1; // 是追他的警用直升機的飛彈（S73）：收到的人照樣受傷，擊殺通知沒有兇手
-  d?: number; // 魔法爆炸（spell-*）照畫的大小與時間算的傷害；別的不收
+  d?: number; // 魔法爆炸（spell-*）照蓄力算的傷害；別的不收
 }
 
 // 每種武器：一下扣多少血、多久能再出手（秒）、射程（單位；1 單位約 3.75 公尺）
@@ -148,16 +148,17 @@ export function punchTarget(me: Point, facing: Point, others: (Point & { id: num
 }
 
 /** 別人狀態裡打給自己（連線編號 me）的打擊，只留認得的武器、最多 MAX_HITS 個。 */
-export function parseHits(data: unknown, me: number): { w: Weapon; cop: boolean; how?: BlastCause; damage?: number }[] {
+export function parseHits(data: unknown, me: number, wand = false): { w: Weapon; cop: boolean; how?: BlastCause; damage?: number }[] {
   const hits = (data as { hit?: unknown } | null)?.hit;
   if (!Array.isArray(hits)) return [];
   const out: { w: Weapon; cop: boolean; how?: BlastCause; damage?: number }[] = [];
   for (const h of hits.slice(0, MAX_HITS)) {
     const { to, w, t, cop, k, d } = (h ?? {}) as { to?: unknown; w?: unknown; t?: unknown; cop?: unknown; k?: unknown; d?: unknown };
     if (to !== me || !isWeapon(w) || t !== undefined) continue;
-    const how = isExplosive(w) && isBlastCause(k) ? k : undefined;
-    // 魔法傷害由送的人算、不可信：只收魔法爆炸帶的，夾在 1～WEAPONS[w].damage
-    const damage = how?.startsWith('spell-') && typeof d === 'number' && Number.isFinite(d) ? Math.min(WEAPONS[w].damage, Math.max(1, Math.round(d))) : undefined;
+    const direct = wand && w === 'pistol' && k === 'spell-direct';
+    const how = direct ? 'spell-direct' : isExplosive(w) && isBlastCause(k) && k !== 'spell-direct' ? k : undefined;
+    // 魔法傷害由送的人算、不可信：魔杖直擊限魔法城，其他照爆炸武器上限
+    const damage = how?.startsWith('spell-') && typeof d === 'number' && Number.isFinite(d) ? Math.min(direct ? MAX_HP : WEAPONS[w].damage, Math.max(1, Math.round(d))) : undefined;
     out.push({ w, cop: cop === 1 && isExplosive(w), ...(how ? { how } : {}), ...(damage !== undefined ? { damage } : {}) }); // 警察只有火箭
   }
   return out;

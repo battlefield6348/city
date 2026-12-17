@@ -16,9 +16,14 @@ const slayer = computed(() => !!auth.user?.titan_slayer); // 砍倒過巨人才�
 const scoutChosen = computed(() => current.value === SCOUT); // 選了調查兵團角色：本來就穿制服
 
 // 調查兵團制服開關（S237）：解鎖後任何角色都能穿；選調查兵團角色時本來就穿，開關停用
-async function toggleUniform(on: boolean) {
+async function toggleUniform(on: boolean, cloud = false) {
   saving.value = true;
   try {
+    if (cloud) {
+      await auth.setCloudCloak(on);
+      message.success(on ? '換上曉之披風了' : '脫下曉之披風了');
+      return;
+    }
     await auth.setScoutUniform(on);
     message.success(on ? '換上調查兵團制服了' : '脫下調查兵團制服了');
   } catch (e) {
@@ -76,10 +81,17 @@ async function choose(avatar: string | null) {
         <small>{{ slayer ? '砍倒過巨人的獎勵：一直穿著披風' : '🔒 在城市裡砍倒一隻巨人後解鎖' }}</small>
       </span>
     </button>
+    <label class="avatar-uniform">
+      <n-switch :value="!!auth.user?.cloud_cloak" :disabled="saving || !auth.user?.repulse_cast"
+        data-testid="cloud-cloak" @update:value="toggleUniform($event, true)" />
+      <span>曉之披風
+        <small>{{ auth.user?.repulse_cast ? '穿上時取代調查兵團外觀，脫下後恢復' : '在魔法城成功施放一次神羅天征即可解鎖' }}</small>
+      </span>
+    </label>
     <label v-if="slayer" class="avatar-uniform">
       <n-switch
         :value="scoutChosen || !!auth.user?.scout_uniform"
-        :disabled="saving || scoutChosen"
+        :disabled="saving || scoutChosen || !!auth.user?.cloud_cloak"
         data-testid="avatar-uniform"
         @update:value="toggleUniform"
       />

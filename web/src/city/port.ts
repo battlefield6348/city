@@ -143,7 +143,7 @@ const cache = new WeakMap<Beach, Port | null>();
 /** 軍港（沒有海、或 seaLayout 放不下就是 null）。要在 addBeach 之後問（沙灘的物件當快取鍵）。 */
 export function portOf(s: Suburbs): Port | null {
   const b = s.beach;
-  if (!b) return null;
+  if (!b || b.noPort) return null;
   let p = cache.get(b);
   if (p === undefined) cache.set(b, (p = portFor(s)));
   return p;

@@ -5,7 +5,7 @@ import IssueTypeHelp from '@/guide/IssueTypeHelp.vue';
 import IssueDetailRow from './IssueDetailRow.vue';
 import IssueSectionHeading from './IssueSectionHeading.vue';
 import MentionInput from './MentionInput.vue';
-import { keepFocus, leftEditor } from './blurSave';
+import { keepFocus, leftEditor, togglePreview } from './blurSave';
 import { computed, h, nextTick, onBeforeUnmount, ref, watch } from 'vue';
 import { useRoute, useRouter } from 'vue-router';
 import {
@@ -52,8 +52,9 @@ import IssueLinkSelect from '@/issues/IssueLinkSelect.vue';
 import IssueCreateModal from '@/issues/IssueCreateModal.vue';
 import IssueAttachments from '@/issues/IssueAttachments.vue';
 import CommentThread from '@/issues/CommentThread.vue';
-import { renderMarkdown } from '@/issues/markdown';
+import { clickedTask, renderMarkdown, toggleTask } from '@/issues/markdown';
 import { useAttachmentImages } from '@/issues/attachmentImages';
+import MarkdownPreview from '@/issues/MarkdownPreview.vue';
 import { handleAttachmentClick } from '@/issues/attachments';
 import { useAttachmentInsert } from '@/issues/useAttachmentInsert';
 import AttachmentViewer from '@/issues/AttachmentViewer.vue';
@@ -313,14 +314,25 @@ function saveSummary() {
 }
 
 // 像 Jira 一樣點描述就進編輯；點連結、選取文字（要複製）時不進；點附件圖片放大檢視、點附件連結開檔（S87）
+// 描述裡的任務清單直接勾（存一次描述）；存的時候不收下一個，免得兩次都從舊描述改、後面蓋掉前面
+let togglingTask = false;
+async function toggleDescriptionTask(line: number) {
+  const next = toggleTask(issue.value?.description ?? '', line);
+  if (togglingTask || next === null) return;
+  togglingTask = true;
+  await patch({ description: next });
+  togglingTask = false;
+}
 function clickDescription(e: MouseEvent) {
+  const task = clickedTask(e);
+  if (task !== null) return void toggleDescriptionTask(task);
   if (handleAttachmentClick(e, (id) => (viewerId.value = id), (err) => message.error(err.message))) return;
   if (!auth.canEdit || (e.target as HTMLElement).closest('a') || window.getSelection()?.toString()) return;
   startEditDescription();
 }
 // 圖片放大檢視（AttachmentViewer）：附件區、描述、留言共用一個
 const viewerId = ref<number | null>(null);
-const descriptionHtml = computed(() => renderMarkdown(issue.value?.description ?? ''));
+const descriptionHtml = computed(() => renderMarkdown(issue.value?.description ?? '', auth.canEdit));
 const descriptionEl = ref<HTMLElement | null>(null);
 useAttachmentImages(descriptionEl, () => descriptionHtml.value);
 // 貼上、拖進檔案後附件區要重抓；不用 refreshSeq，那個會連留言一起重抓
@@ -335,6 +347,7 @@ const pasting = attach.uploading;
 const descriptionInput = attach.on(descriptionDraft);
 function startEditDescription() {
   descriptionDraft.value = issue.value?.description ?? '';
+  descriptionPreview.value = false;
   editingDescription.value = true;
 }
 // 存檔失敗時留在編輯狀態，草稿不會不見；沒改就直接結束編輯；儲存中不重送（失焦和按「儲存」可能接連觸發）
@@ -357,6 +370,7 @@ async function saveDescription() {
 }
 // 描述失去焦點就存（S241，使用者要求）
 const descriptionEditor = ref<HTMLElement | null>(null);
+const descriptionPreview = ref(false);
 function onDescriptionBlur(e: FocusEvent) {
   if (leftEditor(e)) saveDescription();
 }
@@ -643,9 +657,10 @@ async function remove() {
                 <n-button v-if="!editingDescription && auth.canEdit" size="tiny" quaternary @click="startEditDescription">編輯</n-button>
               </template>
             </issue-section-heading>
-            <div v-if="editingDescription" ref="descriptionEditor" @focusout="onDescriptionBlur" @mousedown="keepFocus">
+            <div v-if="editingDescription" ref="descriptionEditor" data-editor @focusout="onDescriptionBlur" @mousedown="keepFocus">
               <issue-type-help :type="issue.type" />
               <mention-input
+                v-show="!descriptionPreview"
                 v-model:value="descriptionDraft"
                 :min-rows="6"
                 placeholder="支援 Markdown、@ 標記人，可直接貼上或拖進圖片、檔案"
@@ -655,9 +670,11 @@ async function remove() {
                 @submit="saveDescription"
                 @escape="editingDescription = false"
               />
+              <markdown-preview v-if="descriptionPreview" :source="descriptionDraft" />
               <n-space style="margin-top: 8px" align="center">
                 <n-button size="small" type="primary" :disabled="pasting > 0" @click="saveDescription">{{ pasting ? '上傳中…' : '儲存' }}</n-button>
                 <n-button size="small" @click="editingDescription = false">取消</n-button>
+                <n-button size="small" quaternary @click="togglePreview($event, descriptionPreview, (v: boolean) => (descriptionPreview = v))">{{ descriptionPreview ? '繼續編輯' : '預覽' }}</n-button>
                 <span class="hint">點到別處自動儲存，Esc 取消</span>
               </n-space>
             </div>
@@ -999,4 +1016,8 @@ h4 {
 .child-open { display: flex; align-items: center; gap: 16px; flex: 1; min-width: 0; padding: 0; border: 0; background: transparent; color: inherit; font: inherit; text-align: left; cursor: pointer; }
 .child-open .grow { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .hint { color: var(--iini-text-muted); font-size: 12px; }
+/* 任務清單（`- [ ]`）：勾選框取代項目符號 */
+.markdown :deep(li.task-item) { list-style: none; }
+.markdown :deep(input.task) { margin: 0 4px 0 -20px; vertical-align: middle; }
+.markdown :deep(input.task:not([disabled])) { cursor: pointer; }
 </style>

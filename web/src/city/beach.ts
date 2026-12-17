@@ -15,6 +15,7 @@ export interface Beach {
   loungers: Lounger[];
   umbrellas: Point[];
   towers: { x: number; z: number; heading: number }[]; // 救生員塔（面向海）
+  noPort?: true; // 不放軍港（S248 新人村：只有碼頭與船）
 }
 /** 躺椅：x、z 是躺下時屁股的位置，heading 面向海（0 朝 +z，同角色）；y 是那裡沙灘的高度、pitch 是順著坡往海那邊低多少（弧度）。 */
 export interface Lounger {

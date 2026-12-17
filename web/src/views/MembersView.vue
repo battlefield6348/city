@@ -17,7 +17,7 @@ import {
 } from 'naive-ui';
 
 import { api } from '@/api/client';
-import type { Role, Team, TeamTheme, User } from '@/api/types';
+import type { Role, Team, TeamTheme, Track, User } from '@/api/types';
 import { useAuthStore } from '@/stores/auth';
 import { usePeopleStore } from '@/stores/people';
 
@@ -29,9 +29,13 @@ const message = useMessage();
 
 const users = ref<User[]>([]);
 const loading = ref(false);
-const ROLE_LABELS: Record<Role, string> = { admin: '管理員', member: '成員', viewer: '檢視者' };
-const ROLE_TAG_TYPES: Record<Role, 'warning' | 'info' | 'default'> = { admin: 'warning', member: 'default', viewer: 'info' };
-const roleOptions = (['member', 'admin', 'viewer'] as const).map((r) => ({ label: ROLE_LABELS[r], value: r }));
+const ROLE_LABELS: Record<Role, string> = { admin: '管理員', member: '成員', viewer: '檢視者', newcomer: '新人' };
+const ROLE_TAG_TYPES: Record<Role, 'warning' | 'info' | 'default' | 'success'> = { admin: 'warning', member: 'default', viewer: 'info', newcomer: 'success' };
+const roleOptions = (['member', 'admin', 'viewer', 'newcomer'] as const).map((r) => ({ label: ROLE_LABELS[r], value: r }));
+// 新人職類（S246）：角色選新人才出現；必修課照職類（後端 api/internal/user/training.json）
+const TRACK_LABELS: Record<Track, string> = { frontend: '前端', backend: '後端', app: 'App', ops: '維運', uiux: 'UIUX', ai: 'AI' };
+const trackOptions = (Object.keys(TRACK_LABELS) as Track[]).map((t) => ({ label: TRACK_LABELS[t], value: t }));
+const roleText = (u: User) => (u.role === 'newcomer' && u.track ? `${ROLE_LABELS[u.role]}・${TRACK_LABELS[u.track]}` : ROLE_LABELS[u.role]);
 
 // 團隊（S225）：照人分，每隊一座城市
 const teams = ref<Team[]>([]);
@@ -54,12 +58,12 @@ async function load() {
 // 新增與編輯共用同一個表單；editing 為 null 代表新增
 const showForm = ref(false);
 const editing = ref<User | null>(null);
-const form = reactive({ username: '', display_name: '', email: '', password: '', role: 'member' as Role, active: true, team_id: 0 });
+const form = reactive({ username: '', display_name: '', email: '', password: '', role: 'member' as Role, active: true, team_id: 0, track: null as Track | null });
 const saving = ref(false);
 
 function openCreate() {
   editing.value = null;
-  Object.assign(form, { username: '', display_name: '', email: '', password: '', role: 'member', active: true, team_id: 0 });
+  Object.assign(form, { username: '', display_name: '', email: '', password: '', role: 'member', active: true, team_id: 0, track: null });
   showForm.value = true;
 }
 
@@ -72,7 +76,8 @@ function openEdit(u: User) {
     password: '',
     role: u.role,
     active: u.active,
-    team_id: u.team_id ?? 0
+    team_id: u.team_id ?? 0,
+    track: u.track ?? null
   });
   showForm.value = true;
 }
@@ -89,6 +94,8 @@ async function save() {
         role: form.role,
         active: form.active,
         team_id: form.team_id,
+        // 職類只在新人時送（空字串清掉）；改回成員時保留原本的職類
+        ...(form.role === 'newcomer' ? { track: form.track ?? '' } : {}),
         // 留空代表不重設密碼
         ...(form.password ? { password: form.password } : {})
       });
@@ -99,7 +106,8 @@ async function save() {
         display_name: form.display_name,
         email,
         password: form.password,
-        role: form.role
+        role: form.role,
+        ...(form.role === 'newcomer' && form.track ? { track: form.track } : {})
       });
       if (form.team_id) await api('PATCH', `/users/${created.id}`, { team_id: form.team_id });
       message.success('已建立帳號');
@@ -121,7 +129,7 @@ const columns: DataTableColumns<User> = [
   {
     title: '角色',
     key: 'role',
-    render: (u) => h(NTag, { type: ROLE_TAG_TYPES[u.role], size: 'small' }, () => ROLE_LABELS[u.role])
+    render: (u) => h(NTag, { type: ROLE_TAG_TYPES[u.role], size: 'small' }, () => roleText(u))
   },
   { title: '團隊', key: 'team_id', render: (u) => teamName(u.team_id) },
   {
@@ -228,6 +236,9 @@ onMounted(() => {
       </n-form-item>
       <n-form-item label="角色">
         <n-select v-model:value="form.role" :options="roleOptions" :disabled="editing?.id === auth.user?.id" />
+      </n-form-item>
+      <n-form-item v-if="form.role === 'newcomer'" label="職類（決定要上哪些必修課，完成後自動改回成員）">
+        <n-select v-model:value="form.track" :options="trackOptions" clearable placeholder="沒選只上共同必修" data-testid="member-track" />
       </n-form-item>
       <n-form-item label="團隊（決定他的工單蓋在哪座城市）">
         <n-select v-model:value="form.team_id" :options="teamOptions" />

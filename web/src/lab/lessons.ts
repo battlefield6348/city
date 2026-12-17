@@ -1,8 +1,10 @@
 // 實驗室課程內容（S193）：團隊工作技能，一課一個主題、一步只講一件事。
 // 每一步一個完整場景（IsoScene 照 id 對應做過場），說明用短句，**粗體** 標重點；code 是這課右邊那段程式碼，hl 是這一步要反白的行（從 1 算）。
 import { HTTP_PRACTICE, LB_PRACTICE, type Practice } from './practice';
+import { DOCKER_PRACTICE } from './practiceDocker';
+import { CI_PRACTICE, LINT_FAIL, PG_WAIT, TEST_FAIL, job, pipe } from './practiceCi';
 import { AI_CHAPTERS } from './aiExplorer/lessons';
-import type { AnyScene, Block, Link, TableRow, TableScene, Tag, UrlScene, Zone } from './iso';
+import type { AnyScene, Block, Link, PipeJob, PipeScene, TableRow, TableScene, Tag, TermScene, UrlScene, Zone } from './iso';
 
 export type StepKind = 'concept' | 'step' | 'tip';
 export const STEP_KIND_LABEL: Record<StepKind, string> = { concept: '觀念', step: '步驟', tip: '注意' };
@@ -1054,6 +1056,356 @@ const largeScale: Lesson = {
   ],
 };
 
+// ---------------------------------------------------------------- 分享 04 Docker
+// 內容照工單 IINI-1187，另加使用者 2026-12-10 要的「部署後查 log、進 container」。
+// 使用者 2026-12-10：對象有工程師也有非工程師，先淺顯易懂、照第一課降難度、白話直接講（否決過整課套廚房比喻），動畫照需要換（ps／logs／exec 用終端機畫面）；
+// 看懂 Dockerfile 算進階，這課不講——工單裡講 Dockerfile 的驗收條件（兩段式建置、ARG 傳 token 與 secret、註解 8888 對 62003、compose depends_on）
+// 使用者選「進階先不做」，記在設計文件 S246。
+// 範例取自 employee-health-smart-manager 的 web-admin；終端機輸出都是 2026-12-10 本機 docker 28.4 實跑（ps 欄位節錄），主機路徑、ECR 位址不寫。
+
+const image = (more: Partial<Block> = {}) => blk('img', 3, 0, { label: 'IMG', tone: 'hatch', name: 'image', ...more });
+const box = (id: string, x: number, y: number, more: Partial<Block> = {}) => blk(id, x, y, { label: '容器', tone: 'accent', name: 'container', ...more });
+const host = () => browser({ x: 9, name: 'localhost:8080' });
+const vol = () => blk('vol', 6, 3, { label: 'VOL', tone: 'plain', name: '設定檔、log（在主機上）' });
+/** 終端機場景：`$ ` 開頭的是指令、`/ # ` 開頭的是 container 裡的指令，其他是輸出；hl 第幾行（從 0 算）要看。 */
+const term = (title: string, lines: string[], hl: number[] = []): TermScene => ({
+  kind: 'term', title,
+  lines: lines.map((t, i) => (t.startsWith('$ ') ? { t: t.slice(2), cmd: true } : t.startsWith('/ # ') ? { t: t.slice(4), cmd: true, prompt: '/ #' } : { t, hl: hl.includes(i) })),
+});
+
+const docker: Lesson = {
+  id: 'docker',
+  no: 4,
+  side: '後端+前端',
+  title: '應用程式容器：Docker 基礎、建置 image 與容器部署',
+  summary: '容器是什麼、怎麼把服務跑起來，部署後會看狀態、查 log、進容器裡看',
+  codeTitle: '常用指令',
+  practice: DOCKER_PRACTICE,
+  code: [
+    '# 在 web-admin 資料夾裡',
+    '$ docker build -t web-admin:lab .',
+    '$ docker run -d --name web -p 8080:80 web-admin:lab',
+    '',
+    '# 主機部署：從倉庫拿做好的 image',
+    '$ docker pull <倉庫位址>/web-admin:dev',
+    '',
+    '# 看狀態',
+    '$ docker ps',
+    '$ docker ps -a',
+    '',
+    '# 停掉、刪掉',
+    '$ docker stop web',
+    '$ docker rm web',
+    '',
+    '# 查 log',
+    '$ docker logs web',
+    '$ docker logs --tail 50 web',
+    '$ docker logs -f web',
+    '$ docker compose logs api        # 用 docker compose 開的',
+    '',
+    '# 進 container 裡看',
+    '$ docker exec -it web sh',
+    '/ # ls /usr/share/nginx/html',
+    '/ # exit',
+  ],
+  statsTitle: '這一段',
+  steps: [
+    {
+      title: '為什麼要用容器',
+      kind: 'concept',
+      text: ['常聽到「**我電腦可以跑，主機上就不行**」：兩台電腦裝的軟體、版本、時區不一樣。', '**容器**（container）把程式和它需要的環境 **包在一起**，搬到哪台主機，打開都是同一個樣子。'],
+      scene: { blocks: [box('c1', 0, 0, { name: '在你的電腦' }), box('c2', 5, 0, { name: '在主機上', from: 'c1' })], links: [lnk('c1', 'c2', { flow: true })], tags: [tag('c1', '程式＋環境包在一起'), tag('c2', '一模一樣', { tone: 'plain' })] },
+      stats: [['包在一起', '程式＋環境'], ['好處', '到哪都一樣']],
+    },
+    {
+      title: 'image 和 container',
+      kind: 'concept',
+      text: ['**image** 是打包好的檔案：程式加上它需要的一切，做好就不會再變。', '**container** 是用 image **跑起來的程式**。同一個 image 可以同時跑好幾個 container，彼此互不影響；container 刪掉了，image 還在。'],
+      scene: { blocks: [image(), box('c1', 6, -1.3, { from: 'img' }), box('c2', 6, 1.3, { name: '同一個 image 再跑一個', from: 'img' })], links: [lnk('img', 'c1', { flow: true }), lnk('img', 'c2', { flow: true })], tags: [tag('img', '做好就不變')] },
+      stats: [['image', '打包好的檔案'], ['container', '跑起來的程式']],
+    },
+    {
+      title: 'docker build 和 docker run',
+      kind: 'step',
+      text: ['`docker build` 把專案 **做成 image**。怎麼做寫在專案裡的 `Dockerfile`，這一課先不用看懂。`-t web-admin:lab` 是幫 image 取名字，冒號後面是版本。', '`docker run` 用 image **跑起一個 container**。'],
+      scene: { blocks: [blk('prj', 0, 0, { label: '專案', tone: 'plain', name: 'web-admin 資料夾' }), image({ from: 'prj' }), box('c1', 6, 0, { from: 'img' })], links: chain(['prj', 'img', 'c1'], { flow: true }), tags: [tag('prj', 'docker build'), tag('c1', 'docker run')] },
+      hl: [2, 3],
+      stats: [['docker build', '專案 → image'], ['docker run', 'image → container']],
+    },
+    {
+      title: '映像檔倉庫：registry',
+      kind: 'concept',
+      text: ['image 做好放在 **映像檔倉庫**（registry，我們用 AWS 的 ECR）：做的人 `docker push` 放上去，主機 `docker pull` 拿下來跑。', '所以部署時，**主機不自己做 image**，只拿倉庫裡做好的版本來跑。'],
+      scene: { blocks: [image({ name: 'image（做好的）' }), blk('reg', 3, -3, { label: 'ECR', tone: 'dark', name: '映像檔倉庫', from: 'img' }), box('c1', 6, 0, { name: '主機上的 container', from: 'reg' })], links: [lnk('img', 'reg', { flow: true }), lnk('reg', 'c1', { flow: true })], tags: [tag('img', 'docker push', { up: 1.4 }), tag('c1', 'docker pull')] },
+      hl: [5, 6],
+      stats: [['放上去', 'docker push'], ['拿下來', 'docker pull']],
+    },
+    {
+      title: '連進 container：-p 8080:80',
+      kind: 'concept',
+      text: ['container 有自己的網路，外面直接連不進去。`-p 8080:80` 是 **把主機的 8080 接到 container 的 80**：左邊是主機、右邊是 container。', '所以瀏覽器打 `localhost:8080`。8080 被別的程式佔了，就換左邊的數字。'],
+      scene: { blocks: [image(), box('c1', 6, 0, { name: 'container :80' }), host()], links: [lnk('img', 'c1'), lnk('br', 'c1', { flow: true })], tags: [tag('br', '主機 :8080'), tag('c1', '→ container :80')] },
+      hl: [3],
+      stats: [['左邊', '主機'], ['右邊', 'container']],
+    },
+    {
+      title: '要留下來的放 volume',
+      kind: 'concept',
+      text: ['container 裡寫的檔案，**container 刪掉就跟著不見**。要留下來的（設定檔、log、資料庫的資料）放在主機上，再用 **volume** 接進 container。', '主機上的 admin-api 就是把設定檔和 log 資料夾接進去，換新版本也不會丟。'],
+      scene: { blocks: [image(), box('c1', 6, 0), vol()], links: [lnk('img', 'c1'), lnk('vol', 'c1', { dashed: true })], tags: [tag('vol', '接進 container')] },
+      stats: [['container 裡寫的', '刪掉就沒了'], ['volume', '留在主機']],
+    },
+    {
+      title: '實作：把 web-admin 跑起來',
+      kind: 'step',
+      text: ['在 web-admin 資料夾打 `docker build -t web-admin:lab .`（第一次要下載套件，會等比較久），再打 `docker run -d --name web -p 8080:80 web-admin:lab`。`-d` 是在背景跑、`--name` 取個好記的名字。', '瀏覽器開 `http://localhost:8080` 會看到 **會員登入** 頁。底下寫「無法載入醫院列表」是正常的：只開了網頁，後端沒開。'],
+      scene: { blocks: [blk('prj', 0, 0, { label: '專案', tone: 'plain', name: 'web-admin 資料夾' }), image({ from: 'prj', name: 'web-admin:lab' }), box('c1', 6, 0, { name: 'web', from: 'img' }), host()], links: [lnk('prj', 'img'), lnk('img', 'c1'), lnk('br', 'c1', { flow: true })], tags: [tag('br', '會員登入頁')] },
+      hl: [1, 2, 3],
+      stats: [['網址', 'localhost:8080'], ['看到', '會員登入']],
+    },
+    {
+      title: '看有哪些 container 在跑',
+      kind: 'step',
+      text: ['`docker ps` 列出 **正在跑** 的 container。STATUS 寫 `Up` 是在跑；PORTS 是怎麼接的（`8080->80`：主機 8080 接到 container 的 80）；NAMES 是名字。', '加 `-a` 連 **停掉的** 也列出來：STATUS 會寫 `Exited`。網頁打不開時，先看它是不是停了。'],
+      scene: term('docker ps（欄位節錄）', [
+        '$ docker ps',
+        'CONTAINER ID   IMAGE           STATUS         PORTS                  NAMES',
+        '5d2a1118ceaf   web-admin:lab   Up 5 minutes   0.0.0.0:8080->80/tcp   web',
+      ], [2]),
+      hl: [9, 10],
+      stats: [['docker ps', '在跑的'], ['docker ps -a', '連停掉的']],
+    },
+    {
+      title: '停掉、刪掉',
+      kind: 'step',
+      text: ['`docker stop web` 把 container 停下來，`docker rm web` 把它刪掉，兩個都會印出名字表示成功。', '刪掉的是 container，**image 還在**，隨時可以再 `docker run` 一個。名字被佔用（`Conflict. The container name "/web" is already in use`）時，就是同名的還沒刪。'],
+      scene: term('停掉、刪掉（實測）', [
+        '$ docker stop web',
+        'web',
+        '$ docker rm web',
+        'web',
+        '$ docker ps -a',
+        'CONTAINER ID   IMAGE   STATUS   PORTS   NAMES',
+      ]),
+      hl: [13, 14],
+      stats: [['stop', '停下來'], ['rm', '刪掉（image 還在）']],
+    },
+    {
+      title: '部署後：查 log',
+      kind: 'step',
+      text: ['程式印出來的訊息都收在 container 的 **log** 裡，出問題先看這裡。`docker logs web` 全部印出來；`--tail 50` 只看最後 50 行；`-f` 一直跟著看新的，按 Ctrl+C 離開。', '主機上用 docker compose 開的服務，改打 `docker compose logs api`（`api` 是服務的名字）。'],
+      scene: term('docker logs（實測）', [
+        '$ docker logs --tail 2 web',
+        '172.17.0.1 - - [10/Dec/2026:07:04:06 +0000] "GET / HTTP/1.1" 200 447 "-" "curl/8.5.0" "-"',
+        '172.17.0.1 - - [10/Dec/2026:07:04:06 +0000] "GET /login HTTP/1.1" 200 447 "-" "curl/8.5.0" "-"',
+      ], [1, 2]),
+      hl: [17, 18, 19, 20],
+      stats: [['--tail 50', '只看最後 50 行'], ['-f', '一直跟著看']],
+    },
+    {
+      title: '從 log 找原因',
+      kind: 'tip',
+      text: ['錯誤訊息常常很長，先看 **最後一句原因**。例如 admin-api 登入失敗時，log 最後寫 `connection refused`（連不上），後面的 `:5432` 是資料庫的埠：意思就是 **API 連不上資料庫**。', '用 `grep` 只挑出有某個字的行，長 log 也找得到。'],
+      scene: term('從 log 找原因（實測）', [
+        '$ docker logs api | grep refused',
+        '3. dial tcp 172.23.0.3:5432: connect: connection refused',
+      ], [1]),
+      stats: [['connection refused', '連不上'], [':5432', '資料庫']],
+    },
+    {
+      title: '部署後：進 container 裡看',
+      kind: 'step',
+      text: ['`docker exec -it web sh` 在跑著的 container 裡 **開一個指令視窗**，可以看檔案放對了沒、設定對不對。這些 container 裡沒有 `bash`，打了會說找不到，用 `sh`。', '看完打 `exit` 離開，container 照樣在跑。'],
+      scene: term('docker exec（實測）', [
+        '$ docker exec -it web bash',
+        'OCI runtime exec failed: exec failed: unable to start container process: exec: "bash": executable file not found in $PATH: unknown',
+        '$ docker exec -it web sh',
+        '/ # ls /usr/share/nginx/html',
+        '50x.html     assets       favicon.ico  index.html',
+        '/ # exit',
+      ], [1]),
+      hl: [23, 24, 25],
+      stats: [['進去', 'exec -it … sh'], ['離開', 'exit（不會停）']],
+    },
+    {
+      title: '在裡面改的，重建就不見',
+      kind: 'tip',
+      text: ['進 container 改設定檔，當下有用，但 **container 一重建就變回原樣**：新版本部署、重開都會重建。', '要改設定，請改 **主機上用 volume 接進去的那份**；要改程式，就重新做 image、重新部署。'],
+      scene: { blocks: [image(), box('c1', 6, 0, { name: '重建後的 container' }), vol()], links: [lnk('img', 'c1', { flow: true }), lnk('vol', 'c1', { dashed: true })], tags: [tag('c1', '裡面改的不見了'), tag('vol', '改這裡才會留下', { tone: 'plain' })] },
+      stats: [['container 裡改', '重建就沒了'], ['主機上的設定', '會留下']],
+    },
+  ],
+};
+
+// ---------------------------------------------------------------- 分享 06 CI/CD
+// 內容照工單 IINI-1189 的基礎部分。使用者 2026-12-10 選「基礎：看懂 pipeline 畫面」：對象有非工程師，白話講 push 後發生什麼、
+// pipeline／階段／job 在畫面上長怎樣、紅了點進去看 log、哪個分支跑什麼、金鑰不寫進程式碼；不逐行讀 .gitlab-ci.yml（YAML 寫法留給進階）。
+// pipeline 照 employee-health-smart-manager 兩份 .gitlab-ci.yml（admin-api c22067cc、web-admin 4b81aa9）；log 實跑過程見 practiceCi.ts。
+
+/** admin-api 的 pipeline：develop 多 build、deploy 兩欄（自己的分支沒有）。 */
+const apiPipe = (ref: string, lint: PipeJob['state'], test: PipeJob['state'], more: Partial<PipeScene> = {}): PipeScene => pipe(ref, [
+  ['lint', [job('lint', lint)]],
+  ['test', [job('test', test)]],
+  ...(ref === 'develop' ? ([['build', [job('build-job', 'passed')]], ['deploy', [job('trigger_deploy', 'manual')]]] as [string, PipeJob[]][]) : []),
+], more);
+const MY = 'feature/IINI-1234-login';
+
+const cicd: Lesson = {
+  id: 'cicd',
+  no: 6,
+  side: '後端+前端',
+  title: 'CI/CD：GitLab CI 設定、build/test 流程與自動部署',
+  summary: 'push 之後 GitLab 自動做了什麼；看懂 pipeline 畫面，紅了會自己點進去看 log 找原因',
+  codeTitle: '',
+  code: [],
+  statsTitle: '這一段',
+  practice: CI_PRACTICE,
+  steps: [
+    {
+      title: 'CI/CD 是什麼',
+      kind: 'concept',
+      text: ['**CI**（持續整合）：每次把程式碼 push 到 GitLab，就 **自動** 檢查寫法、跑測試，有問題馬上知道，不用等到上線才發現。', '**CD**（持續部署）：檢查通過後，自動做成 image、放到倉庫，再部署到主機。這一整串自動做的事叫 **pipeline**。'],
+      scene: {
+        blocks: [
+          blk('me', 0, 0, { label: '你', tone: 'plain', name: 'git push' }),
+          blk('gl', 3, 0, { label: 'GL', tone: 'dark', name: 'GitLab', from: 'me' }),
+          blk('chk', 6, -1.3, { label: '檢查', tone: 'hatch', name: 'lint、test', from: 'gl' }),
+          blk('img', 6, 1.3, { label: 'IMG', tone: 'hatch', name: '做 image 放倉庫', from: 'gl' }),
+          blk('srv', 9, 1.3, { label: '主機', tone: 'accent', name: '部署', from: 'img' }),
+        ],
+        links: [lnk('me', 'gl', { flow: true }), lnk('gl', 'chk', { flow: true }), lnk('gl', 'img', { flow: true }), lnk('img', 'srv', { flow: true })],
+        tags: [tag('chk', 'CI'), tag('srv', 'CD')],
+      },
+      stats: [['CI', '自動檢查、測試'], ['CD', '自動做 image、部署']],
+    },
+    {
+      title: '一次 push，一條 pipeline',
+      kind: 'concept',
+      text: ['push 之後，GitLab 專案左邊選單的 **Pipelines** 會多一條。一條 pipeline 分好幾個 **階段**（stage，畫面上的一欄），每一欄有一個或幾個 **工作**（job，一格）。', '綠色打勾是通過。後端在自己的分支 push，只跑 **lint** 和 **test** 兩格。'],
+      scene: apiPipe(MY, 'passed', 'passed', { note: '自己的分支' }),
+      stats: [['一欄', '階段 stage'], ['一格', '工作 job']],
+    },
+    {
+      title: '一欄跑完才換下一欄',
+      kind: 'concept',
+      text: ['前一欄 **全部通過**，下一欄才開始。圖上 lint 已經過了，test 正在跑（藍色轉圈）。', '只要有一格 **紅了**，後面的欄就不跑（顯示略過），整條 pipeline 算失敗。'],
+      scene: apiPipe(MY, 'passed', 'running', { hl: 'test' }),
+      stats: [['藍色轉圈', '執行中'], ['紅叉', '失敗，後面不跑']],
+    },
+    {
+      title: 'lint：檢查寫法',
+      kind: 'concept',
+      text: ['**lint** 用工具（後端是 golangci-lint）掃過程式碼，抓 **寫法上的問題**：例如拿到錯誤卻沒檢查、宣告了卻沒用到。', '它不執行程式，只看程式碼，所以跑得快，放在第一欄。'],
+      scene: apiPipe(MY, 'passed', 'passed', { hl: 'lint' }),
+      stats: [['看什麼', '程式碼寫法'], ['執行程式', '不用']],
+    },
+    {
+      title: 'test：跑自動測試',
+      kind: 'concept',
+      text: ['**test** 跑專案裡寫好的自動測試，確認功能照預期動作，有任何一個測試沒過，這一格就紅。', '它也會算 **覆蓋率**（測試跑到多少比例的程式碼），GitLab 會把這個百分比顯示在 job 上。'],
+      scene: apiPipe(MY, 'passed', 'passed', { hl: 'test' }),
+      stats: [['看什麼', '功能對不對'], ['覆蓋率', '測試跑到多少程式碼']],
+    },
+    {
+      title: 'test 要先有資料庫',
+      kind: 'step',
+      text: ['後端的測試要連資料庫，所以跑 test 時 CI 會 **臨時開一個 PostgreSQL**，跑完就丟，跟正式資料無關。', '資料庫開起來要幾秒，所以先用 `pg_isready` **一直問「好了沒」**，回 `accepting connections` 才開始；接著建好程式用的 `main` schema（放資料表的地方），測試才找得到表。'],
+      scene: term('test 的 log 開頭（實測）', PG_WAIT, [5]),
+      stats: [['資料庫', '臨時開、跑完丟'], ['等到', 'accepting connections']],
+    },
+    {
+      title: 'develop 多兩欄：build、deploy',
+      kind: 'concept',
+      text: ['程式合併進 **develop** 之後，pipeline 會多 **build** 和 **deploy** 兩欄。', '**build-job** 把程式做成 image（上一課的 `docker build`），推到倉庫 ECR，版本叫 `dev`。'],
+      scene: apiPipe('develop', 'passed', 'passed', { hl: 'build-job' }),
+      stats: [['build-job', '做 image、推倉庫'], ['版本', 'dev']],
+    },
+    {
+      title: '部署要手動按 ▶',
+      kind: 'concept',
+      text: ['**trigger_deploy** 是灰色的 ▶：不會自己跑，要有人 **按下去才部署**，避免一合併就直接換掉主機上的版本。', '按下去之後，它會去啟動另一個專案 **pd-config** 的 pipeline，由那邊把新的 image 部署到主機。'],
+      scene: apiPipe('develop', 'passed', 'passed', { hl: 'trigger_deploy' }),
+      stats: [['灰色 ▶', '等人按'], ['接手部署', 'pd-config']],
+    },
+    {
+      title: '哪個分支跑什麼',
+      kind: 'concept',
+      text: ['後端照 **push 到哪裡** 決定跑什麼。打 **tag**（例如 `v1.2.0`）是正式版：image 版本就用 tag 的名字，部署到 production。', '開 **merge request** 不會再多跑一條：分支 push 時已經跑過，同一份程式碼不用跑兩次。'],
+      scene: {
+        kind: 'table', name: 'admin-api：push 到哪裡、跑什麼', plain: true, hlCol: 'run',
+        columns: [{ key: 'ref', label: 'push 到' }, { key: 'run', label: '會跑' }, { key: 'tag', label: 'image 版本' }, { key: 'to', label: '部署到（手動）' }],
+        rows: [
+          { id: 'mine', cells: { ref: '自己的分支', run: 'lint、test', tag: '—', to: '—' } },
+          { id: 'dev', cells: { ref: 'develop', run: 'lint、test、build、deploy', tag: 'dev', to: 'develop 環境' } },
+          { id: 'tag', cells: { ref: '打 tag v1.2.0', run: 'lint、test、build、deploy', tag: 'v1.2.0', to: 'production' }, state: 'focus' },
+          { id: 'mr', cells: { ref: '開 merge request', run: '不另外跑', tag: '—', to: '—' }, state: 'out' },
+        ],
+      },
+      stats: [['自己的分支', '只檢查'], ['打 tag', '正式版']],
+    },
+    {
+      title: '紅了：點進去看 log',
+      kind: 'step',
+      text: ['pipeline 紅了，點 **紅色那一格**，會打開那個 job 的 log：它在 CI 主機上跑了哪些指令、印出什麼。', '先看 **最後面**：最下面一行是 `ERROR: Job failed: exit code 1`，往上幾行就是原因。後面的 test 顯示略過，因為前面沒過。'],
+      scene: apiPipe(MY, 'failed', 'skipped', { hl: 'lint', note: '點紅色那格' }),
+      stats: [['先看', 'log 的最後幾行'], ['後面的欄', '略過']],
+    },
+    {
+      title: '讀 lint 的 log',
+      kind: 'step',
+      text: ['`login.go:41:9` 是 **哪個檔案、第幾行、第幾個字**；後面是原因：`err` 拿到了卻沒用到（這裡是忘了檢查錯誤），括號裡是抓到它的檢查項目。', '在自己電腦改好再 push，GitLab 會跑一條新的 pipeline。'],
+      scene: term('lint 的 log（實測）', LINT_FAIL, [1]),
+      stats: [['login.go:41:9', '檔案：行：字'], ['改好', '再 push 一次']],
+    },
+    {
+      title: '讀 test 的 log',
+      kind: 'step',
+      text: ['test 紅了：找 `--- FAIL`，後面是 **哪個測試沒過**；`Error:` 那行說 **實際拿到什麼、預期什麼**。', '這個例子是有人把錯誤訊息改成「請選擇院區」，測試還在等原本的字。改回來，或確認新的字才對、一起改測試。'],
+      scene: term('test 的 log（實測）', TEST_FAIL, [2, 4]),
+      stats: [['--- FAIL', '哪個測試'], ['Error:', '實際 vs 預期']],
+    },
+    {
+      title: '修好，pipeline 轉綠',
+      kind: 'tip',
+      text: ['改好 push，GitLab 跑一條新的 pipeline，全部打勾就完成。不要按重試（Retry）來「碰運氣」：程式碼沒變，結果也不會變。', '想自己體驗：在 **自己的分支** 故意留一個 lint 錯誤 push，看它紅、修好再看它綠。會佔用 CI 主機，先問主管能不能在正式專案練習，不行就用練習專案。'],
+      scene: apiPipe(MY, 'passed', 'passed', { note: '修好後的新 pipeline' }),
+      stats: [['新的 push', '新的 pipeline'], ['重試', '同一份程式碼']],
+    },
+    {
+      title: '金鑰不寫在程式碼裡',
+      kind: 'tip',
+      text: ['CI 要用的帳號、金鑰（例如 AWS 帳號 `AWS_ACCOUNT_ID`）存在 GitLab 專案的 **Settings → CI/CD → Variables**，job 執行時才拿到。**不要寫死在程式碼裡**：寫進 repo，看得到程式碼的人都拿得到，換金鑰還要改程式。', '`CI_JOB_TOKEN` 不用設：GitLab 每個 job 自動給一把，job 結束就失效。'],
+      scene: {
+        blocks: [
+          blk('var', 0, 0, { label: '設定', tone: 'dark', name: 'CI/CD Variables' }),
+          blk('job', 4, 0, { label: 'job', tone: 'accent', name: '執行時才拿到', from: 'var' }),
+          blk('repo', 8, 0, { label: 'repo', tone: 'plain', name: '程式碼裡沒有金鑰' }),
+        ],
+        links: [lnk('var', 'job', { flow: true }), lnk('repo', 'job')],
+        tags: [tag('var', '金鑰存這裡'), tag('job', 'CI_JOB_TOKEN 自動給', { tone: 'plain' })],
+      },
+      stats: [['金鑰', 'GitLab 設定'], ['CI_JOB_TOKEN', 'job 結束就失效']],
+    },
+    {
+      title: '前端、後端的 pipeline 不一樣',
+      kind: 'concept',
+      text: ['每個專案跑什麼，寫在自己的 `.gitlab-ci.yml`。前端 web-admin 沒有 lint、test，**每個分支 push 都會做 image**；後端只有 develop 和 tag 才做。', '兩邊部署都要手動按 ▶；前端的 **main** 會部署到 production，後端要 **打 tag**。'],
+      scene: {
+        kind: 'table', name: '兩份 pipeline 對照', plain: true,
+        columns: [{ key: 'k', label: '' }, { key: 'api', label: 'admin-api（後端）' }, { key: 'web', label: 'web-admin（前端）' }],
+        rows: [
+          { id: '階段', cells: { k: '階段', api: 'lint → test → build → deploy', web: 'push → deploy' } },
+          { id: '檢查、測試', cells: { k: '檢查、測試', api: '有', web: '沒有' } },
+          { id: '做 image', cells: { k: '做 image', api: 'develop、tag', web: '每個分支' } },
+          { id: '部署按鈕', cells: { k: '部署按鈕', api: 'develop、tag', web: 'develop、main' } },
+          { id: 'main 分支', cells: { k: 'main 分支', api: '只跑 lint、test', web: '部署到 production' } },
+        ],
+      },
+      stats: [['後端', '先檢查才做 image'], ['前端', '每次都做 image']],
+    },
+  ],
+};
+
 /** 準備中的課：只有標題，沒有步驟。 */
 const soon = (id: string, no: number, side: Side, title: string): Lesson => ({ id, no, side, title, summary: '準備中', codeTitle: '', code: [], statsTitle: '', steps: [] });
 
@@ -1065,11 +1417,11 @@ export const COURSE: Chapter[] = [
     nginx,
   ] },
   { id: 'runtime', title: '容器與資料', lessons: [
-    soon('docker', 4, '後端+前端', '應用程式容器：Docker 基礎、建置 image 與容器部署'),
+    docker,
     sql,
   ] },
   { id: 'delivery', title: '開發與交付流程', lessons: [
-    soon('cicd', 6, '後端+前端', 'CI/CD：GitLab CI 設定、build/test 流程與自動部署'),
+    cicd,
     git,
     soon('env', 8, '後端+前端', '環境設定與管理：設定檔結構、多環境切換與部署整合'),
   ] },

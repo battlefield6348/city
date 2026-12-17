@@ -93,6 +93,7 @@ export class CityWorld {
   constructor(
     private readonly geometry: WorldGeometry,
     private readonly collapses: Pick<ReadonlySet<string>, 'has'>,
+    private readonly stump: (b: Building) => number | undefined = () => undefined, // 被斬斷剩幾單位高（S250）
   ) {}
 
   get walkBoxes(): readonly Box[] { return this.geometry.walkBoxes; }
@@ -118,7 +119,7 @@ export class CityWorld {
 
   // 同一份佈局沿用屋頂高度快取，倒塌中的瓦礫高度則即時計算。
   roofTop(b: Building) {
-    if (this.collapses.has(b.key)) return this.groundAt(b) + (b.builtFloors * FLOOR_HEIGHT) * RUBBLE; // 倒塌到重建好之前都當瓦礫（S63）
+    if (this.collapses.has(b.key)) return this.groundAt(b) + (this.stump(b) ?? (b.builtFloors * FLOOR_HEIGHT) * RUBBLE); // 倒塌到重建好之前都當瓦礫（S63）
     if (b === this.geometry.downtownBuilding || this.geometry.futureSet.has(b.key)) return PLATE_TOP + b.builtFloors * FLOOR_HEIGHT;
     let y = this.roofTops.get(b);
     if (y === undefined) this.roofTops.set(b, (y = this.groundAt(b) + roofHeight(b, this.geometry.layout!)));

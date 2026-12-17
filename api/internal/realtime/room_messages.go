@@ -15,6 +15,10 @@ func (h *Hub) relayClientMessage(cl *client, userID int64, raw []byte, cityLimit
 	// 非物件略過而不斷線；伺服器將物件原樣轉發，來源身分由伺服器補上。
 	object := len(msg.Data) > 0 && msg.Data[0] == '{'
 	switch msg.Type {
+	case "element":
+		if object && cityLimit.take() {
+			h.element(cl, msg.Room, msg.Data)
+		}
 	case "city-leave":
 		if h.setInCity(cl, false, 0) {
 			h.publishExcept(Event{Type: "left", From: cl.id}, cl)
