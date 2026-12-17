@@ -48,7 +48,7 @@ export const HEAL_AMOUNT = 35; // 治癒：範圍內每個玩家回多少血（M
 // 星星轟炸每一道光束扣 1 格；歸零兩個都關。沒在轟炸、MANA_IDLE 秒沒擋東西就慢慢回，MANA_REFILL 秒回滿
 export const MANA_MAX = 1000;
 export const MANA_IDLE = 2;
-export const MANA_REFILL = 60;
+export const MANA_REFILL = 30;
 export const BARRAGE_PER_TICK = 4; // 轟炸：一輪全部目標加起來最多幾發
 export const BARRAGE_TICK = 0.3; // 轟炸：幾秒射一輪
 export const BARRAGE_RANGE = 12; // 轟炸：打多遠內的目標

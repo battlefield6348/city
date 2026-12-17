@@ -717,6 +717,15 @@ function onGuardKills(total: number) {
 onBeforeUnmount(() => clearTimeout(killMilestoneTimer));
 let healTimer: ReturnType<typeof setInterval> | null = null;
 const bookIndex = ref(0);
+let lastPageTurn = -Infinity;
+function onBookWheel(e: WheelEvent) {
+  if (e.defaultPrevented || !document.pointerLockElement || !showBook.value || e.ctrlKey || !e.deltaY) return;
+  e.preventDefault();
+  // 觸控板一次滑動會連續送出多個滾輪事件。
+  if (e.timeStamp - lastPageTurn < 120) return;
+  lastPageTurn = e.timeStamp;
+  bookIndex.value = (bookIndex.value + Math.sign(e.deltaY) + spellBook.length) % spellBook.length;
+}
 const page = computed(() => spellBook[bookIndex.value]!);
 const showBook = computed(() => cityTheme.value.wand && cityMode.value === 'walk' && !dead.value && (!piloting.value || broomActive.value) && !rebuildHud.value && !view2d.value && !viewRetro.value);
 const mana = ref({ pct: 100, shield: false, barrage: false }); // 魔法城魔力（S229）
@@ -1763,10 +1772,6 @@ function setMap(open: boolean) {
 }
 function onPhoneKey(e: KeyboardEvent) {
   if (isEditable(e.target) || e.ctrlKey || e.metaKey || e.altKey || e.repeat) return;
-  if (document.pointerLockElement && showBook.value && (e.code === 'BracketLeft' || e.code === 'BracketRight')) {
-    bookIndex.value = (bookIndex.value + (e.code === 'BracketLeft' ? -1 : 1) + spellBook.length) % spellBook.length;
-    return;
-  }
   if (e.code === 'KeyX' && laborDialog.value) {
     clearLaborDialog();
     return;
@@ -2262,7 +2267,7 @@ onBeforeUnmount(offChange);
   <div class="city-page">
     <!-- 第一次載入由下面的載入畫面蓋住；之後即時同步重抓才用轉圈 -->
     <n-spin :show="loading && booted" class="stage-wrap">
-      <div ref="host" class="stage" :class="{ 'stage--dead': dead, 'stage--elevator': riding, 'stage--immersive': immersive }" data-testid="city-stage">
+      <div ref="host" class="stage" @wheel="onBookWheel" :class="{ 'stage--dead': dead, 'stage--elevator': riding, 'stage--immersive': immersive }" data-testid="city-stage">
         <!-- 朗讀區一直都在、只換文字：v-if 整塊插進來時大部分螢幕閱讀器不念 -->
         <div class="sr-only" aria-live="assertive">{{ dead ? `${deathCause === 'drown' ? '你溺水了' : deathCause === 'fall' ? '你摔死了' : '你倒下了'}，4 秒後在旁邊的人行道復活` : '' }}</div>
         <div v-if="swimStatus && !dead" class="swim-status" :class="{ 'swim-danger': swimStatus.ring === 0 }" data-testid="swim-status" role="status" aria-live="polite">
@@ -2313,7 +2318,7 @@ onBeforeUnmount(offChange);
             <template v-if="cookView" /><!-- 料理中按鍵說明在料理 HUD 右側，頂端這條會被訂單票蓋住 -->
             <span v-else-if="!cityTheme.broom && (view2d || viewRetro || retroLabOn)" class="walk-hint">WASD／方向鍵移動 · Shift 跑步 · 滾輪 縮放 · F 上下車 · 按住 C 叫車輪盤 · R 電梯／換彈 · T 手機 · M 地圖 · 左鍵 朝滑鼠攻擊 · 按住 Tab 換武器 · E 開滑鼠指的工單 · Enter 聊天 · 按住 Alt 標記（G 問號 · B 前往這裡）</span>
             <!-- S229 魔法城：只有魔杖，右鍵是畫符 -->
-            <span v-else-if="cityTheme.wand" class="walk-hint">WASD／方向鍵移動 · Shift 跑步 · 空白鍵 跳 · 按住 C 召喚掃把 · V 切換視角 · 左鍵 光彈 · 按住右鍵畫符、放開後瞄準按左鍵發射，右鍵點一下取消（[ ] 翻魔法書 · 直線斬擊 · ＞ 推飛 · 菱形冰凍 · 閃電落雷 · 三角爆炸 · 愛心治癒 · 盾牌防禦，再畫一次關閉 · 星星轟炸，再畫一次停，這幾招畫完直接生效 · C 變成打到的人，反向 C 變回） · T 手機 · M 地圖 · E 開對到的工單 · Enter 聊天 · Esc 放開滑鼠</span>
+            <span v-else-if="cityTheme.wand" class="walk-hint">WASD／方向鍵移動 · Shift 跑步 · 空白鍵 跳 · 按住 C 召喚掃把 · V 切換視角 · 左鍵 光彈 · 按住右鍵畫符、放開後瞄準按左鍵發射，右鍵點一下取消（滑鼠滾輪翻魔法書 · 直線斬擊 · ＞ 推飛 · 菱形冰凍 · 閃電落雷 · 三角爆炸 · 愛心治癒 · 盾牌防禦，再畫一次關閉 · 星星轟炸，再畫一次停，這幾招畫完直接生效 · C 變成打到的人，反向 C 變回） · T 手機 · M 地圖 · E 開對到的工單 · Enter 聊天 · Esc 放開滑鼠</span>
             <span v-else class="walk-hint">WASD／方向鍵移動 · Shift 跑步 · 空白鍵 跳 · V 切換視角 · F 上下車 · 按住 C 叫車輪盤 · R 電梯／換彈 · T 手機 · M 地圖 · 左鍵 攻擊 · 按住 Tab 換武器 · 右鍵 狙擊鏡 · E 開對到的工單 · Enter 聊天 · 按住 Alt 標記（G 問號 · B 前往這裡） · Esc 放開滑鼠</span>
             <n-button v-if="!cookView" :theme-overrides="cityButtonTheme" size="small" data-testid="walk-exit" @click="exitWalk">回到俯瞰（Q）</n-button>
           </template>
@@ -2495,7 +2500,8 @@ onBeforeUnmount(offChange);
           <div class="mana-bar" :style="{ width: `${mana.pct}%` }" />
         </div>
         <aside v-if="showBook" class="spell-book" aria-label="魔法書" aria-live="polite">
-          <small>[ 上頁　{{ bookIndex + 1 }} / {{ spellBook.length }}　下頁 ]</small>
+          <small>魔法書　{{ bookIndex + 1 }} / {{ spellBook.length }}</small>
+          <small>滾輪 ↑ 上一頁　↓ 下一頁</small>
           <strong>{{ SPELLS[page.kind].label }}</strong>
           <svg v-if="page.points.length" viewBox="-30 -30 260 280" aria-hidden="true">
             <polyline :points="page.points.map(p => p.x + ',' + p.y).join(' ')" stroke="#533675" stroke-width="10" fill="none" stroke-linejoin="round" />
