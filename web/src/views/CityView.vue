@@ -718,13 +718,18 @@ onBeforeUnmount(() => clearTimeout(killMilestoneTimer));
 let healTimer: ReturnType<typeof setInterval> | null = null;
 const bookIndex = ref(0);
 let lastPageTurn = -Infinity;
+function turnBook(direction: number) {
+  bookIndex.value = (bookIndex.value + direction + spellBook.length) % spellBook.length;
+}
 function onBookWheel(e: WheelEvent) {
-  if (e.defaultPrevented || !document.pointerLockElement || !showBook.value || e.ctrlKey || !e.deltaY) return;
+  if (!showBook.value || cookView.value || templeOpen.value || e.ctrlKey || !e.deltaY || e.defaultPrevented) return;
+  const target = document.pointerLockElement ?? e.target;
+  if (!(target instanceof Element) || !host.value?.contains(target) || !target.closest('.city-labels, .spell-book')) return;
   e.preventDefault();
   // 觸控板一次滑動會連續送出多個滾輪事件。
   if (e.timeStamp - lastPageTurn < 120) return;
   lastPageTurn = e.timeStamp;
-  bookIndex.value = (bookIndex.value + Math.sign(e.deltaY) + spellBook.length) % spellBook.length;
+  turnBook(Math.sign(e.deltaY));
 }
 const page = computed(() => spellBook[bookIndex.value]!);
 const showBook = computed(() => cityTheme.value.wand && cityMode.value === 'walk' && !dead.value && (!piloting.value || broomActive.value) && !rebuildHud.value && !view2d.value && !viewRetro.value);
@@ -1817,6 +1822,8 @@ function onPhoneKey(e: KeyboardEvent) {
     else if (e.code === 'KeyM') setMap(true);
   }
 }
+window.addEventListener('wheel', onBookWheel, { capture: true, passive: false });
+onBeforeUnmount(() => window.removeEventListener('wheel', onBookWheel, true));
 window.addEventListener('keydown', onPhoneKey);
 onBeforeUnmount(() => window.removeEventListener('keydown', onPhoneKey));
 // 回到俯瞰時手機、地圖跟著收起來
@@ -2267,7 +2274,7 @@ onBeforeUnmount(offChange);
   <div class="city-page">
     <!-- 第一次載入由下面的載入畫面蓋住；之後即時同步重抓才用轉圈 -->
     <n-spin :show="loading && booted" class="stage-wrap">
-      <div ref="host" class="stage" @wheel="onBookWheel" :class="{ 'stage--dead': dead, 'stage--elevator': riding, 'stage--immersive': immersive }" data-testid="city-stage">
+      <div ref="host" class="stage" :class="{ 'stage--dead': dead, 'stage--elevator': riding, 'stage--immersive': immersive }" data-testid="city-stage">
         <!-- 朗讀區一直都在、只換文字：v-if 整塊插進來時大部分螢幕閱讀器不念 -->
         <div class="sr-only" aria-live="assertive">{{ dead ? `${deathCause === 'drown' ? '你溺水了' : deathCause === 'fall' ? '你摔死了' : '你倒下了'}，4 秒後在旁邊的人行道復活` : '' }}</div>
         <div v-if="swimStatus && !dead" class="swim-status" :class="{ 'swim-danger': swimStatus.ring === 0 }" data-testid="swim-status" role="status" aria-live="polite">
@@ -2499,9 +2506,13 @@ onBeforeUnmount(offChange);
         <div v-if="cityTheme.wand && cityMode === 'walk' && !dead && (!piloting || broomActive) && !rebuildHud" class="hp mana" role="meter" aria-label="魔力" :aria-valuenow="Math.round(mana.pct)" aria-valuemin="0" aria-valuemax="100" data-testid="city-mana">
           <div class="mana-bar" :style="{ width: `${mana.pct}%` }" />
         </div>
-        <aside v-if="showBook" class="spell-book" aria-label="魔法書" aria-live="polite">
+        <aside v-if="showBook" class="spell-book" :style="{ pointerEvents: locked ? 'none' : 'auto' }" aria-label="魔法書" aria-live="polite">
           <small>魔法書　{{ bookIndex + 1 }} / {{ spellBook.length }}</small>
-          <small>滾輪 ↑ 上一頁　↓ 下一頁</small>
+          <small v-if="locked">滾輪 ↑ 上一頁　↓ 下一頁 · Esc 可點選</small>
+          <div v-else class="book-controls">
+            <button type="button" @click="turnBook(-1)">‹ 上一頁</button>
+            <button type="button" @click="turnBook(1)">下一頁 ›</button>
+          </div>
           <strong>{{ SPELLS[page.kind].label }}</strong>
           <svg v-if="page.points.length" viewBox="-30 -30 260 280" aria-hidden="true">
             <polyline :points="page.points.map(p => p.x + ',' + p.y).join(' ')" stroke="#533675" stroke-width="10" fill="none" stroke-linejoin="round" />
@@ -3373,7 +3384,7 @@ onBeforeUnmount(offChange);
   position: absolute;
   right: 2%;
   bottom: 17%;
-  pointer-events: none;
+  z-index: 3;
   display: grid;
   justify-items: center;
   gap: 4px;
@@ -3384,6 +3395,15 @@ onBeforeUnmount(offChange);
   border-radius: 4px 14px 8px 4px;
   box-shadow: inset 0 0 0 2px #b48848, 0 4px 10px #18082766;
   font-size: 13px;
+}
+.book-controls { display: flex; gap: 8px; }
+.book-controls button {
+  cursor: pointer;
+  color: inherit;
+  background: #fff5db;
+  border: 1px solid #966d39;
+  border-radius: 5px;
+  padding: 4px 8px;
 }
 .spell-book strong { font: bold 18px serif; }
 .spell-book svg { height: min(13vh, 100px); }
