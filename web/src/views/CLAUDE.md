@@ -257,3 +257,5 @@ CityView 載入時 `loadRebuilds`（`GET /api/city/rebuilds`，`parseRebuilds`�
 - S246 新人：`MembersView` 角色多「新人」（`ROLE_LABELS`／`ROLE_TAG_TYPES` 綠色），選了才出現職類下拉（`member-track`，`TRACK_LABELS`：前端／後端／App／維運／UIUX／AI）；清單角色欄新人寫「新人・職類」（`roleText`）；職類只在角色是新人時送（空字串清掉），改回成員時不送、後端保留原本的職類；新增時直接帶 `track`。
 
 - S250 CityView 以 spellLoaded 顯示目前法術名稱、蓄力和耗魔。成功施放神羅天征才記錄解鎖。新玩家進城時主機優先補送破壞。
+
+- S250 CityView 訂閱 element，只有對波雙方顯示剩餘秒數、點擊數及自己使用的元素。離開時解除訂閱，連線重設時清掉對波。

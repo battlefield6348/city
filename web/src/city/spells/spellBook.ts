@@ -1,5 +1,5 @@
 import { arcStroke, circleStroke, diamondStroke, heartStroke, infinityStroke, shieldStroke, spiralStroke, starStroke, triangleStroke, zigzagStroke, type Point } from './recognizer';
-import { snakeStroke, type SpellKind } from './wandSpell';
+import { snakeStroke, waveStroke, type SpellKind } from './wandSpell';
 
 export const spellBook: { kind: SpellKind; hint: string; points: Point[] }[] = [
   { kind: 'slash', hint: '任意方向劃直線', points: [{ x: 0, y: 200 }, { x: 100, y: 100 }, { x: 200, y: 0 }] },
@@ -8,7 +8,8 @@ export const spellBook: { kind: SpellKind; hint: string; points: Point[] }[] = [
   { kind: 'shield', hint: '底部畫尖，再施放一次關閉', points: shieldStroke(0, 1) },
   { kind: 'circle', hint: '繞一圈回到起點', points: circleStroke(0, 1) },
   { kind: 'zigzag', hint: '一筆寫出 Z', points: zigzagStroke(false, false) },
-  { kind: 'triangle', hint: '畫封閉三角形', points: triangleStroke(0, 1) },
+  { kind: 'triangle', hint: '畫三角形，對波連點左鍵', points: triangleStroke(0, 1) },
+  { kind: 'water', hint: '橫畫波浪，對波連點左鍵', points: waveStroke },
   { kind: 'diamond', hint: '畫封閉菱形', points: diamondStroke(0, 1) },
   { kind: 'blackHole', hint: '從外向內繞兩圈半', points: spiralStroke(2.5, 1, false) },
   { kind: 'spiral', hint: '由上往下畫 S', points: snakeStroke },

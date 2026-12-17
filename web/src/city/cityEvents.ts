@@ -1,3 +1,4 @@
+import type { ElementCast, ClashHud } from './spells/elements';
 import type { SpellKind } from './spells/wandSpell';
 import type { SwimStatus } from './swimming';
 import type { LootBag, OwnedLoot } from './costco';
@@ -43,6 +44,8 @@ export interface CitySceneEvents {
   restored?: () => void; // S250 魔法城這一輪的破壞復原了
   redStars?: (n: number) => void; // 魔法城擊破滿 50 名的紅星（噬光幽影）
   chill?: (level: number) => void; // 噬光幽影靠近，畫面變冷（0～1）
+  element?: (data: ElementCast | { click: number }) => boolean;
+  clash?: (state: ClashHud | null, result?: string) => void;
   spell?: (kind: SpellKind, cooldownLeft: number, needMana?: number) => void; // needMana：魔力不足沒放出去，需要百分之幾
   turnBook?: (direction: number) => void;
   spellLoaded?: (kind: SpellKind | null) => void; // 畫好等左鍵蓄力的招式；null 是發射了或取消

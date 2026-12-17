@@ -1,5 +1,6 @@
 import { onHome } from './costco';
 import { HEAT_COOL, OVERHEAT_SECONDS, PLASMA_BLAST, heatUp, seekStep, smartAim } from './cyberArms';
+import type { Clash, ElementEvent, ElementShot } from './spells/elements';
 import type { SpellBookModel } from './spellBookModel';
 import { SpellFx, SpellInk, type PixelName } from './spellView';
 import { applyTreeRuin, pieceMatrix, ruinMatrix, RuinView } from './ruinModel';
@@ -2302,6 +2303,7 @@ export class CityScene {
   private healTags: { tag: CSS2DObject; at: THREE.Vector3; age: number }[] = []; // 回血數字（往上飄）
   private spellInk: SpellInk | null = null;
   private spellFx: SpellFx | null = null;
+  private clash: { event: Clash; mine: 'triangle' | 'water'; until: number; held: boolean; tick: number } | null = null;
   private mySpells: number[][] = [];
   private spellPins: { kind: 'res' | 'cop'; id: number; x: number; z: number; until: number }[] = [];
   private spellSlides: { kind: 'res' | 'cop'; id: number; vx: number; vz: number; left: number }[] = [];
@@ -11707,7 +11709,7 @@ export class CityScene {
     if (to !== null) {
       // 火箭不直接算打中：飛到了才爆炸，那時候範圍內的人才算
       // 閃電和三角由 explode 統一送傷害，直擊不再多算一次。
-      if (gun !== 'rocket' && spell?.kind !== 'zigzag' && spell?.kind !== 'triangle') land.push(() => {
+      if (gun !== 'rocket' && spell?.kind !== 'zigzag' && spell?.kind !== 'triangle' && spell?.kind !== 'water') land.push(() => {
         this.hits.push(spell ? { to, w: gun, k: 'spell-direct', d: spellDamage(spell.power) } : { to, w: gun });
         this.markHit(to);
       });
@@ -12171,6 +12173,17 @@ export class CityScene {
   private updateMagic(dt: number) {
     if (!cityRuntime.theme.wand) return;
     const now = performance.now() / 1000;
+    if (this.clash) {
+      const c = this.clash;
+      const ms = Math.max(0, c.until - performance.now());
+      if (performance.now() > c.until + 1500) this.resetElements();
+      else if (c.tick !== Math.ceil(ms / 100)) {
+        c.tick = Math.ceil(ms / 100);
+        const [x,y] = c.event.clicks;
+        const fire = c.event.a.kind === 'triangle';
+        this.events.clash?.({ mine: c.mine, ms, fire: fire ? x : y, water: fire ? y : x });
+      }
+    }
     for (const p of this.peers.values()) {
       const power = p.state.charging;
       if (power === undefined || Math.random() >= dt * 8) continue;
@@ -12364,13 +12377,80 @@ export class CityScene {
     return THREE.MathUtils.clamp(Math.min(10, this.reachOf(kind, power, at) / 2) / spellSize(kind, power), 1, 20);
   }
 
+  resetElements() {
+    this.spellFx?.resetElements();
+    this.clash = null;
+    this.events.clash?.(null);
+  }
+
+  private elementImpact(shot: ElementShot, target: THREE.Vector3, me: number | null, won = false) {
+    const dir = target.clone().sub(shot.from).normalize();
+    if (!won && shot.block) this.spellFx!.ward(target, dir, 0.16);
+    if (!won && shot.block === 1) return;
+    if (shot.owner === me) this.spellEffect(shot.kind, target, dir, shot.power, spellDamage(shot.power));
+    else this.spellVisual(shot.kind, target, shot.power, dir);
+  }
+
+  // 火水對波由伺服器裁決，只有勝方送傷害和建築破壞，觀眾只播放畫面。
+  elementEvent(event: ElementEvent, me: number | null) {
+    if (!cityRuntime.theme.wand) return;
+    const fx = (this.spellFx ??= new SpellFx(this.scene, this.glowMap));
+    const {a} = event;
+    if (event.phase === 'launch') {
+      fx.cast(a.kind, [], a.from, a.to, null, SPELLS[a.kind].color, 0.21 + 0.34 * a.power, 1.2, a.id);
+      return;
+    }
+    if (event.phase === 'impact') {
+      fx.stopBall(a.id);
+      return this.elementImpact(a, new THREE.Vector3().copy(a.to), me);
+    }
+    if (!('b' in event)) return;
+    const {b, clicks} = event;
+    const follow = (shot: ElementShot) => {
+      if (shot.owner === me) return this.magicFeet().add(new THREE.Vector3(0, SHIELD_CENTER_Y, 0));
+      const p = this.peers.get(shot.owner);
+      if (!p) return new THREE.Vector3().copy(shot.from);
+      return new THREE.Vector3(p.shown.x, this.world.groundAt(p.shown, p.state.level ?? undefined) + p.lift + SHIELD_CENTER_Y, p.shown.z);
+    };
+    const joint = fx.clash(event, follow);
+    const mine = a.owner === me ? a : b.owner === me ? b : null;
+    if (event.phase === 'start' || event.phase === 'score') {
+      if (!mine) return;
+      if (!this.clash) {
+        this.endInk(false);
+        this.firing = false;
+        this.clash = { event, mine: mine.kind, held: false, tick: -1, until: performance.now() + event.ms };
+      }
+      this.clash.event = event;
+      this.clash.tick = -1;
+      return;
+    }
+    const winner = clicks[0] === clicks[1] ? null : clicks[0] > clicks[1] ? a : b;
+    if (mine) {
+      this.clash = null;
+      this.events.clash?.(null, event.phase === 'cancel' ? '對波中止' : !winner ? '平手，水火抵消' :
+        winner === mine ? '對波勝利！' : '對波落敗');
+    }
+    if (!winner || event.phase === 'cancel') return;
+    const loser = winner === a ? b : a;
+    const target = follow(loser);
+    const impact = () => this.elementImpact(winner, follow(loser), me, true);
+    if (!joint) return impact();
+    fx.cast(winner.kind, [], joint, target, impact, SPELLS[winner.kind].color, 0.4, 1.5, winner.id, 45);
+  }
+
   // 放出一發：判定在 shoot 已做好（land），飛到才扣血並做招式效果；送給別人照畫同一個形狀與大小
   private castSpell(spell: { kind: SpellKind; stroke: InkPoint[]; power: number; start: THREE.Vector3 | null }, muzzle: THREE.Vector3, end: THREE.Vector3, dir: THREE.Vector3, land: () => void) {
     const fx = (this.spellFx ??= new SpellFx(this.scene, this.glowMap));
-    const from = spell.start ?? muzzle;
+    const kind = spell.kind;
+    const ball = kind === 'triangle' || kind === 'water';
+    const from = ball ? this.magicFeet().add(new THREE.Vector3(0, SHIELD_CENTER_Y, 0)) : spell.start ?? muzzle;
     const d = end.clone().sub(from).normalize();
     playSpellSound(spell.kind === 'tap' ? 'zap' : 'cast', 0.8);
     const block = this.shieldHit(from, end); // 打向開著絕對防禦的人：停在他的護盾上
+    if (ball && this.events.element?.({
+      kind, from, to: block?.at ?? end, power: spell.power, block: block ? (block.owner < 0 ? 1 : 2) : 0
+    })) return;
     this.mySpells.push(packSpell(spell.kind, from, block?.at ?? end, spell.stroke, spell.power, block ? (block.owner < 0 ? 1 : 2) : 0));
     // 別人的護盾：在護盾上照常生效、打擊照送（他那邊擋下、照傷害扣魔力）；自己的只彈小盾
     if (block) return fx.cast(spell.kind, spell.stroke, from, block.at, () => {
@@ -12460,9 +12540,12 @@ export class CityScene {
       this.shake = Math.max(this.shake, SHAKE * (1 + power) * gain);
       return;
     }
-    const sound: Partial<Record<SpellKind, SpellSound>> = { line: 'push', circle: 'stun', diamond: 'stun', zigzag: 'bolt', triangle: 'blast' };
+    const sound: Partial<Record<SpellKind, SpellSound>> = { line: 'push', circle: 'stun', diamond: 'stun', zigzag: 'bolt', triangle: 'blast', water: 'push' };
     playSpellSound(sound[kind] ?? 'zap', gain);
     this.shake = Math.max(this.shake, SHAKE * (kind === 'zigzag' || kind === 'triangle' ? 1 : 0.4) * gain);
+    if (kind === 'water') {
+      fx.spark(at, '#87ebff', 85, Math.min(8, 2 + r), { rise: 2, gravity: 7, life: 0.8, size: 0.12 });
+    }
     const pixel: Partial<Record<SpellKind, PixelName>> = { line: 'plasma', circle: 'smite', zigzag: 'lightning', triangle: 'flame', diamond: 'frost' };
     if (pixel[kind]) fx.pixel(pixel[kind], at, Math.min(12, r)); // 再大會把整個畫面蓋住；更遠的由每棟各自的特效補（ruinDust）
   }
@@ -12473,8 +12556,8 @@ export class CityScene {
     this.spellVisual(kind, at, power, dir, true);
     const r = this.reachOf(kind, power, at);
     this.spellMotion(kind, at, dir, power, r, true);
-    if (kind === 'zigzag' || kind === 'triangle') {
-      this.explode(at, 'grenade', false, r, kind === 'zigzag' ? 'spell-lightning' : 'spell-fire', damage);
+    if (kind === 'zigzag' || kind === 'triangle' || kind === 'water') {
+      this.explode(at, 'grenade', false, r, kind === 'zigzag' ? 'spell-lightning' : kind === 'water' ? 'spell-water' : 'spell-fire', damage);
     }
     this.ruinAt(kind, at, dir, r, power);
   }
@@ -13163,7 +13246,7 @@ export class CityScene {
   // police（S73，使用者要求警用直升機的飛彈什麼都炸得到）：警察的火箭——炸到的不算自己犯罪、不算自己打中（命中標記、擊殺），
   // 別人收到的打擊帶 cop（擊殺通知沒有兇手）；不炸警用直升機自己、不炸別人的警察（他的警察追他、跟這架無關）
   private explode(at: THREE.Vector3, w: 'rocket' | 'grenade' = 'rocket', police = false, r = BLAST_RADIUS, how?: BlastCause, damage?: number) {
-    const spell = how === 'spell-lightning' || how === 'spell-fire';
+    const spell = how === 'spell-lightning' || how === 'spell-fire' || how === 'spell-water';
     if (!spell) this.boom(at);
     if (!police) this.rushZapBlast(at); // PS5 搶購賽（S180）生存模式：炸 NPC
     if (!police && this.inWarship(at, r)) this.hurtWarship(SHIP_BLAST[w]); // 炸到軍艦（2026-11-17）
@@ -26927,6 +27010,15 @@ export class CityScene {
 
   // 左鍵按下就出手（拳頭、開槍；步槍按著連發），右鍵按著開狙擊鏡（setScope 會檢查手上是不是狙擊槍）（S35）
   private aimButton(button: number, down: boolean) {
+    if (this.clash) {
+      if (button === 0) {
+        if (down && !this.clash.held && this.dead === null && performance.now() < this.clash.until) {
+          this.events.element?.({ click: this.clash.event.a.id });
+        }
+        this.clash.held = down;
+      }
+      return;
+    }
     if (this.spellChargeAt !== null) {
       if (button === 0 && !down) this.endSpellCharge(true);
       if (button === 2 && down) this.dropLoaded();

@@ -2,6 +2,8 @@
 // 通知只說「哪種資料、哪張工單變了」（使用者決定），所以頁面自己決定要重抓什麼。
 // 同一條連線也收送城市裡的多人狀態（S32，sendCity／onCity）。
 
+import type { ElementCast, ElementEvent } from './city/spells/elements';
+
 export interface ChangeEvent {
   type: 'changed' | 'resync';
   // issues、links、comments、attachments、sprints、users；resync 沒有
@@ -22,6 +24,17 @@ const handlers = new Set<(e: ChangeEvent) => void>();
 
 // 城市多人在線：別人的狀態（from 是連線編號、user 是伺服器補的帳號 id，data 不可信）或某條連線斷了
 export type CityEvent = { type: 'city'; from: number; user: number; data: unknown } | { type: 'left'; from: number } | { type: 'reset' };
+const elementHandlers = new Set<(event: ElementEvent) => void>();
+export function onElement(handler: (event: ElementEvent) => void) {
+  elementHandlers.add(handler);
+  return () => { elementHandlers.delete(handler); };
+}
+export function sendElement(data: ElementCast | { click: number }) {
+  if (!socket || !ready || socket.readyState !== WebSocket.OPEN) return false;
+  socket.send(JSON.stringify({ type: 'element', room: cityRoom, data }));
+  return true;
+}
+
 const cityHandlers = new Set<(e: CityEvent) => void>();
 // 管理員在冒險者公會召回所有人（S136）：user 是誰召回的（伺服器補的）
 const summonHandlers = new Set<(user: number) => void>();
@@ -57,6 +70,10 @@ function open() {
     if (e.type === 'city' || e.type === 'left') {
       const ce = e as unknown as CityEvent;
       cityHandlers.forEach((h) => h(ce));
+    } else if (e.type === 'element') {
+      // 只收伺服器的獨立事件，玩家轉送的 city 資料不能宣告勝負。
+      const { data } = e as unknown as { data: ElementEvent };
+      elementHandlers.forEach(h => h(data));
     } else if (e.type === 'brawl') {
       const be = e as unknown as BrawlEvent;
       brawlHandlers.forEach((h) => h(be));

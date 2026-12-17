@@ -1,6 +1,7 @@
 // S229 魔杖施法的畫面：按住右鍵時疊在畫面上的 2D 光痕（SpellInk）、飛出去的發光形狀與招式特效（SpellFx）。
 // 規則與參數在 spells/wandSpell.ts（純函式）；這裡只畫，打中誰由 CityScene 在發射當下判定好、飛到才跑 onLand。
 import * as THREE from 'three';
+import { pressure, type Clash } from './spells/elements';
 import type { Point } from './spells/recognizer';
 import { circleStroke, shieldStroke, starStroke } from './spells/recognizer';
 import { normalizeStroke, toLinePositions } from './spells/strokeShape';
@@ -95,6 +96,8 @@ const SHOCK_SECONDS = 0.55; // 地上的擴散衝擊環
 const SPARK_SECONDS = 0.8; // 命中粒子
 
 interface Flight {
+  shotId?: number;
+  speed: number;
   root: THREE.Group; // 位置與朝向（+z 朝回施法的人，形狀照畫的樣子給後面的人看）
   spin: THREE.Group; // 繞前進方向轉
   trail: THREE.Points;
@@ -145,6 +148,8 @@ export function pixelUv(name: PixelName, frame: number): number[] {
 /** 飛出去的魔法：發光形狀、光尾、星星分裂、定身光環、命中閃光。只有畫面。 */
 export class SpellFx {
   private flights: Flight[] = [];
+  private duels = new Map<number, { root: THREE.Group; joint: THREE.Sprite; arms: THREE.Group[]; state: Clash; ratio: number; follow?: (shot: Clash['a']) => THREE.Vector3 }>();
+  private balls = new Map<string, THREE.ShaderMaterial>();
   private stars: Star[] = [];
   private rings: Ring[] = [];
   private flashes: Flash[] = [];
@@ -192,10 +197,49 @@ export class SpellFx {
     return s;
   }
 
+  private ball(kind: 'triangle' | 'water', size: number) {
+    let material = this.balls.get(kind);
+    if (!material) {
+      material = new THREE.ShaderMaterial({
+        uniforms: {
+          tint: { value: new THREE.Color(SPELLS[kind].color) },
+          core: { value: new THREE.Color(kind === 'water' ? '#96ffff' : '#fff283') }
+        },
+        vertexShader: `
+          varying vec3 pos, n, eye;
+          void main() {
+            vec4 p = modelViewMatrix * vec4(position,1.);
+            pos = position;
+            n = normalMatrix * normal;
+            eye = -p.xyz;
+            gl_Position = projectionMatrix * p;
+          }`,
+        fragmentShader: `
+          varying vec3 pos, n, eye;
+          uniform vec3 tint, core;
+          void main() {
+            float edge = 1. - abs(dot(normalize(n), normalize(eye)));
+            float swirl = sin(pos.y*13. + 4.*sin(4.*pos.x + pos.z*6.));
+            float light = .14 + .6*smoothstep(.36,1.,swirl) + .85*edge*edge;
+            gl_FragColor = vec4(mix(tint,core,min(light,1.)),1.);
+            #include <colorspace_fragment>
+          }`
+      });
+      this.balls.set(kind, material);
+    }
+    const ball = new THREE.Mesh(this.bubbleGeo, material);
+    ball.scale.setScalar(size);
+    return ball;
+  }
+
   /** 一個發光形狀（中心在原點、xy 平面）：形狀點陣＋中間一顆光點；光彈只有光點。 */
   // fine：小盾這種小形狀的光點跟著縮（飛行中的招式光點最小照 0.45 那麼大，縮下去會變暗）
   private shape(kind: SpellKind, stroke: Point[], size: number, closed = false, color = SPELLS[kind].color, fine = false) {
     const g = new THREE.Group();
+    if (kind === 'water' || kind === 'triangle') {
+      g.add(this.ball(kind, size), this.orb(color, size * 4));
+      return g;
+    }
     if (kind === 'tap' || stroke.length < 2) {
       g.add(this.orb(color, size * 1.6), this.orb('#ffffff', size * 0.6));
       return g;
@@ -210,7 +254,7 @@ export class SpellFx {
 
   /** 發射：從 from 立起形狀、朝 to 飛，邊飛邊轉、拖光尾；飛到跑 onLand。color 換顏色（S229 魔法衛兵的藍白光彈）。 */
   // size：形狀半邊長（世界單位），照蓄力換算（wandSpell 的 spellSize ÷ 2）
-  cast(kind: SpellKind, stroke: Point[], from: V3, to: V3, onLand: (() => void) | null = null, color = SPELLS[kind].color, size = SPELLS[kind].size, grow = 1) { // grow：飛到終點時變幾倍大
+  cast(kind: SpellKind, stroke: Point[], from: V3, to: V3, onLand: (() => void) | null = null, color = SPELLS[kind].color, size = SPELLS[kind].size, grow = 1, shotId?: number, speed = SPELLS[kind].speed) { // grow：飛到終點時變幾倍大
     const f = new THREE.Vector3(from.x, from.y, from.z);
     const t = new THREE.Vector3(to.x, to.y, to.z);
     const len = f.distanceTo(t);
@@ -229,7 +273,81 @@ export class SpellFx {
     const trail = new THREE.Points(tg, this.trailMat);
     trail.frustumCulled = false;
     this.scene.add(root, trail);
-    this.flights.push({ root, spin, trail, hist, from: f, dir, len, d: 0, age: 0, kind, color, onLand, grow });
+    this.flights.push({ shotId, speed, root, spin, trail, hist, from: f, dir, len, d: 0, age: 0, kind, color, onLand, grow });
+  }
+
+  stopBall(id: number) {
+    const i = this.flights.findIndex(f => f.shotId === id);
+    if (i < 0) return;
+    const [f] = this.flights.splice(i, 1);
+    this.dropFlight(f!);
+  }
+
+  private dropFlight(f: Flight) {
+    this.drop(f.root);
+    f.trail.removeFromParent();
+    f.trail.geometry.dispose();
+  }
+
+  clash(state: Clash, follow?: (shot: Clash['a']) => THREE.Vector3) {
+    const {a, b, phase} = state;
+    const old = this.duels.get(a.id);
+    if (phase === 'end' || phase === 'cancel') {
+      if (old) {
+        this.spark(old.joint.position, '#e1faff', 55, 3, { rise: 1.6 });
+        this.dropDuel(old.root);
+        this.duels.delete(a.id);
+        return old.joint.position.clone();
+      }
+      return;
+    }
+    if (old) { old.state = state; return; }
+    this.stopBall(a.id);
+    this.stopBall(b.id);
+    const root = new THREE.Group();
+    const joint = this.orb('#fffce5', 2.1);
+    const arms = [a,b].map(shot => {
+      const arm = new THREE.Group();
+      for (const [width, opacity] of [[0.055,1],[0.13,0.8],[0.24,0.24]] as const) {
+        const mesh = new THREE.Mesh(this.pillarGeo, new THREE.MeshBasicMaterial({
+          color: width < 0.1 ? '#fffce4' : SPELLS[shot.kind].color, transparent: true, opacity,
+          depthWrite: false, blending: THREE.AdditiveBlending, side: THREE.DoubleSide
+        }));
+        mesh.scale.set(width,1,width);
+        arm.add(mesh);
+      }
+      // 兩條螺旋光絲沿光束向交會點流動。
+      const strand = new THREE.Group();
+      for (const phase of [0, Math.PI]) {
+        const path = Array.from({length: 97}, (_, i) => {
+          const t = i / 96, angle = phase + 15 * t;
+          const r = 0.15 + 0.18 * Math.sin(Math.PI * t);
+          return new THREE.Vector3(r * Math.cos(angle), t, r * Math.sin(angle));
+        });
+        strand.add(new THREE.Line(new THREE.BufferGeometry().setFromPoints(path),
+          new THREE.LineBasicMaterial({color: SPELLS[shot.kind].color, transparent: true, blending: THREE.AdditiveBlending, depthWrite: false})));
+      }
+      arm.add(strand);
+      root.add(arm);
+      return arm;
+    });
+    root.add(joint);
+    this.scene.add(root);
+    this.duels.set(a.id, { state, root, joint, arms, ratio: 0.5, follow });
+  }
+
+  private dropDuel(root: THREE.Group) {
+    root.traverse(o => {
+      if (o instanceof THREE.Line) o.geometry.dispose();
+      if (o instanceof THREE.Mesh || o instanceof THREE.Line) o.material.dispose();
+    });
+    this.drop(root);
+  }
+
+  resetElements() {
+    for (const {root} of this.duels.values()) this.dropDuel(root);
+    this.duels.clear();
+    for (const f of [...this.flights]) if (f.shotId !== undefined) this.stopBall(f.shotId);
   }
 
   /** 定身光環：躺平繞著打中點轉 life 秒；r 是半徑，follow 給了就跟著那個人（被定身的人身上一圈）。 */
@@ -421,9 +539,28 @@ export class SpellFx {
   }
 
   update(dt: number) {
+    for (const duel of this.duels.values()) {
+      const {a,b,clicks} = duel.state;
+      const start = duel.follow?.(a) ?? new THREE.Vector3().copy(a.from);
+      const end = duel.follow?.(b) ?? new THREE.Vector3().copy(b.from);
+      duel.ratio = THREE.MathUtils.damp(duel.ratio, pressure(...clicks), 14, dt);
+      const joint = duel.joint.position.lerpVectors(start, end, duel.ratio);
+      const pulse = 1 + Math.sin(performance.now() * 0.026) * 0.14;
+      duel.arms.forEach((arm, i) => {
+        arm.position.copy(i ? end : start);
+        const axis = joint.clone().sub(arm.position);
+        arm.scale.set(pulse, axis.length(), pulse);
+        arm.quaternion.setFromUnitVectors(THREE.Object3D.DEFAULT_UP, axis.normalize());
+        arm.rotateY(performance.now() * 0.016);
+        if (Math.random() < dt * 14) this.spark(arm.position.clone().lerp(joint, Math.random()),
+          SPELLS[i ? b.kind : a.kind].color, 4, 1.4, { life: 0.24, size: 0.12 });
+      });
+      duel.joint.scale.setScalar(2.1 * pulse);
+      if (Math.random() < dt * 18) this.spark(joint, '#f1faff', 6, 2.8, {life: 0.28, rise: 1.3});
+    }
     this.flights = this.flights.filter((f) => {
       f.age += dt;
-      f.d = Math.min(f.len, f.d + SPELLS[f.kind].speed * dt);
+      f.d = Math.min(f.len, f.d + f.speed * dt);
       f.root.position.copy(f.from).addScaledVector(f.dir, f.d);
       f.root.scale.setScalar(Math.min(1, 0.3 + f.age * 6) * (1 + ((f.grow - 1) * f.d) / (f.len || 1))); // 剛放出來時從小立起來
       f.spin.rotation.z += SPELLS[f.kind].spin * dt;
@@ -436,12 +573,13 @@ export class SpellFx {
         for (let j = 0; j < k; j++) f.hist.set([p.x + (hx - p.x) * (j / k), p.y + (hy - p.y) * (j / k), p.z + (hz - p.z) * (j / k)], j * 3);
       }
       f.trail.geometry.attributes.position!.needsUpdate = true;
+      if ((f.kind === 'triangle' || f.kind === 'water') && Math.random() < dt * 28) {
+        this.spark(p, f.color, 5, 0.7, {life: 0.32, rise: f.kind === 'water' ? -0.3 : 0.6, size: 0.09});
+      }
       if (f.d < f.len) return true;
       f.onLand?.();
-      this.flash(f.root.position, f.kind, f.color, f.kind === 'tap' ? 0.5 : 1.2 * Math.min(6, f.grow));
-      this.drop(f.root);
-      f.trail.removeFromParent();
-      f.trail.geometry.dispose();
+      if (f.shotId === undefined) this.flash(f.root.position, f.kind, f.color, f.kind === 'tap' ? 0.5 : 1.2 * Math.min(6, f.grow));
+      this.dropFlight(f);
       return false;
     });
     this.stars = this.stars.filter((s) => {
@@ -643,11 +781,9 @@ export class SpellFx {
     this.wards = [];
     this.auras = [];
     this.bubbleGeo.dispose();
-    for (const f of this.flights) {
-      this.drop(f.root);
-      f.trail.removeFromParent();
-      f.trail.geometry.dispose();
-    }
+    this.resetElements();
+    for (const mat of this.balls.values()) mat.dispose();
+    for (const f of this.flights) this.dropFlight(f);
     for (const s of this.stars) this.drop(s.obj);
     for (const r of this.rings) this.drop(r.obj);
     for (const f of this.flashes) this.drop(f.obj);

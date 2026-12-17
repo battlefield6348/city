@@ -42,3 +42,5 @@ Go 後端（gin + gorm + PostgreSQL），提供 IINI City 的 REST API。
 - S240：`internal/mention` 工單標記（`/api/me/mentions`、`/api/me/mentions/read`，檢視者可用、唯讀 token 只能讀），migration `202612081500_create_mentions` 建 `mentions`，見該目錄 CLAUDE.md。
 
 - S250 城市獎勵使用登入工作階段，施放神羅天征解鎖曉之披風。與砍倒巨人相同，施放由玩家端判定。
+
+- S250 魔法城 element 事件由 internal/realtime 處理。只比對同城不同連線，離房與斷線取消對波，不落資料庫。

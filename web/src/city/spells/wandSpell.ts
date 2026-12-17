@@ -4,21 +4,22 @@ import { isTap, recognize, resample, type Point, type SpellShape } from './recog
 import { decodeStroke, encodeStroke, normalizeStroke } from './strokeShape';
 
 /** 放出去的種類：點一下的光彈、認得的圖形、認不出來的（照原形狀飛、只有基本傷害）。 */
-export type SpellKind = 'tap' | SpellShape | 'none' | 'slash' | 'repulse' | 'blackHole';
+export type SpellKind = 'tap' | SpellShape | 'none' | 'slash' | 'repulse' | 'blackHole' | 'water';
 // 同步封包用索引：新的只往後加（舊索引不換意思）
-export const SPELL_KINDS: SpellKind[] = ['tap', 'line', 'circle', 'zigzag', 'triangle', 'star', 'none', 'spiral', 'diamond', 'infinity', 'shield', 'heart', 'cee', 'uncee', 'slash', 'repulse', 'blackHole'];
+export const SPELL_KINDS: SpellKind[] = ['tap', 'line', 'circle', 'zigzag', 'triangle', 'star', 'none', 'spiral', 'diamond', 'infinity', 'shield', 'heart', 'cee', 'uncee', 'slash', 'repulse', 'blackHole', 'water'];
 
 /**
  * 招式表（2026-12-08 使用者九格圖，取代之前的定義；顏色照圖）：顏色、飛多快（單位／秒，0 是不飛）、形狀預設大小、每秒轉幾圈（弧度）、名稱。
- * 點一下＝光彈、直線＝斬擊、＞＝推飛；圓＝光明（致盲衛兵）、閃電＝雷電、三角＝火焰（爆炸＋地上留火）、菱形＝冰霜（定身）、
- * ∞＝傳送、螺旋＝旋風、盾牌＝護盾、愛心＝治癒、星＝召喚貓頭鷹。
+ * 點一下＝光彈、直線＝斬擊、＞＝推飛；圓＝光明（致盲衛兵）、閃電＝雷電、三角＝火球、橫向波浪＝水球、菱形＝冰霜（定身）、
+ * ∞＝傳送、向內螺旋＝黑洞、向下 S＝旋風、盾牌＝護盾、愛心＝治癒、星＝星光轟炸。
  */
 export const SPELLS: Record<SpellKind, { color: string; speed: number; size: number; spin: number; label: string }> = {
   tap: { color: '#bfe6ff', speed: 60, size: 0.12, spin: 0, label: '光彈' },
   line: { color: '#7fd8ff', speed: 55, size: 0.45, spin: 2, label: '推飛' },
   circle: { color: '#f5c518', speed: 45, size: 0.4, spin: 9, label: '光明' },
   zigzag: { color: '#5b9cf5', speed: 70, size: 0.45, spin: 3, label: '雷電' },
-  triangle: { color: '#f97316', speed: 40, size: 0.45, spin: 4, label: '火焰' },
+  triangle: { color: '#ff6319', speed: 9, size: 0.45, spin: 4, label: '火球' },
+  water: { color: '#159aff', speed: 9, size: 0.45, spin: -4, label: '水球' },
   diamond: { color: '#22d3ee', speed: 40, size: 0.45, spin: 5, label: '冰霜' },
   infinity: { color: '#a78bfa', speed: 0, size: 0.45, spin: 0, label: '傳送' },
   blackHole: { color: '#ad85ff', speed: 32, size: 0.45, spin: 4, label: '黑洞' },
@@ -103,10 +104,10 @@ export const spellSize = (kind: SpellKind, power: number) => (kind === 'tap' ? S
  * 愛心＝腳下治療光環 1.2～4；星＝召喚幾隻貓頭鷹（2～5，取整）；光彈、認不出來的沒有範圍（0）。
  */
 export const RADIUS: Partial<Record<SpellKind, [number, number]>> = {
-  repulse: [2, 12], line: [0.5, 1.8], circle: [1, 4], zigzag: [0.5, 2], triangle: [0.7, 2.6], diamond: [0.6, 2.4], infinity: [8, 16],
+  repulse: [2, 12], line: [0.5, 1.8], circle: [1, 4], zigzag: [0.5, 2], triangle: [0.7, 2.6], water: [0.7, 2.6], diamond: [0.6, 2.4], infinity: [8, 16],
   blackHole: [1, 5], spiral: [0.5, 1.5], shield: [0.5, 1], heart: [1.2, 4], star: [2, 5]
 };
-const CITY_WIDE: SpellKind[] = ['repulse', 'line', 'circle', 'zigzag', 'triangle', 'diamond', 'spiral', 'blackHole'];
+const CITY_WIDE: SpellKind[] = ['repulse', 'line', 'circle', 'zigzag', 'triangle', 'diamond', 'spiral', 'blackHole', 'water'];
 export function spellRadius(kind: SpellKind, power: number, full = 0): number {
   const r = RADIUS[kind];
   return r ? lerp(r[0], CITY_WIDE.includes(kind) ? Math.max(r[1], full) : r[1], Math.min(1, Math.max(0, power))) : 0;
@@ -182,10 +183,14 @@ function isSnake(points: Point[]) {
     path.every((p, i) => !i || p.y >= path[i - 1]!.y - h * 0.04);
 }
 
+export const waveStroke = snakeStroke.map(({x, y}) => ({ x: y, y: x }));
+
 function drawnSpell(points: Point[]): SpellKind {
   if (isRepulse(points)) return 'repulse';
   if (isPush(points)) return 'line';
-  if (isSnake(points)) return 'spiral'; // 保留旋風的同步代號
+  if (isSnake(points)) return 'spiral';
+  const wave = points.map(({x, y}) => ({ x: y, y: x }));
+  if (isSnake(wave) || isSnake(wave.reverse())) return 'water';
   const { shape } = recognize(points);
   if (shape === 'line') return 'slash';
   if (shape !== 'spiral') return shape ?? 'none';

@@ -29,7 +29,7 @@ export function nextRuin(kind: SpellKind, prev: RuinStyle | null): RuinStyle | n
   if (prev === 'lean') return kind === 'tap' || kind === 'none' ? null : 'topple'; // 已經歪了，再一下就倒
   if (prev === 'cut') return kind === 'tap' || kind === 'none' ? null : 'crumble'; // 剩下的半截從半截開始垮（不是整棟重倒一次）
   if (prev !== null) return null;
-  const first: Partial<Record<SpellKind, RuinStyle>> = { blackHole: 'implode', repulse: 'topple', line: 'lean', circle: 'sink', zigzag: 'bolt', triangle: 'burn', diamond: 'ice', spiral: 'lift', slash: 'cut' };
+  const first: Partial<Record<SpellKind, RuinStyle>> = { blackHole: 'implode', repulse: 'topple', line: 'lean', circle: 'sink', zigzag: 'bolt', triangle: 'burn', water: 'topple', diamond: 'ice', spiral: 'lift', slash: 'cut' };
   return first[kind] ?? null;
 }
 /** 範圍魔法的破壞從打中點往外擴（單位／秒）；再大也在 2 秒內到邊緣。分批倒也不會一格擠進幾百棟。 */
@@ -96,7 +96,7 @@ export function slashHits(s: Slash, foot: V3, h: number): number | null {
 
 /** 地面痕跡：哪一招、打在哪、多大、往哪邊；樹、燈籠照它算倒下，斬到的樹一棵一筆。 */
 export interface RuinMark { at?: number; kind: SpellKind; x: number; y: number; z: number; r: number; dir: number }
-export const MARK_KINDS: SpellKind[] = ['line', 'circle', 'zigzag', 'triangle', 'diamond', 'spiral', 'slash', 'repulse', 'blackHole']; // 同步用索引，只往後加
+export const MARK_KINDS: SpellKind[] = ['line', 'circle', 'zigzag', 'triangle', 'diamond', 'spiral', 'slash', 'repulse', 'blackHole', 'water']; // 同步用索引，只往後加
 export const MAX_MARKS = 150;
 export const MAX_RUINS = 500;
 export const markKey = (m: RuinMark) => `${m.kind}:${r2(m.x)}:${r2(m.z)}${m.kind === 'repulse' || m.kind === 'blackHole' ? ':' + r2(m.r) : ''}`;

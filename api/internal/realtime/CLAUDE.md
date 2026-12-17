@@ -42,3 +42,5 @@
 - S225 團隊城市：城市訊息可帶 `room`（團隊 id，0＝預設城市），存在 `client.cityRoom`；`city` 只轉給**同城市房間**的連線（`publishExcept` 比 `cityRoom`），`left` 照舊送給所有在城市頁的人。測試 `TestCityRoomRelay`。`room` 可以是負數（前端的冒險者公會用 −1，全公司共用）。`/api/teams` 的修改發 `users`（刪團隊會清掉成員的 `team_id`）。
 
 - S240 標記：`client.user` 記連線的帳號；`SetMentioned(c, userIDs...)` 讓 `Middleware` 在請求成功後用 `publishToUsers` 送 `{"type":"mention","origin"}` 只給這些帳號（不看 `resourcesOf`，路由不認得也會送）。測試 `TestMentionOnlyToTarget`。
+
+- S250 elements.go 以伺服器收件時間計算火球與水球相對運動，飛行速度 9，需與前端 SPELLS 同步。命中或對波只結算一次。對波期間只接受參賽連線攜帶本場編號的點擊，每次至少間隔 40 毫秒，3 秒後公布最終比分。一般 city 狀態仍原樣轉發。

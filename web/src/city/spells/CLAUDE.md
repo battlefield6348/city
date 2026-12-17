@@ -51,3 +51,5 @@ S229 畫符施法的純函式核心（不碰 Three.js 物件、不碰 DOM），�
 - S250 黑洞與旋風：魔杖 castOf 只將向內螺旋映射為 blackHole，向外為 none，往下畫 S 才放旋風（沿用封包代號 spiral）。手勢實驗室的 recognize 仍辨識兩個方向的螺旋。黑洞使用 pixelfx 的 shadow/black-hole，15 FPS、60 格。
 
 - S250 黑洞：implode 封包尾端為中心三座標，blackHole 地面痕跡附本輪開始後的秒數。ruinModel.suctionMatrix 讓建築、樹木、燈籠、蠟燭及貓頭鷹繞中心移動並縮小。
+
+- S250 三角形沿用 triangle 代號，發射火球。橫向波浪辨識為 water，與往下畫 S 的旋風分開。兩招速度 9，蓄力影響範圍、傷害與碰撞容許距離，對波勝負只看 3 秒內有效點擊數。

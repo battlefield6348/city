@@ -92,7 +92,7 @@ function oneOf(geo: THREE.BufferGeometry, index: number) {
 }
 
 interface Cut { root: THREE.Group; stump: THREE.Object3D[]; base: THREE.Group; piece: THREE.Group; lower: THREE.Plane; upper: THREE.Plane; crumbleAt: number | null; ruin: Ruin; at: Spot; h: number; mats: THREE.Material[] }
-const MARK_COLOR: Partial<Record<SpellKind, string>> = { circle: '#6b5416', zigzag: '#17161f', triangle: '#1c100a', diamond: '#c8f3ff', spiral: '#6a5c48' };
+const MARK_COLOR: Partial<Record<SpellKind, string>> = { circle: '#6b5416', zigzag: '#17161f', triangle: '#1c100a', water: '#258ec6', diamond: '#c8f3ff', spiral: '#6a5c48' };
 
 export class RuinView {
   private shells = new Map<string, THREE.Mesh>();

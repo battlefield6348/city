@@ -121,7 +121,8 @@ import { usePersonLabel } from '@/issues/usePersonLabel';
 import { usePeopleStore } from '@/stores/people';
 import { useThemeStore } from '@/stores/theme';
 import { sumPoints } from '@/sprints/points';
-import { connectionId, onDataChange, onSummon, sendCity, setCityRoom, type CityEvent } from '@/realtime';
+import { pressure, type ClashHud } from '@/city/spells/elements';
+import { connectionId, onElement, sendElement, onDataChange, onSummon, sendCity, setCityRoom, type CityEvent } from '@/realtime';
 
 const route = useRoute();
 const router = useRouter();
@@ -692,6 +693,7 @@ const scoped = ref(false);
 // 命中標記（S35 射擊回饋）：每次打中加一（換 key 重播），kill 是打倒
 const hitMark = ref({ n: 0, kill: false });
 // S229 魔杖：放出去的招式名（準心下方閃一下）、愛心治癒冷卻到幾點（Date.now 毫秒）
+const clash = ref<ClashHud | null>(null);
 const spellLoaded = ref<SpellKind | null>(null); // 畫好、等左鍵蓄力
 const spellCast = ref<{ n: number; text: string; cool: boolean } | null>(null);
 const healUntil = ref(0);
@@ -966,6 +968,11 @@ onMounted(async () => {
     ping: (kind, at) => sendPing(kind, at),
     scope: (on) => (scoped.value = on),
     hitMarker: (kill) => (hitMark.value = { n: hitMark.value.n + 1, kill }),
+    element: sendElement,
+    clash: (state, result) => {
+      clash.value = state;
+      if (result) message.info(result, { duration: 1800 });
+    },
     spell: onSpell,
     turnBook,
     spellLoaded: (kind) => (spellLoaded.value = kind),
@@ -1908,6 +1915,7 @@ const EVENTS_PER_SECOND = 5; // 主機每秒最多處理每個人幾個車流事
 function receiveCityEvent(e: CityEvent) {
   if (e.type === 'reset') {
     kitchen.leave(false);
+    scene.value?.resetElements();
     for (const id of online.keys()) dropPeer(id);
     return;
   }
@@ -2272,6 +2280,7 @@ function publishPilot() {
   if (sendCity({ cp: w })) [pilotSent, pilotAt] = [json, now];
 }
 
+if (PLAY) onBeforeUnmount(onElement(event => scene.value?.elementEvent(event, connectionId())));
 onBeforeUnmount(startCityRoomSync(PLAY, receiveCityEvent, publishPresence, publishPilot));
 
 // 即時同步：別人改了相關資料就重抓（300ms 內的多個通知合併成一次）
@@ -2336,7 +2345,7 @@ onBeforeUnmount(offChange);
             <template v-if="cookView" /><!-- 料理中按鍵說明在料理 HUD 右側，頂端這條會被訂單票蓋住 -->
             <span v-else-if="!cityTheme.broom && (view2d || viewRetro || retroLabOn)" class="walk-hint">WASD／方向鍵移動 · Shift 跑步 · 滾輪 縮放 · F 上下車 · 按住 C 叫車輪盤 · R 電梯／換彈 · T 手機 · M 地圖 · 左鍵 朝滑鼠攻擊 · 按住 Tab 換武器 · E 開滑鼠指的工單 · Enter 聊天 · 按住 Alt 標記（G 問號 · B 前往這裡）</span>
             <!-- S229 魔法城：只有魔杖，右鍵是畫符 -->
-            <span v-else-if="cityTheme.wand" class="walk-hint">WASD／方向鍵移動 · Shift 跑步 · 空白鍵 跳 · 按住 C 召喚掃把 · V 切換視角 · 右鍵畫符 → 按住左鍵蓄力（4 秒滿）→ 放開施放，蓄力中右鍵取消（點一下右鍵備光彈 · W 神羅天征 · 滑鼠滾輪翻魔法書 · 直線斬擊 · ＞ 推飛 · 往內繞圈黑洞 · 往下畫 S 旋風 · 菱形冰凍 · 閃電落雷 · 三角爆炸 · 愛心治癒 · 盾牌防禦，再施放一次關閉 · 星星轟炸，再施放一次停 · C 變成打到的人，反向 C 變回） · T 手機 · M 地圖 · E 開對到的工單 · Enter 聊天 · Esc 放開滑鼠</span>
+            <span v-else-if="cityTheme.wand" class="walk-hint">WASD／方向鍵移動 · Shift 跑步 · 空白鍵 跳 · 按住 C 召喚掃把 · V 切換視角 · 右鍵畫符 → 按住左鍵蓄力（4 秒滿）→ 放開施放，蓄力中右鍵取消（點一下右鍵備光彈 · W 神羅天征 · 滑鼠滾輪翻魔法書 · 直線斬擊 · ＞ 推飛 · 往內繞圈黑洞 · 往下畫 S 旋風 · 菱形冰凍 · 閃電落雷 · 三角火球 · 橫畫波浪水球 · 對波連點左鍵 · 愛心治癒 · 盾牌防禦，再施放一次關閉 · 星星轟炸，再施放一次停 · C 變成打到的人，反向 C 變回） · T 手機 · M 地圖 · E 開對到的工單 · Enter 聊天 · Esc 放開滑鼠</span>
             <span v-else class="walk-hint">WASD／方向鍵移動 · Shift 跑步 · 空白鍵 跳 · V 切換視角 · F 上下車 · 按住 C 叫車輪盤 · R 電梯／換彈 · T 手機 · M 地圖 · 左鍵 攻擊 · 按住 Tab 換武器 · 右鍵 狙擊鏡 · E 開對到的工單 · Enter 聊天 · 按住 Alt 標記（G 問號 · B 前往這裡） · Esc 放開滑鼠</span>
             <n-button v-if="!cookView" :theme-overrides="cityButtonTheme" size="small" data-testid="walk-exit" @click="exitWalk">回到俯瞰（Q）</n-button>
           </template>
@@ -2526,6 +2535,14 @@ onBeforeUnmount(offChange);
         </div>
         <div v-if="chill > 0 && cityMode === 'walk'" class="wraith-chill" :style="{ opacity: chill }" aria-hidden="true" data-testid="city-chill" />
         <div v-if="hurtFlash" :key="hurtFlash" class="hurt-flash" :class="{ 'hurt-flash--crash': hurtByCrash }" aria-hidden="true" data-testid="city-hurt" />
+        <div v-if="clash" class="element-clash" data-testid="element-clash">
+          <strong>連點左鍵推回去　{{ (clash.ms / 1000).toFixed(1) }} 秒</strong>
+          <div class="clash-track"><i :style="{ width: pressure(clash.fire, clash.water) * 100 + '%' }" /></div>
+          <div class="clash-score">
+            <span>{{ clash.mine === 'triangle' ? '你 · ' : '' }}火球 {{ clash.fire }}</span>
+            <span>{{ clash.water }} 水球{{ clash.mine === 'water' ? ' · 你' : '' }}</span>
+          </div>
+        </div>
         <div v-if="spellLoaded && grenadeCharge !== null" class="spell-loaded">
           {{ SPELLS[spellLoaded].label }} {{ Math.round(grenadeCharge * 100) }}%
           <progress :value="grenadeCharge" max="1" aria-label="魔法蓄力" />
@@ -3501,6 +3518,26 @@ onBeforeUnmount(offChange);
   filter: drop-shadow(0 0 1px rgba(0, 0, 0, 0.9));
   animation: hit 0.3s ease-out forwards;
 }
+.element-clash {
+  position: absolute;
+  z-index: 6;
+  left: 50%;
+  top: 22%;
+  transform: translateX(-50%);
+  width: min(330px, 80vw);
+  padding: 12px 18px;
+  background: #101427e8;
+  border: 1px solid #ffffff42;
+  border-radius: 12px;
+  text-align: center;
+  color: white;
+  font-variant-numeric: tabular-nums;
+  pointer-events: none;
+}
+.clash-track { margin: 9px 0 5px; height: 9px; border-radius: 6px; overflow: hidden; background: #209cff; }
+.clash-track i { display: block; height: 100%; background: #ff6323; border-right: 3px solid white; transition: width 80ms linear; }
+.clash-score { display: flex; justify-content: space-between; color: #ffad72; }
+.clash-score span:last-child { color: #7ddaff; }
 .spell-cast,
 .spell-loaded {
   position: absolute;

@@ -89,3 +89,5 @@ Vue 3 前端（Vite + TypeScript + naive-ui + pinia + vue-router）。結構與�
 - S229 噬光幽影：`public/models/wraith/`（Google Data Arts Team「Rising Shadow Man」CC-BY 3.0、Mint「Ghost Character」AI 生成 CC0，作者寫在同層 `License.txt`），`src/city/shadowWraith.ts` 用
 
 - S250 神羅天征獎勵披風使用 public/textures/storm.svg，來源登記於 docs/city-asset-registry。
+
+- S250 魔法城火水對波需要支援 element 的 API，使用 VITE_PLAY_MODE=on。手持書新增水球畫法。
