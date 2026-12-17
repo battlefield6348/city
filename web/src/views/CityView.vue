@@ -100,6 +100,7 @@ import { lessonById } from '@/lab/lessons';
 import { CITY_THEMES, type CityTheme } from '@/city/cityThemes';
 import { CYBER_LABELS } from '@/city/cyberArms';
 import { MUSOU_CHARGE, MUSOU_SECONDS } from '@/city/magicGuards';
+import { spellBook } from '@/city/spells/spellBook';
 import { COOLDOWN, MAX_SPELLS, parseSpells, SPELLS, type SpellKind } from '@/city/spells/wandSpell'; // S229 魔杖施法同步
 import { isGrand, MIN_FLOORS, parseRebuilds, type Offset, type Rebuild } from '@/city/rebuild';
 import { FLASH_SECONDS } from '@/city/rebuildGame';
@@ -715,6 +716,9 @@ function onGuardKills(total: number) {
 }
 onBeforeUnmount(() => clearTimeout(killMilestoneTimer));
 let healTimer: ReturnType<typeof setInterval> | null = null;
+const bookIndex = ref(0);
+const page = computed(() => spellBook[bookIndex.value]!);
+const showBook = computed(() => cityTheme.value.wand && cityMode.value === 'walk' && !dead.value && (!piloting.value || broomActive.value) && !rebuildHud.value && !view2d.value && !viewRetro.value);
 const mana = ref({ pct: 100, shield: false, barrage: false }); // 魔法城魔力（S229）
 function onSpell(kind: SpellKind, left: number, needMana = 0) {
   if (needMana) {
@@ -1759,6 +1763,10 @@ function setMap(open: boolean) {
 }
 function onPhoneKey(e: KeyboardEvent) {
   if (isEditable(e.target) || e.ctrlKey || e.metaKey || e.altKey || e.repeat) return;
+  if (document.pointerLockElement && showBook.value && (e.code === 'BracketLeft' || e.code === 'BracketRight')) {
+    bookIndex.value = (bookIndex.value + (e.code === 'BracketLeft' ? -1 : 1) + spellBook.length) % spellBook.length;
+    return;
+  }
   if (e.code === 'KeyX' && laborDialog.value) {
     clearLaborDialog();
     return;
@@ -2305,7 +2313,7 @@ onBeforeUnmount(offChange);
             <template v-if="cookView" /><!-- 料理中按鍵說明在料理 HUD 右側，頂端這條會被訂單票蓋住 -->
             <span v-else-if="!cityTheme.broom && (view2d || viewRetro || retroLabOn)" class="walk-hint">WASD／方向鍵移動 · Shift 跑步 · 滾輪 縮放 · F 上下車 · 按住 C 叫車輪盤 · R 電梯／換彈 · T 手機 · M 地圖 · 左鍵 朝滑鼠攻擊 · 按住 Tab 換武器 · E 開滑鼠指的工單 · Enter 聊天 · 按住 Alt 標記（G 問號 · B 前往這裡）</span>
             <!-- S229 魔法城：只有魔杖，右鍵是畫符 -->
-            <span v-else-if="cityTheme.wand" class="walk-hint">WASD／方向鍵移動 · Shift 跑步 · 空白鍵 跳 · 按住 C 召喚掃把 · V 切換視角 · 左鍵 光彈 · 按住右鍵畫符、放開後瞄準按左鍵發射，右鍵點一下取消（快速劃一刀斬擊 · 慢慢畫直線推飛 · 菱形冰凍 · 閃電落雷 · 三角爆炸 · 愛心治癒 · 盾牌絕對防禦 · 星星轟炸，再畫一次停，這幾招畫完直接生效 · C 變成打到的人，反向 C 變回） · T 手機 · M 地圖 · E 開對到的工單 · Enter 聊天 · Esc 放開滑鼠</span>
+            <span v-else-if="cityTheme.wand" class="walk-hint">WASD／方向鍵移動 · Shift 跑步 · 空白鍵 跳 · 按住 C 召喚掃把 · V 切換視角 · 左鍵 光彈 · 按住右鍵畫符、放開後瞄準按左鍵發射，右鍵點一下取消（[ ] 翻魔法書 · 直線斬擊 · ＞ 推飛 · 菱形冰凍 · 閃電落雷 · 三角爆炸 · 愛心治癒 · 盾牌防禦，再畫一次關閉 · 星星轟炸，再畫一次停，這幾招畫完直接生效 · C 變成打到的人，反向 C 變回） · T 手機 · M 地圖 · E 開對到的工單 · Enter 聊天 · Esc 放開滑鼠</span>
             <span v-else class="walk-hint">WASD／方向鍵移動 · Shift 跑步 · 空白鍵 跳 · V 切換視角 · F 上下車 · 按住 C 叫車輪盤 · R 電梯／換彈 · T 手機 · M 地圖 · 左鍵 攻擊 · 按住 Tab 換武器 · 右鍵 狙擊鏡 · E 開對到的工單 · Enter 聊天 · 按住 Alt 標記（G 問號 · B 前往這裡） · Esc 放開滑鼠</span>
             <n-button v-if="!cookView" :theme-overrides="cityButtonTheme" size="small" data-testid="walk-exit" @click="exitWalk">回到俯瞰（Q）</n-button>
           </template>
@@ -2486,6 +2494,16 @@ onBeforeUnmount(offChange);
         <div v-if="cityTheme.wand && cityMode === 'walk' && !dead && (!piloting || broomActive) && !rebuildHud" class="hp mana" role="meter" aria-label="魔力" :aria-valuenow="Math.round(mana.pct)" aria-valuemin="0" aria-valuemax="100" data-testid="city-mana">
           <div class="mana-bar" :style="{ width: `${mana.pct}%` }" />
         </div>
+        <aside v-if="showBook" class="spell-book" aria-label="魔法書" aria-live="polite">
+          <small>[ 上頁　{{ bookIndex + 1 }} / {{ spellBook.length }}　下頁 ]</small>
+          <strong>{{ SPELLS[page.kind].label }}</strong>
+          <svg v-if="page.points.length" viewBox="-30 -30 260 280" aria-hidden="true">
+            <polyline :points="page.points.map(p => p.x + ',' + p.y).join(' ')" stroke="#533675" stroke-width="10" fill="none" stroke-linejoin="round" />
+            <circle :cx="page.points[0]!.x" :cy="page.points[0]!.y" r="16" fill="#b02e20" />
+          </svg>
+          {{ page.hint }}
+          <small v-if="page.points.length">紅點起筆 · 按住右鍵畫</small>
+        </aside>
         <div v-if="chill > 0 && cityMode === 'walk'" class="wraith-chill" :style="{ opacity: chill }" aria-hidden="true" data-testid="city-chill" />
         <div v-if="hurtFlash" :key="hurtFlash" class="hurt-flash" :class="{ 'hurt-flash--crash': hurtByCrash }" aria-hidden="true" data-testid="city-hurt" />
         <div v-if="spellLoaded && cityMode === 'walk'" class="spell-loaded" data-testid="city-spell-loaded">{{ SPELLS[spellLoaded].label }} · 左鍵發射</div>
@@ -2530,7 +2548,7 @@ onBeforeUnmount(offChange);
         <div v-if="cityMode === 'walk' && !rebuildHud && !kaiju?.mine && !dead && !cookView && (!piloting || inCar || broomActive) && weapon !== 'punch'" class="weapon-label" :class="{ 'weapon-label--wand': cityTheme.wand }" data-testid="city-weapon">
           <template v-if="sanctuary">聖地裡武器收起來了</template>
           <template v-else-if="inOffice">OFFICE 裡武器收起來了</template>
-          <template v-else>{{ weaponLabels[weapon] }}<template v-if="cityTheme.wand"> · {{ healLeft ? `治療 ${healLeft} 秒` : '治療可用' }}<template v-if="mana.shield"> · 🛡 防禦中</template><template v-if="mana.barrage"> · ✦ 轟炸中</template></template><template v-if="isGun(weapon) && !cityTheme.wand"> · {{ reloading ? (cityTheme.neon ? '散熱中…' : '換彈匣中…') : ammoText(weapon) }}</template></template>
+          <template v-else>{{ weaponLabels[weapon] }}<template v-if="cityTheme.wand"> · {{ healLeft ? `治療 ${healLeft} 秒` : '治療可用' }}<template v-if="mana.shield"> · 🛡 防禦中 · 魔力 {{ mana.pct.toFixed(1) }}%</template><template v-if="mana.barrage"> · ✦ 轟炸中</template></template><template v-if="isGun(weapon) && !cityTheme.wand"> · {{ reloading ? (cityTheme.neon ? '散熱中…' : '換彈匣中…') : ammoText(weapon) }}</template></template>
         </div>
         <div v-if="cityTheme.guards && cityMode === 'walk' && !dead && (guardKills || musou.charge || musou.seconds)"
           class="musou-hud" data-testid="city-musou">
@@ -3340,6 +3358,24 @@ onBeforeUnmount(offChange);
   background: #8a6cff;
   transition: width 0.15s;
 }
+.spell-book {
+  position: absolute;
+  right: 2%;
+  bottom: 17%;
+  pointer-events: none;
+  display: grid;
+  justify-items: center;
+  gap: 4px;
+  padding: 10px 14px;
+  color: #41264d;
+  background: linear-gradient(100deg, #cfa975, #fff2ce 14%, #f4dfac);
+  border: 4px solid #492462;
+  border-radius: 4px 14px 8px 4px;
+  box-shadow: inset 0 0 0 2px #b48848, 0 4px 10px #18082766;
+  font-size: 13px;
+}
+.spell-book strong { font: bold 18px serif; }
+.spell-book svg { height: min(13vh, 100px); }
 .weapon-label.weapon-label--wand { /* 要比後面的 .weapon-label 優先，不然壓到魔力條 */
   bottom: 48px;
 }

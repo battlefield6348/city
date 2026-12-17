@@ -11980,7 +11980,7 @@ export class CityScene {
     if (!cast || !this.wandReady()) return;
     const { w, h } = this.spellInk!.size();
     const seconds = (performance.now() - ink.at) / 1000;
-    const c = { ...castOf(ink.pts, h, seconds), seconds };
+    const c = { ...castOf(ink.pts, h), seconds };
     if (c.kind === 'tap') return;
     if (isSelfSpell(c.kind)) return this.castSelf(c.kind, c.power); // 治癒、傳送、護盾、召喚：不發射，在自己身上生效
     // 斬擊：把刀痕中點移到準心（筆從準心開始畫，不移的話整刀會偏在一邊），角度、長度照畫的
@@ -12034,6 +12034,14 @@ export class CityScene {
     if (!this.payMana(kind, power)) return;
     const cool = COOLDOWN[kind];
     if (cool) this.spellReadyAt[kind] = now + cool;
+    if (kind === 'shield') {
+      if (this.shield) {
+        fx.endAura(this.shield.follow);
+        this.shield = null;
+        return this.emitMana(true);
+      }
+      if (this.mana <= 0) return this.events.spell?.(kind, 0, 1);
+    }
     this.mySpells.push(packSpell(kind, at, at, [], power));
     if (kind === 'uncee') {
       this.selfFx(kind, at);
@@ -12048,10 +12056,8 @@ export class CityScene {
       }
     } else if (kind === 'shield') {
       this.selfFx(kind, at);
-      if (this.mana <= 0) return this.events.spell?.(kind, 0); // 沒魔力開不了
-      // 一直開著（2026-12-09 使用者）：擋下攻擊才扣魔力，魔力歸零才關
+      // 一直開著（2026-12-09 使用者）：擋下攻擊才扣魔力，重畫或魔力歸零關閉
       const follow = () => new THREE.Vector3(this.eye.x, this.feet(), this.eye.z);
-      if (this.shield) fx.endAura(this.shield.follow);
       this.shield = { until: Infinity, r: spellRadius('shield', power), follow };
       fx.aura(follow, Infinity, this.shield.r);
     } else if (kind === 'star') {
@@ -12104,9 +12110,9 @@ export class CityScene {
     this.shield = null;
     this.barrage = null;
   }
-  // 魔力條與護盾、轟炸開沒開（HUD）：百分比整數或狀態變了才發
+  // 魔力條與護盾、轟炸開沒開（HUD）：魔力格數或狀態變了才發
   private emitMana(force = false) {
-    const key = `${Math.floor(this.mana / 10)}:${this.shield ? 1 : 0}:${this.barrage ? 1 : 0}`;
+    const key = `${Math.floor(this.mana)}:${this.shield ? 1 : 0}:${this.barrage ? 1 : 0}`;
     if (!force && key === this.manaShown) return;
     this.manaShown = key;
     this.events.mana?.(this.mana / 10, !!this.shield, !!this.barrage);
@@ -13429,7 +13435,12 @@ export class CityScene {
     h.obj.visible = !this.scoped && !this.flight;
     if (fx && gun === 'knife' && this.odmGear()) return this.placeBlades(h.obj, fx.blades); // 鉤索時是雙刀（S188）
     if (!this.thirdPerson && !this.onBroom) {
-      h.obj.position.copy(VIEW_OFFSET).applyQuaternion(this.camera.quaternion).add(this.camera.position);
+      h.obj.position.copy(VIEW_OFFSET);
+      if (h.obj.userData.book) {
+        h.obj.position.x *= -1;
+        h.obj.userData.book.position.z = 2 * VIEW_OFFSET.x / VIEW_SCALE;
+      }
+      h.obj.position.applyQuaternion(this.camera.quaternion).add(this.camera.position);
       h.obj.quaternion.copy(this.camera.quaternion).multiply(BARREL_FORWARD);
       h.obj.scale.setScalar(VIEW_SCALE * (VIEW_SHRINK[gun!] ?? 1));
     } else if (this.avatar) {

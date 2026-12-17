@@ -1,3 +1,4 @@
+import { spellBook } from './spellBook';
 import { describe, expect, it } from 'vitest';
 import { circleStroke, spiralStroke, starStroke, triangleStroke } from './recognizer';
 import { densify } from './testStrokes';
@@ -180,7 +181,13 @@ describe('魔力與星光轟炸', () => {
     expect(barrageBeams(0)).toBe(1);
     expect(barrageBeams(0.999)).toBe(BARRAGE_MAX_BEAMS);
     expect(barrageBeams(5)).toBe(BARRAGE_MAX_BEAMS);
+    expect(shieldCost(100)).toBe(4 * shieldCost(25));
     expect(shieldCost(25)).toBe(25);
     expect(shieldCost(0)).toBe(1);
   });
+});
+
+
+it.each(spellBook.filter(page => page.points.length))('魔法書 $kind 的示範能施放該招', ({ points, kind }) => {
+  expect(castOf(points).kind).toBe(kind);
 });

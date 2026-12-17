@@ -144,17 +144,33 @@ export function spellCost(kind: SpellKind, power: number): number {
 export const pushDist = (power: number) => lerp(1.4, 3, Math.min(1, Math.max(0, power)));
 
 /** 放開右鍵：點一下（或幾乎沒畫）是 tap（取消）；不然辨識，認不出來是 none。stroke 是正規化後的形狀（光彈沒有），power 照畫的大小。 */
-export const SLASH_SECONDS = 0.35; // 直直一劃在這麼短的時間內放開是斬擊，慢的直線是推飛（S250）
+
 /** 斬擊掃多遠：照畫的大小 8～整座城。 */
 export const slashRange = (power: number, full: number) => lerp(8, Math.max(8, full), power);
 /** 攻擊範圍的上端：中間大小照半條對角線，畫滿（power 1）時打中哪裡都蓋得到最遠的角落。 */
 export function cityReach(city: { width: number; depth: number }, at: { x: number; z: number }, power: number): number {
   return power >= 1 ? Math.hypot(Math.abs(at.x) + city.width / 2, Math.abs(at.z) + city.depth / 2) : Math.hypot(city.width, city.depth) / 2;
 }
-export function castOf(points: Point[], screenH = 800, seconds = Infinity): { kind: SpellKind; stroke: Point[]; power: number } {
+// 推飛沿用同步代號 line。檢查兩段斜邊，避免把反 C 的圓弧當成尖角。
+function isPush(points: Point[]) {
+  const a = points[0]!, b = points[points.length - 1]!;
+  const tip = points.reduce((best, p) => p.x > best.x ? p : best);
+  const h = Math.abs(b.y - a.y);
+  const w = tip.x - Math.max(a.x, b.x);
+  if (w < h * 0.35 || w > h * 2 || !w || Math.abs(a.x - b.x) > w * 0.45 ||
+      Math.abs(tip.y - (a.y + b.y) / 2) > h * 0.25) return false;
+  const turn = points.indexOf(tip);
+  return points.every((p, i) => {
+    const end = i < turn ? a : b;
+    const dx = tip.x - end.x, dy = tip.y - end.y;
+    return Math.abs((p.x - end.x) * dy - (p.y - end.y) * dx) <= (dx * dx + dy * dy) * 0.12;
+  });
+}
+
+export function castOf(points: Point[], screenH = 800): { kind: SpellKind; stroke: Point[]; power: number } {
   if (isTap(points)) return { kind: 'tap', stroke: [], power: 0 };
-  const { shape } = recognize(points);
-  const kind: SpellKind = seconds <= SLASH_SECONDS && (shape === 'line' || shape === null) ? 'slash' : shape ?? 'none';
+  const shape = isPush(points) ? 'push' : recognize(points).shape;
+  const kind: SpellKind = shape === 'push' ? 'line' : shape === 'line' ? 'slash' : shape ?? 'none';
   return { kind, stroke: noStroke(kind) ? [] : normalizeStroke(points), power: Math.round(powerOf(points, screenH) * 100) / 100 }; // 跟同步的精度一樣，兩邊算出同一個範圍
 }
 

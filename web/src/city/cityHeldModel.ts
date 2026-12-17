@@ -153,6 +153,23 @@ export function fitWand(all: KitMesh[]): KitMesh[] {
   return all;
 }
 function wandModel(g: THREE.Group, kit: KitMesh[] | null) {
+  const book = new THREE.Group();
+  for (const side of [-1, 1]) {
+    const leaf = new THREE.Group();
+    for (const cover of [true, false]) {
+      const mesh = new THREE.Mesh(
+        new THREE.BoxGeometry(cover ? 0.11 : 0.1, cover ? 0.006 : 0.012, cover ? 0.072 : 0.066),
+        new THREE.MeshLambertMaterial({ color: cover ? 0x492462 : 0xffe1a5 }),
+      );
+      mesh.position.set(0, cover ? -0.009 : 0, side * 0.036);
+      leaf.add(mesh);
+    }
+    leaf.rotation.x = -side * 0.18;
+    book.add(leaf);
+  }
+  book.rotation.z = 0.55;
+  g.userData.book = book;
+  g.add(book);
   for (const p of kit ?? []) {
     const m = new THREE.Mesh(p.geo.clone(), new THREE.MeshLambertMaterial({ map: p.map, color: p.color }));
     m.castShadow = true;
@@ -209,7 +226,12 @@ export function makeBlade(): THREE.Group {
 }
 
 export function placeHeld(obj: THREE.Object3D, root: THREE.Object3D) {
-  obj.position.copy(HELD_OFFSET).applyAxisAngle(UP, root.rotation.y).add(root.position);
+  obj.position.copy(HELD_OFFSET);
+  if (obj.userData.book) {
+    obj.position.x *= -1;
+    obj.userData.book.position.z = -2 * HELD_OFFSET.x;
+  }
+  obj.position.applyAxisAngle(UP, root.rotation.y).add(root.position);
   obj.rotation.set(0, root.rotation.y - Math.PI / 2, 0);
 }
 

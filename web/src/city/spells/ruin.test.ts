@@ -26,11 +26,11 @@ describe('破壞規則', () => {
 });
 
 describe('斬擊', () => {
-  it('快速劃一刀是斬擊，慢慢畫直線還是推飛', () => {
+  it('直線斬擊，向右尖角推飛', () => {
     const line = Array.from({ length: 12 }, (_, i) => ({ x: 100 + i * 30, y: 300 + i * 4 }));
-    expect(castOf(line, 800, 0.2).kind).toBe('slash');
-    expect(castOf(line, 800, 0.9).kind).toBe('line');
-    expect(castOf([{ x: 1, y: 1 }], 800, 0.05).kind).toBe('tap');
+    expect(castOf(line, 800).kind).toBe('slash');
+    expect(castOf([{ x: 0, y: 0 }, { x: 90, y: 55 }, { x: 5, y: 100 }]).kind).toBe('line');
+    expect(castOf([{ x: 1, y: 1 }], 800).kind).toBe('tap');
   });
   it('橫著一刀：同高度、扇形裡的掃得到，太高、太旁邊、太遠、背後的掃不到', () => {
     const s = slashOf({ x: 0, y: 1, z: 0 }, unit(-0.5, 0, -1), unit(0.5, 0, -1), 20)!;
