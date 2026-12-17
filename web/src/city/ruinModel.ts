@@ -209,7 +209,7 @@ export class RuinView {
 /** 樹被打到的樣子（以樹根為軸，乘在原本矩陣前面）：推飛、斬擊、雷電倒地，火焰燒到剩樹樁，光明壓扁，旋風連根捲走。 */
 function treeMatrix(m: RuinMark, x: number, y: number, z: number): THREE.Matrix4 {
   const out = new THREE.Matrix4().makeTranslation(x, y, z);
-  if (m.kind === 'spiral') out.multiply(new THREE.Matrix4().makeScale(0, 0, 0));
+  if (m.kind === 'spiral' || m.kind === 'blackHole') out.multiply(new THREE.Matrix4().makeScale(0, 0, 0));
   else if (m.kind === 'triangle') out.multiply(new THREE.Matrix4().makeScale(0.5, 0.14, 0.5));
   else if (m.kind === 'circle') out.multiply(new THREE.Matrix4().makeScale(1.3, 0.07, 1.3));
   else {

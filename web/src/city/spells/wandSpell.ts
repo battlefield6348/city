@@ -4,9 +4,9 @@ import { isTap, recognize, resample, type Point, type SpellShape } from './recog
 import { decodeStroke, encodeStroke, normalizeStroke } from './strokeShape';
 
 /** 放出去的種類：點一下的光彈、認得的圖形、認不出來的（照原形狀飛、只有基本傷害）。 */
-export type SpellKind = 'tap' | SpellShape | 'none' | 'slash' | 'repulse';
+export type SpellKind = 'tap' | SpellShape | 'none' | 'slash' | 'repulse' | 'blackHole';
 // 同步封包用索引：新的只往後加（舊索引不換意思）
-export const SPELL_KINDS: SpellKind[] = ['tap', 'line', 'circle', 'zigzag', 'triangle', 'star', 'none', 'spiral', 'diamond', 'infinity', 'shield', 'heart', 'cee', 'uncee', 'slash', 'repulse'];
+export const SPELL_KINDS: SpellKind[] = ['tap', 'line', 'circle', 'zigzag', 'triangle', 'star', 'none', 'spiral', 'diamond', 'infinity', 'shield', 'heart', 'cee', 'uncee', 'slash', 'repulse', 'blackHole'];
 
 /**
  * 招式表（2026-12-08 使用者九格圖，取代之前的定義；顏色照圖）：顏色、飛多快（單位／秒，0 是不飛）、形狀預設大小、每秒轉幾圈（弧度）、名稱。
@@ -21,6 +21,7 @@ export const SPELLS: Record<SpellKind, { color: string; speed: number; size: num
   triangle: { color: '#f97316', speed: 40, size: 0.45, spin: 4, label: '火焰' },
   diamond: { color: '#22d3ee', speed: 40, size: 0.45, spin: 5, label: '冰霜' },
   infinity: { color: '#a78bfa', speed: 0, size: 0.45, spin: 0, label: '傳送' },
+  blackHole: { color: '#ad85ff', speed: 32, size: 0.45, spin: 4, label: '黑洞' },
   spiral: { color: '#34d399', speed: 7, size: 0.45, spin: 0, label: '旋風' },
   shield: { color: '#60a5fa', speed: 0, size: 0.45, spin: 0, label: '護盾' },
   heart: { color: '#f472b6', speed: 0, size: 0.45, spin: 0, label: '治癒' },
@@ -121,9 +122,9 @@ export const spellSize = (kind: SpellKind, power: number) => (kind === 'tap' ? S
  */
 export const RADIUS: Partial<Record<SpellKind, [number, number]>> = {
   repulse: [2, 12], line: [0.5, 1.8], circle: [1, 4], zigzag: [0.5, 2], triangle: [0.7, 2.6], diamond: [0.6, 2.4], infinity: [8, 16],
-  spiral: [0.5, 1.5], shield: [0.5, 1], heart: [1.2, 4], star: [2, 5]
+  blackHole: [1, 5], spiral: [0.5, 1.5], shield: [0.5, 1], heart: [1.2, 4], star: [2, 5]
 };
-const CITY_WIDE: SpellKind[] = ['repulse', 'line', 'circle', 'zigzag', 'triangle', 'diamond', 'spiral'];
+const CITY_WIDE: SpellKind[] = ['repulse', 'line', 'circle', 'zigzag', 'triangle', 'diamond', 'spiral', 'blackHole'];
 export function spellRadius(kind: SpellKind, power: number, full = 0): number {
   const r = RADIUS[kind];
   return r ? lerp(r[0], CITY_WIDE.includes(kind) ? Math.max(r[1], full) : r[1], Math.min(1, Math.max(0, power))) : 0;
@@ -181,10 +182,43 @@ export function isRepulse(points: Point[]) {
   return [b, c, d].every((p, i) => Math.abs((p.x - a.x) / width - (i + 1) / 4) < 0.17);
 }
 
+export const snakeStroke = Array.from({ length: 49 }, (_, i) => ({
+  x: 100 - 65 * Math.sin(i * Math.PI / 24), y: 200 * i / 48
+}));
+
+// 蛇行要一路向下，左右兩個彎在頭尾之間，排除 Z 的兩段橫線。
+function isSnake(points: Point[]) {
+  const a = points[0]!, b = points[points.length - 1]!;
+  const h = b.y - a.y;
+  if (h < 20) return false;
+  const path = resample(points, 32);
+  const left = path.reduce((l, p) => p.x < l.x ? p : l);
+  const right = path.reduce((r, p) => p.x > r.x ? p : r);
+  const w = right.x - left.x;
+  if (w < h * 0.25 || w > h * 1.6 || Math.abs(a.x - b.x) > w * 0.48) return false;
+  const first = (Math.min(left.y, right.y) - a.y) / h;
+  const last = (Math.max(left.y, right.y) - a.y) / h;
+  return first > 0.13 && first < 0.45 && last > 0.55 && last < 0.87 &&
+    path.every((p, i) => !i || p.y >= path[i - 1]!.y - h * 0.04);
+}
+
+function drawnSpell(points: Point[]): SpellKind {
+  if (isRepulse(points)) return 'repulse';
+  if (isPush(points)) return 'line';
+  if (isSnake(points)) return 'spiral'; // 保留旋風的同步代號
+  const { shape } = recognize(points);
+  if (shape === 'line') return 'slash';
+  if (shape !== 'spiral') return shape ?? 'none';
+  const path = resample(points, 48);
+  const x = path.reduce((sum, p) => sum + p.x, 0) / path.length;
+  const y = path.reduce((sum, p) => sum + p.y, 0) / path.length;
+  const radius = (p: Point) => Math.hypot(p.x - x, p.y - y);
+  return radius(path[0]!) > radius(path[path.length - 1]!) ? 'blackHole' : 'none';
+}
+
 export function castOf(points: Point[], screenH = 800): { kind: SpellKind; stroke: Point[]; power: number } {
   if (isTap(points)) return { kind: 'tap', stroke: [], power: 0 };
-  const shape = isRepulse(points) ? 'repulse' : isPush(points) ? 'push' : recognize(points).shape;
-  const kind: SpellKind = shape === 'push' ? 'line' : shape === 'line' ? 'slash' : shape ?? 'none';
+  const kind = drawnSpell(points);
   return { kind, stroke: noStroke(kind) ? [] : normalizeStroke(points), power: Math.round(powerOf(points, screenH) * 100) / 100 }; // 跟同步的精度一樣，兩邊算出同一個範圍
 }
 
@@ -217,6 +251,14 @@ export function pushVector(dir: V3, at: V3, who: { x: number; z: number }, dist:
   if (l < 0.2) [x, z, l] = [who.x - at.x, who.z - at.z, Math.hypot(who.x - at.x, who.z - at.z)];
   if (l < 1e-6) return { x: 0, z: 0 };
   return { x: (x / l) * dist, z: (z / l) * dist };
+}
+
+/** 繞中心轉並逐步收攏，依剩餘時間調整，避免低幀率越過中心。 */
+export function vortexStep(at: V3, p: { x: number; z: number }, dt: number, remaining: number) {
+  const x = p.x - at.x, z = p.z - at.z;
+  const scale = Math.max(0, 1 - dt / remaining) * Math.exp(-dt);
+  const c = Math.cos(dt * 2) * scale, s = Math.sin(dt * 2) * scale;
+  return { x: x * (c - 1) - z * s, z: x * s + z * (c - 1) };
 }
 
 /** 水平距離在 r 內（招式範圍用；高度差太大不算，例如在橋上）。 */

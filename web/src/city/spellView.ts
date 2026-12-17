@@ -114,12 +114,12 @@ interface Star { obj: THREE.Group; pos: V3; vel: V3; age: number; target: (() =>
 interface Ring { obj: THREE.Group; age: number; life: number; follow: (() => V3 | null) | null }
 interface Flash { obj: THREE.Sprite; age: number; scale: number }
 interface Shock { obj: THREE.Mesh; age: number; r: number }
-interface Sparks { obj: THREE.Points; vel: Float32Array; age: number; life: number; gravity: number; size: number; grow: number; alpha: number }
+interface Sparks { absorb?: V3; obj: THREE.Points; vel: Float32Array; age: number; life: number; gravity: number; size: number; grow: number; alpha: number }
 interface Pillar { obj: THREE.Mesh; age: number }
 interface Ward { obj: THREE.Group; age: number; size: number }
 /** 命中的像素特效（pixelfx，MIT；連續圖由 web/scripts/pixelfx.mjs 烤）。 */
 export type PixelName = keyof typeof pixelFx.sheets;
-interface Pixel { obj: THREE.Sprite; name: PixelName; age: number }
+interface Pixel { obj: THREE.Sprite; name: PixelName; age: number; step?: (at: THREE.Vector3, dt: number, remaining: number) => void }
 const PIXEL_URL = `${import.meta.env.BASE_URL}textures/pixelfx/`;
 
 interface Beam { obj: THREE.Mesh; age: number }
@@ -255,13 +255,14 @@ export class SpellFx {
 
   /** 命中粒子：n 顆往四周噴、受重力、淡掉。 */
   /** `dark`：一般混色（疊加的深色看不見，煙霧用）；`grow`：粒子大小活到最後變幾倍；`alpha`：一開始多不透明。 */
-  spark(at: V3, color: string, n = 40, speed = 3, opts: { life?: number; gravity?: number; rise?: number; spread?: number; size?: number; dark?: boolean; grow?: number; alpha?: number } = {}) {
+  spark(at: V3, color: string, n = 40, speed = 3, opts: { origins?: V3[]; life?: number; gravity?: number; rise?: number; spread?: number; size?: number; dark?: boolean; grow?: number; alpha?: number } = {}) {
     const pos = new Float32Array(n * 3);
     const vel = new Float32Array(n * 3);
     const { life = SPARK_SECONDS, gravity = 5, rise = 0, spread = 0, size = 0.12, dark = false, grow = 1, alpha = 1 } = opts;
     for (let i = 0; i < n; i++) {
       const sa = Math.random() * Math.PI * 2, sr = spread * Math.sqrt(Math.random());
-      pos.set([at.x + Math.cos(sa) * sr, at.y, at.z + Math.sin(sa) * sr], i * 3);
+      const origin = opts.origins?.[i % opts.origins.length] ?? at;
+      pos.set([origin.x + Math.cos(sa) * sr, origin.y, origin.z + Math.sin(sa) * sr], i * 3);
       const a = Math.random() * Math.PI * 2;
       const up = Math.random();
       const v = speed * (0.4 + Math.random() * 0.6);
@@ -271,7 +272,7 @@ export class SpellFx {
     const obj = new THREE.Points(geo, new THREE.PointsMaterial({ map: this.glow, color, size, transparent: true, opacity: alpha, depthWrite: false, blending: dark ? THREE.NormalBlending : THREE.AdditiveBlending }));
     obj.frustumCulled = false;
     this.scene.add(obj);
-    this.sparks.push({ obj, vel, age: 0, life, gravity, size, grow, alpha });
+    this.sparks.push({ absorb: opts.origins ? at : undefined, obj, vel, age: 0, life, gravity, size, grow, alpha });
   }
 
   /** 治療光環（螺旋回血）：腳下綠色擴散環照範圍 r、綠光柱、上飄的綠光粒子。 */
@@ -359,7 +360,7 @@ export class SpellFx {
   }
 
   /** 命中的像素特效：面向鏡頭播一輪，r 是招式範圍半徑；材質共用，每個只有自己的 UV。 */
-  pixel(name: PixelName, at: V3, r: number, extra = false) { // extra：大範圍時每棟各放一個，同時太多就省略
+  pixel(name: PixelName, at: V3, r: number, extra = false, step?: Pixel['step']) { // extra：大範圍時每棟各放一個，同時太多就省略
     if (extra && this.pixels.length >= MAX_EXTRA_PIXELS) return;
     const { w, h, pivot, radius } = pixelFx.sheets[name];
     const [l, t] = [-pivot[0]!, pivot[1]!];
@@ -373,7 +374,7 @@ export class SpellFx {
     obj.scale.setScalar(r / radius);
     obj.renderOrder = 3;
     this.scene.add(obj);
-    this.pixels.push({ obj, name, age: 0 });
+    this.pixels.push({ obj, name, age: 0, step });
   }
 
   /** 斬擊掃過的面：從眼前到遠處一片淡光，外加一條亮的刀痕，很快淡掉（S250）。 */
@@ -480,6 +481,8 @@ export class SpellFx {
       return false;
     });
     this.pixels = this.pixels.filter((p) => {
+      const remaining = pixelFx.sheets[p.name].frames / pixelFx.fps - p.age;
+      p.step?.(p.obj.position, Math.min(dt, remaining), remaining);
       p.age += dt;
       const frame = Math.floor(p.age * pixelFx.fps);
       if (frame < pixelFx.sheets[p.name].frames) {
@@ -561,6 +564,12 @@ export class SpellFx {
       const m = s.obj.material as THREE.PointsMaterial;
       const k = Math.min(1, s.age / s.life);
       m.opacity = s.alpha * Math.max(0, 1 - k);
+      if (s.absorb) {
+        const { x, y, z } = s.absorb;
+        s.obj.rotation.y = k * 5;
+        s.obj.scale.setScalar(1 - k);
+        s.obj.position.set(-x, -y, -z).applyQuaternion(s.obj.quaternion).multiplyScalar(1 - k).add(s.absorb);
+      }
       if (s.grow !== 1) m.size = s.size * (1 + (s.grow - 1) * k);
       if (s.age < s.life) return true;
       s.obj.removeFromParent();

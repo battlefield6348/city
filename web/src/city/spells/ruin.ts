@@ -6,7 +6,7 @@ export const RESTORE_SECONDS = 600; // 多久復原一次；照電腦時間切�
 export const ruinEpoch = (wall: number) => Math.floor(wall / RESTORE_SECONDS);
 
 // 同步用索引：新的只往後加
-export const RUIN_STYLES = ['fall', 'bolt', 'burn', 'ice', 'shatter', 'lean', 'topple', 'lift', 'sink', 'cut', 'crumble'] as const;
+export const RUIN_STYLES = ['fall', 'bolt', 'burn', 'ice', 'shatter', 'lean', 'topple', 'lift', 'sink', 'cut', 'crumble', 'implode'] as const;
 export type RuinStyle = (typeof RUIN_STYLES)[number];
 /** 切面：法向量（y ≥ 0，指向掉下去的那半）與常數，n·p = c 的點在切面上（世界座標）。 */
 export type CutPlane = [number, number, number, number];
@@ -16,7 +16,7 @@ export const BURN_SECONDS = 6; // 火焰：燒多久才垮
 export const CHIP_HP = 20; // 光彈、光痕一點一點打，累積到這麼多就垮
 export const RUBBLE_LEFT = 0.06; // 瓦礫剩幾成高（跟 collapse.ts 的 RUBBLE 一樣）
 const LEAN = 0.3; // 推歪的角度（弧度）
-const SECONDS: Record<RuinStyle, number> = { fall: 2.5, bolt: 1.2, burn: BURN_SECONDS + 2.5, ice: 0, shatter: 0.4, lean: 0.9, topple: 2, lift: 3, sink: 3, cut: 3, crumble: 1.6 };
+const SECONDS: Record<RuinStyle, number> = { fall: 2.5, bolt: 1.2, burn: BURN_SECONDS + 2.5, ice: 0, shatter: 0.4, lean: 0.9, topple: 2, lift: 3, sink: 3, cut: 3, crumble: 1.6, implode: 2 };
 /** 這種樣子動多久；之後就停住等復原。 */
 export const ruinSeconds = (s: RuinStyle) => SECONDS[s];
 /** 樓還站著（還擋子彈、還有屋頂）：推歪、冰封、還在燒。 */
@@ -28,7 +28,7 @@ export function nextRuin(kind: SpellKind, prev: RuinStyle | null): RuinStyle | n
   if (prev === 'lean') return kind === 'tap' || kind === 'none' ? null : 'topple'; // 已經歪了，再一下就倒
   if (prev === 'cut') return kind === 'tap' || kind === 'none' ? null : 'crumble'; // 剩下的半截從半截開始垮（不是整棟重倒一次）
   if (prev !== null) return null;
-  const first: Partial<Record<SpellKind, RuinStyle>> = { repulse: 'topple', line: 'lean', circle: 'sink', zigzag: 'bolt', triangle: 'burn', diamond: 'ice', spiral: 'lift', slash: 'cut' };
+  const first: Partial<Record<SpellKind, RuinStyle>> = { blackHole: 'implode', repulse: 'topple', line: 'lean', circle: 'sink', zigzag: 'bolt', triangle: 'burn', diamond: 'ice', spiral: 'lift', slash: 'cut' };
   return first[kind] ?? null;
 }
 /** 範圍魔法的破壞從打中點往外擴（單位／秒）；再大也在 2 秒內到邊緣。分批倒也不會一格擠進幾百棟。 */
@@ -55,6 +55,7 @@ export function ruinShape(style: RuinStyle, age: number): RuinShape {
     case 'shatter': return { ...still, squash: mix(1, 0.03, p * p) };
     case 'lean': return { ...still, tilt: LEAN * Math.min(1, p * 1.4) * (1 + 0.3 * Math.sin(p * Math.PI)) };
     case 'topple': return { ...still, tilt: mix(LEAN, 1.5, p * p), flat: mix(1, RUBBLE_LEFT, Math.max(0, (p - 0.75) / 0.25)) };
+    case 'implode': return { ...still, twist: 9 * p * p, lift: Math.sin(Math.PI * p), size: 1 - p * p };
     case 'lift': return p >= 1 ? { ...still, squash: 0.03 } : { ...still, twist: 14 * p * p, lift: 9 * p * p, size: 1 - 0.95 * p * p }; // 捲走後只剩地基
     case 'sink': return { ...still, sink: (1 - RUBBLE_LEFT) * p * p, tilt: 0.02 * Math.sin(p * 50) * (1 - p) };
     default: return still;
@@ -94,10 +95,10 @@ export function slashHits(s: Slash, foot: V3, h: number): number | null {
 
 /** 地面痕跡：哪一招、打在哪、多大、往哪邊；樹、燈籠照它算倒下，斬到的樹一棵一筆。 */
 export interface RuinMark { kind: SpellKind; x: number; y: number; z: number; r: number; dir: number }
-export const MARK_KINDS: SpellKind[] = ['line', 'circle', 'zigzag', 'triangle', 'diamond', 'spiral', 'slash', 'repulse']; // 同步用索引，只往後加
+export const MARK_KINDS: SpellKind[] = ['line', 'circle', 'zigzag', 'triangle', 'diamond', 'spiral', 'slash', 'repulse', 'blackHole']; // 同步用索引，只往後加
 export const MAX_MARKS = 150;
 export const MAX_RUINS = 500;
-export const markKey = (m: RuinMark) => `${m.kind}:${r2(m.x)}:${r2(m.z)}${m.kind === 'repulse' ? ':' + r2(m.r) : ''}`;
+export const markKey = (m: RuinMark) => `${m.kind}:${r2(m.x)}:${r2(m.z)}${m.kind === 'repulse' || m.kind === 'blackHole' ? ':' + r2(m.r) : ''}`;
 /** 這個痕跡會不會弄倒 (x, z) 的樹（冰霜只結冰，不倒）。 */
 export const fells = (m: RuinMark, x: number, z: number) => m.kind !== 'diamond' && Math.hypot(m.x - x, m.z - z) <= m.r;
 /** 燈籠：雷電會讓附近一大圈停電，其他照範圍。 */

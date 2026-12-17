@@ -5,7 +5,7 @@ import { applyTreeRuin, pieceMatrix, ruinMatrix, RuinView } from './ruinModel';
 import { breaksLantern, BURN_SECONDS, CHIP_HP, cutHeight, MAX_CUTS, waveSpeed, fells, markKey, MARK_KINDS, MAX_MARKS, nextRuin, overrides, packRuins, parseRuins, planeOf, ruinEpoch, ruinSeconds, slashHits, slashOf, standing, type CutPlane, type Ruin, type RuinMark, type RuinStyle } from './spells/ruin'; // S229 魔杖
 import { GuardianCharge } from './guardianCharge'; // 召喚守護靈的衝鋒
 import { isWraith, RED_STARS, WRAITH_DRAIN, WRAITH_DRAIN_R, WRAITH_HURT, WRAITH_KILLS, WRAITH_SOFT, WraithSwarm } from './shadowWraith'; // 擊破 50 名後的噬光幽影
-import { castOf, isRepulse, repulsePower, spellCost, COOLDOWN, HEAL_AMOUNT, SHIELD_CENTER_Y, shieldEntry, spellDamage, MANA_MAX, MANA_IDLE, MANA_REFILL, BARRAGE_TICK, BARRAGE_RANGE, BARRAGE_DAMAGE, BARRAGE_FLUSH, BARRAGE_PER_TICK, barrageBeams, shieldCost, inkStep, inReach, isSelfSpell, MAX_SPELLS, slashRange, cityReach, packSpell, PUSH_SECONDS as SPELL_PUSH, pushDist, pushVector, spellRadius, SPELLS, spellSize, STUN_SECONDS as SPELL_STUN, type SpellKind, type SpellShot } from './spells/wandSpell';
+import { castOf, vortexStep, TORNADO_RANGE, isRepulse, repulsePower, spellCost, COOLDOWN, HEAL_AMOUNT, SHIELD_CENTER_Y, shieldEntry, spellDamage, MANA_MAX, MANA_IDLE, MANA_REFILL, BARRAGE_TICK, BARRAGE_RANGE, BARRAGE_DAMAGE, BARRAGE_FLUSH, BARRAGE_PER_TICK, barrageBeams, shieldCost, inkStep, inReach, isSelfSpell, MAX_SPELLS, slashRange, cityReach, packSpell, PUSH_SECONDS as SPELL_PUSH, pushDist, pushVector, spellRadius, SPELLS, spellSize, STUN_SECONDS as SPELL_STUN, type SpellKind, type SpellShot } from './spells/wandSpell';
 import { GUARD_BOLT, GUARD_CAST_INTERVAL, GUARD_HIT_RADIUS, GUARD_PORTAL_SECONDS, GUARD_SPAWN_EVERY, MUSOU_CHARGE, MUSOU_OWL_DAMAGE, MUSOU_OWL_INTERVAL, MUSOU_OWL_RANGE, MUSOU_SECONDS, guardHitChance, guardsFor, guardSpawnSpot } from './magicGuards'; // S229 魔法衛兵
 import type { Point as InkPoint } from './spells/recognizer';
 import {IncidentOcclusion} from './hop/incidentOcclusion';
@@ -12365,7 +12365,46 @@ export class CityScene {
 
   // 招式效果的畫面（自己與別人的都畫）：命中閃光、地上照範圍半徑的擴散環、粒子、聲音、近的鏡頭震；每招一個像素特效（pixelfx）
   // 爆炸由 explode／別人的 bm 畫
-  private spellVisual(kind: SpellKind, at: THREE.Vector3, power: number) {
+  // 跟動畫同時開始與結束。施法者免疫，其他玩家各自處理自己的位置。
+  private vortex(kind: 'blackHole' | 'spiral', at: THREE.Vector3, dir: THREE.Vector3, r: number, mine: boolean) {
+    const fx = this.spellFx!;
+    const hole = kind === 'blackHole';
+    const forward = new THREE.Vector3(dir.x, 0, dir.z).normalize();
+    const end = at.clone().addScaledVector(forward, hole ? 0 : TORNADO_RANGE);
+    const center = at.clone();
+    if (hole) {
+      // 同色碎片合併成一批，避免全城施法時每棵樹各畫一次。
+      const debris = (origins: THREE.Vector3[], color: string) => {
+        if (origins.length) fx.spark(at, color, origins.length * 8, 0.55, { origins, gravity: 0.4, spread: 0.35, dark: true, size: 0.18, life: 3.6 });
+      };
+      const near = (p: Point) => Math.hypot(p.x - at.x, p.z - at.z) <= r;
+      debris(this.ruinTargets().filter(({ b }) => near(b) && !this.collapses.has(b.key))
+        .map(({ b }) => new THREE.Vector3(b.x, PLATE_TOP + b.builtFloors * FLOOR_HEIGHT / 2, b.z)), '#c3adc7');
+      if (this.layout) debris(decorSpots(this.layout).filter(near)
+        .map(p => new THREE.Vector3(p.x, PLATE_TOP + 0.5, p.z)), '#6b9e69');
+    }
+    fx.pixel(hole ? 'blackHole' : 'tornado', at, Math.min(12, r), false, (sprite, dt, remaining) => {
+      const bounds = this.worldGeometry.walkArea;
+      if (!bounds || !cityRuntime.theme.wand) return;
+      const next = center.clone().lerp(end, dt / remaining);
+      const pull = (p: Point, y?: number) => {
+        if (Math.abs(p.x - center.x) > r || Math.abs(p.z - center.z) > r) return;
+        if (!inReach(center, { x: p.x, y: y ?? this.world.groundAt(p, 0), z: p.z }, r)) return;
+        const v = vortexStep(center, p, dt, remaining);
+        const q = moveWithin(p, v.x + next.x - center.x, v.z + next.z - center.z, this.worldGeometry.buildingBoxes, bounds);
+        p.x = q.x;
+        p.z = q.z;
+        if (!hole && p === this.eye && !this.jumpY) this.jumpV = JUMP_SPEED;
+      };
+      if (!mine && this.canFight() && !this.shielded() && !this.tower) pull(this.eye, this.feet());
+      for (const n of this.residents?.list ?? []) if (n.state !== 'down') pull(n);
+      for (const n of this.police.cops) if (n.state !== 'down' && n.state !== 'aboard') pull(n);
+      center.copy(next);
+      sprite.copy(center);
+    });
+  }
+
+  private spellVisual(kind: SpellKind, at: THREE.Vector3, power: number, dir?: THREE.Vector3, mine = false) {
     const fx = this.spellFx!;
     const r = this.reachOf(kind, power, at);
     const color = SPELLS[kind].color;
@@ -12384,6 +12423,11 @@ export class CityScene {
     }
     fx.shock(at, r, color);
     fx.spark(at, color, Math.min(300, 30 + Math.round(r * 25)), Math.min(20, 2 + r * 1.5));
+    if (dir && (kind === 'blackHole' || kind === 'spiral')) {
+      this.vortex(kind, at, dir, r, mine);
+      playSpellSound(kind === 'blackHole' ? 'portal' : 'push', gain);
+      return;
+    }
     if (kind === 'repulse') {
       fx.shock(at, r * 0.8, '#ffba72');
       fx.shock(at, r * 0.55, '#ffffff');
@@ -12391,17 +12435,17 @@ export class CityScene {
       this.shake = Math.max(this.shake, SHAKE * (1 + power) * gain);
       return;
     }
-    const sound: Partial<Record<SpellKind, SpellSound>> = { line: 'push', circle: 'stun', diamond: 'stun', zigzag: 'bolt', triangle: 'blast', spiral: 'push' };
+    const sound: Partial<Record<SpellKind, SpellSound>> = { line: 'push', circle: 'stun', diamond: 'stun', zigzag: 'bolt', triangle: 'blast' };
     playSpellSound(sound[kind] ?? 'zap', gain);
     this.shake = Math.max(this.shake, SHAKE * (kind === 'zigzag' || kind === 'triangle' ? 1 : 0.4) * gain);
-    const pixel: Partial<Record<SpellKind, PixelName>> = { line: 'plasma', circle: 'smite', zigzag: 'lightning', triangle: 'flame', diamond: 'frost', spiral: 'tornado' };
+    const pixel: Partial<Record<SpellKind, PixelName>> = { line: 'plasma', circle: 'smite', zigzag: 'lightning', triangle: 'flame', diamond: 'frost' };
     if (pixel[kind]) fx.pixel(pixel[kind], at, Math.min(12, r)); // 再大會把整個畫面蓋住；更遠的由每棟各自的特效補（ruinDust）
   }
 
   // 自己的魔法打中：照形狀做效果，範圍照畫的大小（spellRadius）。NPC（居民、警察）在本機推、定身；別人（玩家）由他自己收到 sp 時判定（ghostSpell）
   private spellEffect(kind: SpellKind, at: THREE.Vector3, dir: THREE.Vector3, power: number, damage = WEAPONS.grenade.damage) {
     if (kind === 'cee') return this.disguiseAt(at);
-    this.spellVisual(kind, at, power);
+    this.spellVisual(kind, at, power, dir, true);
     const r = this.reachOf(kind, power, at);
     const now = performance.now() / 1000;
     const npcs = [
@@ -12426,7 +12470,7 @@ export class CityScene {
         if (inReach(at, q, r)) this.spellFx!.spark(new THREE.Vector3(q.x, q.y + 0.3, q.z), SPELLS.line.color, 20, 2.5);
       }
     } else if (kind === 'diamond') {
-      let rings = 20; // 光環一人一個，人多時只畫前 20 個 // 冰霜：定身（光明致盲、旋風、火焰地火還沒做，先只有光效與爆炸）
+      let rings = 20; // 光環一人一個，人多時只畫前 20 個 // 冰霜：定身（光明致盲、火焰地火還沒做，先只有光效與爆炸）
       for (const n of npcs) {
         if (!inReach(at, n, r)) continue;
         this.spellPins.push({ kind: n.kind, id: n.id, x: n.x, z: n.z, until: now + SPELL_STUN });
@@ -12752,7 +12796,7 @@ export class CityScene {
     const block = this.shieldHit(new THREE.Vector3(s.from.x, s.from.y, s.from.z), at);
     if (block) return fx.cast(s.kind, s.stroke, s.from, block.at, () => fx.ward(block.at, block.dir, 0.16), SPELLS[s.kind].color, s.kind === 'tap' ? SPELLS.tap.size : spellSize(s.kind, s.power) / 2, this.growOf(s.kind, s.power, at));
     fx.cast(s.kind, s.stroke, s.from, s.to, () => {
-      this.spellVisual(s.kind, at, s.power);
+      this.spellVisual(s.kind, at, s.power, dir);
       if (!this.canFight() || this.shielded() || this.tower || !this.worldGeometry.walkArea) return;
       if (s.kind === 'line' && inReach(at, me(), r)) this.pushPlayer(dir, at, s.power, false);
       if (s.kind === 'diamond' && inReach(at, me(), r)) {

@@ -15,6 +15,7 @@ const TABLE = {
   flame: ['fire/flame-pillar', 0.8, 4.2, 75],
   frost: ['ice/frost-nova', 0.4, 3.2, 108],
   tornado: ['nature/tornado', 0, 2, 48],
+  blackHole: ['shadow/black-hole', 0, 4, 60, 70],
   mana: ['arcane/mana-burst', 0.27, 1.6, 60, 38]
 };
 

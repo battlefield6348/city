@@ -39,9 +39,9 @@ describe('放開右鍵放什麼', () => {
     expect(star.kind).toBe('star');
     expect(star.stroke).toEqual([]);
   });
-  it('螺旋是旋風，不帶形狀', () => {
-    const c = castOf(scaled(spiralStroke(2.5, 1, true)), 800);
-    expect(c).toMatchObject({ kind: 'spiral', stroke: [] });
+  it('由外往內的螺旋是黑洞', () => {
+    const c = castOf(scaled(spiralStroke(2.5, 1, false)), 800);
+    expect(c.kind).toBe('blackHole');
     expect(c.power).toBeGreaterThan(0);
   });
   it('亂畫認不出來是 none，照樣有形狀', () => {
@@ -192,12 +192,13 @@ it.each(spellBook.filter(page => page.points.length))('魔法書 $kind 的示範
   expect(castOf(points).kind).toBe(kind);
 });
 
-it('W 可反向畫，單圈及兩個方向的螺旋保留原招式', () => {
+it('W 可反向畫，單圈保留光明，兩個轉向都要向內繞才能施放黑洞', () => {
   const w = [{ x: 0, y: 0 }, { x: 45, y: 115 }, { x: 92, y: 18 }, { x: 142, y: 120 }, { x: 185, y: 8 }];
   expect(castOf(densify(w, 10)).kind).toBe('repulse');
   expect(castOf(densify(w.reverse(), 10)).kind).toBe('repulse');
   for (const dir of [1, -1] as const) {
     expect(castOf(circleStroke(0, dir)).kind).toBe('circle');
-    for (const outward of [true, false]) expect(castOf(spiralStroke(2.5, dir, outward)).kind).toBe('spiral');
+    expect(castOf(spiralStroke(2.5, dir, false)).kind).toBe('blackHole');
+    expect(castOf(spiralStroke(2.5, dir, true)).kind).toBe('none');
   }
 });

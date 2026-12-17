@@ -85,6 +85,18 @@
       ],
       "radius": 48
     },
+    "blackHole": {
+      "w": 167,
+      "h": 123,
+      "cols": 7,
+      "rows": 9,
+      "frames": 60,
+      "pivot": [
+        82,
+        49
+      ],
+      "radius": 60
+    },
     "mana": {
       "w": 158,
       "h": 141,
