@@ -2,7 +2,7 @@ import { expect, it, vi } from 'vitest';
 import { CityScene } from '../CityScene';
 import { cityRuntime, setCityTheme } from '../cityRuntime';
 import { CITY_THEMES } from '../cityThemes';
-import { RADIUS, type SpellKind } from './wandSpell';
+import { HURT_RADIUS, RADIUS, type SpellKind } from './wandSpell';
 
 // 2026-12-18 使用者：只有神羅天征的傷害範圍能到整座城，其他招照 RADIUS 上限
 it('蓄滿時只有神羅天征打人的範圍是全城，其他招停在 RADIUS 上限', () => {
@@ -10,8 +10,9 @@ it('蓄滿時只有神羅天征打人的範圍是全城，其他招停在 RADIUS
   const kinds: SpellKind[] = ['line', 'circle', 'zigzag', 'triangle', 'water', 'diamond', 'spiral', 'blackHole'];
   for (const k of kinds) {
     expect(city.reachOf(k, 1, { x: 0, z: 0 })).toBeGreaterThan(RADIUS[k]![1]); // 破壞建築照舊放大
-    expect(city.hurtOf(k, 1, { x: 0, z: 0 })).toBe(RADIUS[k]![1]);
+    expect(city.hurtOf(k, 1, { x: 0, z: 0 })).toBe((HURT_RADIUS[k] ?? RADIUS[k])![1]);
   }
+  expect(city.hurtOf('water', 1, { x: 0, z: 0 })).toBeLessThan(RADIUS.water![1]); // 水球比畫面範圍小（2026-12-18 使用者）
   expect(city.hurtOf('repulse', 1, { x: 0, z: 0 })).toBe(city.reachOf('repulse', 1, { x: 0, z: 0 }));
 });
 

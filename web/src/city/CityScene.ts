@@ -7,7 +7,7 @@ import { applyTreeRuin, pieceMatrix, ruinMatrix, RuinView, type RuinPart, origin
 import { BURN_SECONDS, CHIP_HP, cutHeight, MAX_CUTS, waveSpeed, fells, markKey, MARK_KINDS, MAX_MARKS, MAX_RUINS, nextRuin, overrides, packRuins, parseRuins, planeOf, ruinEpoch, ruinSeconds, slashHits, slashOf, standing, type CutPlane, type Ruin, type RuinMark, type RuinStyle } from './spells/ruin'; // S229 魔杖
 import { GuardianCharge } from './guardianCharge'; // 召喚守護靈的衝鋒
 import { isWraith, RED_STARS, WRAITH_DRAIN, WRAITH_DRAIN_R, WRAITH_HURT, WRAITH_KILLS, WRAITH_SOFT, WraithSwarm } from './shadowWraith'; // 擊破 50 名後的噬光幽影
-import { castOf, vortexStep, TORNADO_RANGE, TORNADO_SECONDS, chargePower, spellCost, COOLDOWN, HEAL_AMOUNT, SHIELD_CENTER_Y, shieldEntry, spellDamage, MANA_MAX, MANA_IDLE, MANA_REFILL, BARRAGE_TICK, BARRAGE_DAMAGE, BARRAGE_FLUSH, BARRAGE_SECONDS, shieldCost, inkStep, inReach, isSelfSpell, MAX_SPELLS, slashRange, cityReach, packSpell, PUSH_SECONDS as SPELL_PUSH, pushDist, pushVector, spellRadius, SPELLS, spellSize, STUN_SECONDS as SPELL_STUN, type SpellKind, type SpellShot } from './spells/wandSpell';
+import { castOf, vortexStep, TORNADO_RANGE, TORNADO_SECONDS, chargePower, spellCost, COOLDOWN, HEAL_AMOUNT, SHIELD_CENTER_Y, shieldEntry, spellDamage, MANA_MAX, MANA_IDLE, MANA_REFILL, BARRAGE_TICK, BARRAGE_DAMAGE, BARRAGE_FLUSH, BARRAGE_SECONDS, shieldCost, inkStep, inReach, isSelfSpell, MAX_SPELLS, slashRange, cityReach, packSpell, PUSH_SECONDS as SPELL_PUSH, pushDist, pushVector, spellRadius, hurtRadius, SPELLS, spellSize, STUN_SECONDS as SPELL_STUN, type SpellKind, type SpellShot } from './spells/wandSpell';
 import { GUARD_BOLT, GUARD_CAST_INTERVAL, GUARD_HIT_RADIUS, GUARD_PORTAL_SECONDS, GUARD_SPAWN_EVERY, MUSOU_CHARGE, MUSOU_OWL_DAMAGE, MUSOU_OWL_INTERVAL, MUSOU_OWL_RANGE, MUSOU_SECONDS, guardHitChance, guardsFor, guardSpawnSpot } from './magicGuards'; // S229 魔法衛兵
 import type { Point as InkPoint } from './spells/recognizer';
 import {IncidentOcclusion} from './hop/incidentOcclusion';
@@ -12412,9 +12412,9 @@ export class CityScene {
   private reachOf(kind: SpellKind, power: number, at: { x: number; z: number }) {
     return spellRadius(kind, power, this.layout ? cityReach(this.layout, at, kind === 'repulse' ? 1 : power) : 0);
   }
-  // 打人（扣血、推飛、定身、捲人）的範圍：只有神羅天征照 reachOf 到整座城，其他招照 RADIUS 的上限（2026-12-18 使用者：不然每招都能全圖殺）；破壞建築照舊用 reachOf
+  // 打人（扣血、推飛、定身、捲人）的範圍：只有神羅天征照 reachOf 到整座城，其他招照 hurtRadius（HURT_RADIUS，沒列的照 RADIUS）（2026-12-18 使用者：不然每招都能全圖殺）；破壞建築照舊用 reachOf
   private hurtOf(kind: SpellKind, power: number, at: { x: number; z: number }) {
-    return kind === 'repulse' ? this.reachOf(kind, power, at) : spellRadius(kind, power);
+    return kind === 'repulse' ? this.reachOf(kind, power, at) : hurtRadius(kind, power);
   }
   // 飛到終點時變幾倍大：跟著範圍長大，最大 10 單位
   private growOf(kind: SpellKind, power: number, at: { x: number; z: number }) {

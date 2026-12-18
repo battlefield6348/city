@@ -105,6 +105,14 @@ export const RADIUS: Partial<Record<SpellKind, [number, number]>> = {
   repulse: [2, 12], line: [0.5, 1.8], circle: [1, 4], zigzag: [0.5, 2], triangle: [0.7, 2.6], water: [0.7, 2.6], diamond: [0.6, 2.4], infinity: [8, 16],
   blackHole: [1, 5], spiral: [0.5, 1.5], shield: [0.5, 1], heart: [1.2, 4], star: [2, 5]
 };
+/** 打人（扣血、推飛、定身、捲人）的範圍跟 RADIUS 不同的招（世界單位，照蓄力線性）；沒列的照 RADIUS。神羅天征另外照全城（場景 hurtOf）。 */
+export const HURT_RADIUS: Partial<Record<SpellKind, [number, number]>> = {
+  water: [0.4, 1.2] // 2026-12-18 使用者：水球殺傷範圍太廣（原本照 RADIUS 0.7～2.6）
+};
+export function hurtRadius(kind: SpellKind, power: number): number {
+  const r = HURT_RADIUS[kind];
+  return r ? lerp(r[0], r[1], Math.min(1, Math.max(0, power))) : spellRadius(kind, power);
+}
 const CITY_WIDE: SpellKind[] = ['repulse', 'line', 'circle', 'zigzag', 'triangle', 'diamond', 'spiral', 'blackHole', 'water'];
 export function spellRadius(kind: SpellKind, power: number, full = 0): number {
   const r = RADIUS[kind];
