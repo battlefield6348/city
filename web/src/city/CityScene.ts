@@ -1582,6 +1582,10 @@ const WALK_CULL_MARGIN = 1.5;
  * 四百多棟、八百多層也只有幾個 draw call；點擊用 raycaster 拿 instanceId 對回單號。
  * InstancedMesh 的材質整組共用，沒辦法單棟改透明度，所以篩選掉的建築改成「顏色往天空色混」退到背景。
  */
+// 有範圍傷害的魔法（照蓄力 spellDamage，打範圍內的人、居民、警察），直擊不另外扣（2026-12-18 使用者：好多魔法無法傷人）
+const BARRAGE_LOCK = 2; // 星光轟炸落點離人多近就鎖定他（星形飛過去的時間人會走開一點）
+const SPELL_AREA: Partial<Record<SpellKind, BlastCause>> = { zigzag: 'spell-lightning', triangle: 'spell-fire', water: 'spell-water', line: 'spell-push', circle: 'spell-light', diamond: 'spell-frost', spiral: 'spell-wind', blackHole: 'spell-void', repulse: 'spell-repulse' };
+
 export class CityScene {
   private wandKit: KitMesh[] | null = null;
   private gunKit: GunKit = {};
@@ -11712,7 +11716,7 @@ export class CityScene {
     if (to !== null) {
       // 火箭不直接算打中：飛到了才爆炸，那時候範圍內的人才算
       // 閃電和三角由 explode 統一送傷害，直擊不再多算一次。
-      if (gun !== 'rocket' && spell?.kind !== 'zigzag' && spell?.kind !== 'triangle' && spell?.kind !== 'water') land.push(() => {
+      if (gun !== 'rocket' && !(spell && SPELL_AREA[spell.kind])) land.push(() => {
         this.hits.push(spell ? { to, w: gun, k: 'spell-direct', d: spellDamage(spell.power) } : { to, w: gun });
         this.markHit(to);
       });
@@ -12106,7 +12110,7 @@ export class CityScene {
   private mana = MANA_MAX;
   private manaUsedAt = -Infinity;
   private manaShown = '';
-  private barrage: { color: string; at: THREE.Vector3; hit: THREE.Vector3; next: number; until: number; power: number } | null = null;
+  private barrage: { color: string; at: THREE.Vector3; hit: THREE.Vector3; next: number; until: number; power: number; lock?: string } | null = null;
   private barrageSeq = 0;
   private starFlight = 0;
   private barrageDue = new Map<number, number>(); // 別人：累積還沒送的傷害（每 BARRAGE_FLUSH 合成一下）
@@ -12193,6 +12197,11 @@ export class CityScene {
       this.spellFx?.stopBarrage(-1);
       this.barrage = null;
     }
+    if (this.barrage?.lock) { // 鎖定的人跑了就跟著打；倒了、不見了停在最後的位置
+      const t = this.barrageBodies().find((b) => b.key === this.barrage!.lock);
+      if (t) this.barrage.at.set(t.x, t.y + 0.25, t.z);
+      else this.barrage.lock = undefined;
+    }
     if (this.barrage) this.spellFx!.barrage(-1, this.magicFeet(), this.barrage.at, this.barrage.color);
     if (this.barrage && now >= this.barrage.next) {
       const { power } = this.barrage;
@@ -12261,6 +12270,25 @@ export class CityScene {
     this.barrageSoundAt = now + 0.35;
     playSpellSound('blast', 0.55 * gain);
     this.shake = Math.max(this.shake, SHAKE * 0.42 * gain * gain);
+  }
+
+  // 星光轟炸打得到、會動的目標（玩家、居民、警察與衛兵、別人的魔法兵），key 照種類與編號
+  private barrageBodies() {
+    return [
+      ...this.fighters().map(([id, p]) => ({ key: `p${id}`, x: p.shown.x, y: this.world.groundAt(p.shown, p.state.level ?? undefined) + p.lift, z: p.shown.z })),
+      ...this.residentTargets().map((t) => ({ ...t, key: `r${t.id}` })),
+      ...this.copTargets().map((t) => ({ ...t, key: `c${t.id}` })),
+      ...this.peerCopTargets().map((t) => ({ ...t, key: `g${t.owner}:${t.cop}` }))
+    ];
+  }
+  // 星形落點 BARRAGE_LOCK 內最近的會動目標：之後每發照它現在的位置打，不然一直轟原地（2026-12-18 使用者）
+  private barrageLock(at: THREE.Vector3) {
+    let best: { key: string; d: number } | undefined;
+    for (const b of this.barrageBodies()) {
+      const d = Math.hypot(b.x - at.x, b.z - at.z);
+      if (d <= BARRAGE_LOCK && Math.abs(b.y + 0.25 - at.y) < 2 && (!best || d < best.d)) best = { key: b.key, d };
+    }
+    return best?.key;
   }
 
   private barrageImpact(from: THREE.Vector3, target: THREE.Vector3, bodies: THREE.Vector3Like[]) {
@@ -12470,7 +12498,7 @@ export class CityScene {
         if ((block && block.owner < 0) || flight !== this.starFlight || this.dead !== null) return;
         const now = performance.now() / 1000;
         fx.stopBarrage(-1);
-        this.barrage = { color, at, hit: at, power: spell.power, next: now, until: now + BARRAGE_SECONDS };
+        this.barrage = { color, at: at.clone(), hit: at, power: spell.power, next: now, until: now + BARRAGE_SECONDS, lock: this.barrageLock(at) };
         playSpellSound('star', this.spellGain(at));
       }, color, spellSize(kind, spell.power) / 2);
     }
@@ -12490,7 +12518,7 @@ export class CityScene {
   // 招式效果的畫面（自己與別人的都畫）：命中閃光、地上照範圍半徑的擴散環、粒子、聲音、近的鏡頭震；每招一個像素特效（pixelfx）
   // 爆炸由 explode／別人的 bm 畫
   // 跟動畫同時開始與結束。黑洞也拉施法者，每位玩家各自處理自己的位置。
-  private vortex(kind: 'blackHole' | 'spiral', at: THREE.Vector3, dir: THREE.Vector3, r: number, mine: boolean) {
+  private vortex(kind: 'blackHole' | 'spiral', at: THREE.Vector3, dir: THREE.Vector3, r: number, mine: boolean, power: number) {
     const fx = this.spellFx!;
     const hole = kind === 'blackHole';
     const forward = new THREE.Vector3(dir.x, 0, dir.z).normalize();
@@ -12528,6 +12556,7 @@ export class CityScene {
         p.z = q.z;
         if (!hole && p === this.eye && !this.jumpY) this.jumpV = JUMP_SPEED;
       };
+      if (mine && dt >= remaining) this.explode(center, 'grenade', false, r, hole ? 'spell-void' : 'spell-wind', spellDamage(power)); // 捲完、吸完才扣血（範圍跟拉人一樣）
       if ((hole || !mine) && this.canFight(hole) && !this.shielded() && !this.tower) {
         if (this.onBroom && this.heli) pull(this.heli.state, this.heli.state.y);
         else pull(this.eye, this.feet());
@@ -12559,7 +12588,7 @@ export class CityScene {
     fx.shock(at, r, color, kind === 'repulse');
     fx.spark(at, color, Math.min(300, 30 + Math.round(r * 25)), Math.min(20, 2 + r * 1.5));
     if (dir && (kind === 'blackHole' || kind === 'spiral')) {
-      this.vortex(kind, at, dir, r, mine);
+      this.vortex(kind, at, dir, r, mine, power);
       playSpellSound(kind === 'blackHole' ? 'portal' : 'push', gain);
       return;
     }
@@ -12587,6 +12616,9 @@ export class CityScene {
     if (kind === 'zigzag' || kind === 'triangle' || kind === 'water') {
       this.explode(at, 'grenade', false, r, kind === 'zigzag' ? 'spell-lightning' : kind === 'water' ? 'spell-water' : 'spell-fire', damage);
     }
+    // 推飛、光明、冰霜、神羅天征打中就照蓄力打範圍內的人（2026-12-18 使用者）；旋風、黑洞在 vortex 結束時才打
+    const area = SPELL_AREA[kind];
+    if (area && kind !== 'spiral' && kind !== 'blackHole') this.explode(at, 'grenade', false, r, area, damage);
     this.ruinAt(kind, at, dir, r, power);
   }
 
@@ -13314,7 +13346,7 @@ export class CityScene {
   // police（S73，使用者要求警用直升機的飛彈什麼都炸得到）：警察的火箭——炸到的不算自己犯罪、不算自己打中（命中標記、擊殺），
   // 別人收到的打擊帶 cop（擊殺通知沒有兇手）；不炸警用直升機自己、不炸別人的警察（他的警察追他、跟這架無關）
   private explode(at: THREE.Vector3, w: 'rocket' | 'grenade' = 'rocket', police = false, r = BLAST_RADIUS, how?: BlastCause, damage?: number) {
-    const spell = how === 'spell-lightning' || how === 'spell-fire' || how === 'spell-water';
+    const spell = how === 'spell-lightning' || how === 'spell-fire' || how === 'spell-water' || (how !== undefined && (Object.values(SPELL_AREA) as string[]).includes(how));
     if (!spell) this.boom(at);
     if (!police) this.rushZapBlast(at); // PS5 搶購賽（S180）生存模式：炸 NPC
     if (!police && this.inWarship(at, r)) this.hurtWarship(SHIP_BLAST[w]); // 炸到軍艦（2026-11-17）
