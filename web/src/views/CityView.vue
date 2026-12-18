@@ -976,6 +976,7 @@ onMounted(async () => {
     spell: onSpell,
     turnBook,
     spellLoaded: (kind) => (spellLoaded.value = kind),
+    starColor: () => auth.user ? colorOf(auth.user) : undefined,
     mana: (pct: number, shield: boolean, barrage: boolean) => (mana.value = { pct, shield, barrage }),
     guardKills: onGuardKills,
     redStars: (n) => (redStars.value = n),

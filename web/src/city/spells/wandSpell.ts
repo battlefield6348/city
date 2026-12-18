@@ -270,13 +270,14 @@ export function shieldEntry(from: V3, to: V3, center: V3, r: number): V3 | null 
 // ---- 同步（狀態的 sp）----
 
 export const MAX_SPELLS = 2; // 一則最多送幾發（一筆最多 64 點 × 2 個整數，兩發約 1.5 KB）
-export interface SpellShot { kind: SpellKind; from: V3; to: V3; stroke: Point[]; power: number; blade?: [V3, V3]; block?: number }
+export interface SpellShot { kind: SpellKind; from: V3; to: V3; stroke: Point[]; power: number; blade?: [V3, V3]; block?: number; color?: string }
 const r2 = (n: number) => Math.round(n * 100) / 100;
 
 /** 自己放的一發：[種類索引, 起點 xyz, 終點 xyz, 威力 0～100, ...encodeStroke(形狀), ...尾碼]。 */
-export function packSpell(kind: SpellKind, from: V3, to: V3, stroke: Point[], power = 0, hit?: [V3, V3] | 0 | 1 | 2): number[] {
+export function packSpell(kind: SpellKind, from: V3, to: V3, stroke: Point[], power = 0, hit?: [V3, V3] | 0 | 1 | 2, color?: string): number[] {
   // 筆畫永遠成對，奇數尾碼補刀面兩端射線或攔截結果（0 穿過、1 只彈盾、2 在盾上生效）。
   const tail = Array.isArray(hit) ? [...hit.flatMap(v => [v.x, v.y, v.z]), -3] : hit === undefined ? [] : [hit];
+  if (kind === 'star' && color && typeof hit === 'number') tail.push(Number.parseInt(color.slice(1), 16), -4);
   return [SPELL_KINDS.indexOf(kind), r2(from.x), r2(from.y), r2(from.z), r2(to.x), r2(to.y), r2(to.z), Math.round(power * 100), ...(noStroke(kind) ? [] : encodeStroke(stroke)), ...tail];
 }
 
@@ -293,7 +294,7 @@ export function parseSpells(data: unknown): SpellShot[] {
     const [, fx, fy, fz, tx, ty, tz] = s as number[];
     const power = Math.min(1, Math.max(0, (s[7] as number) / 100));
     let end = s.length;
-    const extra: Pick<SpellShot, 'blade' | 'block'> = {};
+    const extra: Pick<SpellShot, 'blade' | 'block' | 'color'> = {};
     if (end % 2) {
       const flag = s[--end];
       if (kind === 'slash' && flag === -3 && end >= 14) {
@@ -303,6 +304,11 @@ export function parseSpells(data: unknown): SpellShot[] {
         const ray = (i: number) => ({ x: rays[i]!, y: rays[i + 1]!, z: rays[i + 2]! });
         extra.blade = [ray(0), ray(3)];
         if (!extra.blade.every(v => Math.abs(Math.hypot(v.x, v.y, v.z) - 1) < 0.001)) continue;
+      } else if (kind === 'star' && flag === -4 && end >= 10) {
+        const rgb = s[--end], block = s[--end];
+        if (!Number.isInteger(rgb) || rgb < 0 || rgb > 0xffffff || ![0, 1, 2].includes(block)) continue;
+        extra.color = '#' + rgb.toString(16).padStart(6, '0');
+        extra.block = block;
       } else if (flag === 0 || flag === 1 || flag === 2) extra.block = flag;
       else continue;
     }

@@ -49,6 +49,7 @@ export interface CitySceneEvents {
   spell?: (kind: SpellKind, cooldownLeft: number, needMana?: number) => void; // needMana：魔力不足沒放出去，需要百分之幾
   turnBook?: (direction: number) => void;
   spellLoaded?: (kind: SpellKind | null) => void; // 畫好等左鍵蓄力的招式；null 是發射了或取消
+  starColor?: () => string | undefined;
   mana?: (percent: number, shield: boolean, barrage: boolean) => void; // 魔法城魔力（S229）
   combiner?: (view: { mine: Role | null; names: (string | null)[]; left: number | null; running: boolean; title: boolean }) => void; // 合體出擊報到名單與倒數（S207）
   combinerPilot?: (hud: PilotHud | null) => void; // 合體後駕駛中的 HUD（S207 第 3 段）；結束是 null

@@ -206,3 +206,12 @@ it('所有招式都能同步威力，保留斬擊角度與護盾攔截結果', (
   }
   expect(parseSpells({ sp: [packSpell('slash', a, b, [a,b], 1, [{...a,x:10}, b])] })).toEqual([]);
 });
+
+it('星陣同步施放時的個人色，保留前導零、筆畫和護盾判定', () => {
+  const { stroke } = castOf(scaled(starStroke(1, -1)));
+  const pos = { x: 0, y: 0, z: 0 };
+  const wire = packSpell('star', pos, pos, stroke, 1, 2, '#0012ab');
+  expect(parseSpells({ sp: [wire] })[0]).toMatchObject({ color: '#0012ab', block: 2, stroke: expect.any(Array) });
+  wire[wire.length - 2] = 0x1000000;
+  expect(parseSpells({ sp: [wire] })).toEqual([]);
+});

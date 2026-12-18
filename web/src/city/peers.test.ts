@@ -257,3 +257,11 @@ describe('轟炸目標點 bt', () => {
     expect(parseBarrage('x')).toEqual({});
   });
 });
+
+it('轟炸個人色限六位十六進位色碼，無效時保留原有撞點', () => {
+  const state = { m: 'walk', x: 1, z: 2, h: 0, bt: [1, 0, 1, 2] };
+  expect(parsePeer({ ...state, bc: '#00A1bb' }, 7)?.barrageColor).toBe('#00A1bb');
+  const peer = parsePeer({ ...state, bc: 'bad' }, 7);
+  expect(peer?.barrageColor).toBeUndefined();
+  expect(peer?.barrage?.n).toBe(1);
+});

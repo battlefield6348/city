@@ -3072,7 +3072,10 @@ export class CityScene {
     if (this.npc) w.nk = packNpcKaiju(this.npcWire());
     if (w.m === 'walk' && this.claw && this.claw.until > Date.now()) w.kc = [Math.round(this.claw.x * 100) / 100, Math.round(this.claw.y * 100) / 100, Math.round(this.claw.z * 100) / 100, this.claw.seq]; // 怪獸近身攻擊（S207）
     if (w.m === 'walk' && this.cbRole) w.cb = packCombiner(this.cbRole, this.cbGo); // 合體出擊報到（S207）
-    if (this.barrage) w.bt = [this.barrageSeq, ...r2v(this.barrage.at), ...r2v(this.barrage.hit)];
+    if (this.barrage) {
+      w.bt = [this.barrageSeq, ...r2v(this.barrage.at), ...r2v(this.barrage.hit)];
+      w.bc = this.barrage.color;
+    }
     const wh = this.wraiths?.wire(); // 噬光幽影：別人也看得到（2026-12-10 使用者）
     if (wh) w.wh = wh;
     if ((w.m === 'walk' || this.onBroom) && this.magicBits()) w.mg = this.magicBits(); // 騎掃帚也送（2026-12-09 使用者：騎上掃帚別人就看不到轟炸） // 魔法城：護盾、轟炸開著（S229）
@@ -12102,12 +12105,13 @@ export class CityScene {
   private mana = MANA_MAX;
   private manaUsedAt = -Infinity;
   private manaShown = '';
-  private barrage: { at: THREE.Vector3; hit: THREE.Vector3; next: number; until: number; power: number } | null = null;
+  private barrage: { color: string; at: THREE.Vector3; hit: THREE.Vector3; next: number; until: number; power: number } | null = null;
   private barrageSeq = 0;
   private starFlight = 0;
   private barrageDue = new Map<number, number>(); // 別人：累積還沒送的傷害（每 BARRAGE_FLUSH 合成一下）
   private barrageRes = new Map<number, number>(); // 居民：累積到 BARRAGE_DOWN 倒地
   private barrageFlushAt = 0;
+  private barrageSoundAt = 0;
   private barragePeerCop = new Map<string, number>(); // 別人的魔法兵：累積還沒送的傷害
   private peerBarrageAt = new Map<number, number>();
   private absorb(damage: number) {
@@ -12188,7 +12192,7 @@ export class CityScene {
       this.spellFx?.stopBarrage(-1);
       this.barrage = null;
     }
-    if (this.barrage) this.spellFx!.barrage(-1, this.magicFeet(), this.barrage.at);
+    if (this.barrage) this.spellFx!.barrage(-1, this.magicFeet(), this.barrage.at, this.barrage.color);
     if (this.barrage && now >= this.barrage.next) {
       const { power } = this.barrage;
       this.barrage.next += (1 + Math.floor((now - this.barrage.next) / BARRAGE_TICK)) * BARRAGE_TICK;
@@ -12200,7 +12204,7 @@ export class CityScene {
       const residents = this.residentTargets(), cops = this.copTargets(), guards = this.peerCopTargets();
       const at = this.barrageImpact(from, this.barrage.at, [...players, ...residents, ...cops, ...guards]);
       this.barrage.hit = at;
-      this.spellFx!.pulse(-1, from, at);
+      if (this.spellFx!.pulse(-1, from, at)) this.barrageBoom(at, now);
       // 原本每 0.3 秒的整數傷害分給三發，避免提高射速後傷害翻倍。
       const total = Math.round(BARRAGE_DAMAGE * (0.5 + power));
       const damage = Math.floor(total / 3) + (this.barrageSeq % 3 < total % 3 ? 1 : 0);
@@ -12236,16 +12240,26 @@ export class CityScene {
       if (!((p.state.magic ?? 0) & 2) || !bt || !point) continue;
       const fx = this.spellFx ??= new SpellFx(this.scene, this.glowMap);
       const feet = new THREE.Vector3(p.shown.x, this.world.groundAt(p.shown, p.state.level ?? undefined) + p.lift, p.shown.z);
-      fx.barrage(id, feet, new THREE.Vector3(...point));
+      fx.barrage(id, feet, new THREE.Vector3(...point), p.state.barrageColor);
       if (this.peerBarrageAt.get(id) === bt.n) continue;
       this.peerBarrageAt.set(id, bt.n);
-      fx.pulse(id, fx.barrageOrigin(id, bt.n), new THREE.Vector3(...(bt.pts[1] ?? point)));
+      const hit = new THREE.Vector3(...(bt.pts[1] ?? point));
+      if (fx.pulse(id, fx.barrageOrigin(id, bt.n), hit)) this.barrageBoom(hit, now);
     }
     for (const id of this.peerBarrageAt.keys()) if (!((this.peers.get(id)?.state.magic ?? 0) & 2)) {
       this.spellFx?.stopBarrage(id);
       this.peerBarrageAt.delete(id);
     }
     this.emitMana();
+  }
+
+  private barrageBoom(at: THREE.Vector3, now: number) {
+    if (now < this.barrageSoundAt) return;
+    const gain = Math.max(0, 1 - this.eye.distanceTo(at) / 20);
+    if (gain < 0.05) return;
+    this.barrageSoundAt = now + 0.35;
+    playSpellSound('blast', 0.55 * gain);
+    this.shake = Math.max(this.shake, SHAKE * 0.42 * gain * gain);
   }
 
   private barrageImpact(from: THREE.Vector3, target: THREE.Vector3, bodies: THREE.Vector3Like[]) {
@@ -12445,7 +12459,8 @@ export class CityScene {
     if (ball && this.events.element?.({
       kind, from, to: block?.at ?? end, power: spell.power, block: block ? (block.owner < 0 ? 1 : 2) : 0
     })) return;
-    this.mySpells.push(packSpell(spell.kind, from, block?.at ?? end, spell.stroke, spell.power, block ? (block.owner < 0 ? 1 : 2) : 0));
+    const color = kind === 'star' ? this.events.starColor?.() ?? SPELLS.star.color : SPELLS[kind].color;
+    this.mySpells.push(packSpell(kind, from, block?.at ?? end, spell.stroke, spell.power, block ? (block.owner < 0 ? 1 : 2) : 0, color));
     if (kind === 'star') {
       const flight = ++this.starFlight;
       const at = block?.at ?? end;
@@ -12454,9 +12469,9 @@ export class CityScene {
         if ((block && block.owner < 0) || flight !== this.starFlight || this.dead !== null) return;
         const now = performance.now() / 1000;
         fx.stopBarrage(-1);
-        this.barrage = { at, hit: at, power: spell.power, next: now, until: now + BARRAGE_SECONDS };
+        this.barrage = { color, at, hit: at, power: spell.power, next: now, until: now + BARRAGE_SECONDS };
         playSpellSound('star', this.spellGain(at));
-      }, SPELLS.star.color, spellSize(kind, spell.power) / 2);
+      }, color, spellSize(kind, spell.power) / 2);
     }
     // 別人的護盾：在護盾上照常生效、打擊照送（他那邊擋下、照傷害扣魔力）；自己的只彈小盾
     if (block) return fx.cast(spell.kind, spell.stroke, from, block.at, () => {
@@ -12957,7 +12972,7 @@ export class CityScene {
     if (s.kind === 'star') return fx.cast('star', s.stroke, s.from, at, () => {
       if (s.block) fx.ward(at, dir, 0.16);
       if (s.block !== 1) playSpellSound('star', this.spellGain(at));
-    }, SPELLS.star.color, spellSize('star', s.power) / 2);
+    }, s.color ?? SPELLS.star.color, spellSize('star', s.power) / 2);
     const block = s.block === undefined && this.shieldHit(s.from, at);
     if (block) return fx.cast(s.kind, s.stroke, s.from, block.at, () => fx.ward(block.at, block.dir, 0.16), SPELLS[s.kind].color, s.kind === 'tap' ? SPELLS.tap.size : spellSize(s.kind, s.power) / 2, this.growOf(s.kind, s.power, at));
     fx.cast(s.kind, s.stroke, s.from, s.to, () => {

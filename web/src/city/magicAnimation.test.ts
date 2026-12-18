@@ -149,3 +149,19 @@ it('短光束沿射線取最近的遮擋物與護盾，沒遮擋才落在原目�
   city.missileWall.mockReturnValue(null);
   expect(city.barrageImpact(from, target, [])).toEqual(target);
 });
+
+it('集火爆音與震動共用間隔，遠處不震，近處不蓋掉更大的震動', () => {
+  const city = Object.assign(Object.create(CityScene.prototype) as {
+    barrageBoom(at: THREE.Vector3, now: number): void;
+  }, { eye: new THREE.Vector3(), shake: 0, barrageSoundAt: 0 });
+  city.barrageBoom(new THREE.Vector3(0, 0, 21), 1);
+  expect(city.shake).toBe(0);
+  city.barrageBoom(city.eye, 1);
+  expect(city.shake).toBeGreaterThan(0);
+  city.shake = 0;
+  city.barrageBoom(city.eye, 1.1);
+  expect(city.shake).toBe(0);
+  city.shake = 0.1;
+  city.barrageBoom(city.eye, 1.4);
+  expect(city.shake).toBe(0.1);
+});

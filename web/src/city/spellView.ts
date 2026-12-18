@@ -219,22 +219,47 @@ function barrageGeometry() {
   return mergeGeometries(parts);
 }
 
+// 衝擊環與向外迸射的尖焰合併繪製，整輪只改縮放與透明度。
+function blastGeometry() {
+  const parts: THREE.BufferGeometry[] = [
+    new THREE.TorusGeometry(1, 0.014, 4, 56).rotateX(Math.PI / 2),
+    new THREE.TorusGeometry(0.84, 0.007, 4, 48).rotateX(Math.PI / 2 - 0.15),
+  ];
+  for (let i = 0; i < 23; i++) {
+    const length = 0.4 + (i * 7 % 11) * 0.07;
+    const spike = new THREE.ConeGeometry(i % 3 ? 0.025 : 0.06, length, 4)
+      .translate(0, length / 2 + 0.08, 0).rotateZ(0.18 + (i * 5 % 13) * 0.12).rotateY(i * 2.4);
+    parts.push(spike);
+  }
+  return mergeGeometries(parts);
+}
+
 /** 飛出去的魔法：發光形狀、光尾、星星分裂、定身光環、命中閃光。只有畫面。 */
 export class SpellFx {
+  private blastGeo?: THREE.BufferGeometry;
   private barrageGeo?: THREE.BufferGeometry;
-  private barrageMat = new THREE.MeshBasicMaterial({ color: 0xd9acff, transparent: true, depthWrite: false, blending: THREE.AdditiveBlending });
   private pulseGeo = new THREE.CylinderGeometry(0.018, 0.035, 1, 8, 1, true).rotateX(Math.PI / 2).translate(0, 0, 0.5);
-  private barrages = new Map<number, { mesh: THREE.Mesh; beam: THREE.Mesh; off: number; until: number }>();
+  private barrages = new Map<number, { mesh: THREE.Mesh; beam: THREE.Mesh; blast: THREE.Mesh<THREE.BufferGeometry, THREE.MeshBasicMaterial>; burstAt: number; mat: THREE.MeshBasicMaterial; color: string; off: number; until: number }>();
 
-  barrage(owner: number, feet: THREE.Vector3, target: THREE.Vector3) {
+  barrage(owner: number, feet: THREE.Vector3, target: THREE.Vector3, color = SPELLS.star.color) {
     let b = this.barrages.get(owner);
     if (!b) {
-      const mesh = new THREE.Mesh(this.barrageGeo ??= barrageGeometry(), this.barrageMat);
-      const beam = new THREE.Mesh(this.pulseGeo, this.barrageMat);
+      // 每組陣與短光束共用一份材質，避免不同玩家互相染色。一般混色也能顯示黑色。
+      const mat = new THREE.MeshBasicMaterial({ color, transparent: true, depthWrite: false });
+      const mesh = new THREE.Mesh(this.barrageGeo ??= barrageGeometry(), mat);
+      const beam = new THREE.Mesh(this.pulseGeo, mat);
       beam.visible = false;
-      this.scene.add(mesh, beam);
-      b = { mesh, beam, off: 0, until: performance.now() / 1000 + BARRAGE_SECONDS };
+      const blast = new THREE.Mesh(this.blastGeo ??= blastGeometry(), new THREE.MeshBasicMaterial({
+        color: 0xffad48, transparent: true, blending: THREE.AdditiveBlending, depthWrite: false,
+      }));
+      blast.visible = false;
+      this.scene.add(mesh, beam, blast);
+      b = { mesh, beam, blast, burstAt: -Infinity, mat, color, off: 0, until: performance.now() / 1000 + BARRAGE_SECONDS };
       this.barrages.set(owner, b);
+    }
+    if (b.color !== color) {
+      b.color = color;
+      b.mat.color.set(color);
     }
     b.mesh.position.copy(feet);
     b.mesh.rotation.y = Math.atan2(target.x - feet.x, target.z - feet.z);
@@ -250,10 +275,30 @@ export class SpellFx {
     b.beam.lookAt(hit);
     b.beam.scale.z = from.distanceTo(hit);
     b.beam.visible = true;
-    b.off = performance.now() / 1000 + 0.045;
-    this.spark(hit, '#ffe5af', 3, 0.1, { life: 0.09, size: 0.7, grow: 1 });
-    this.spark(hit, '#ff9638', 24, 6, { life: 0.22, gravity: 12, size: 0.18, grow: 0.3, spread: 0.12 });
-    this.spark(hit, '#b968ff', 14, 3, { life: 0.16, grow: 1.8, size: 0.26, spread: 0.18 });
+    const now = performance.now() / 1000;
+    b.off = now + 0.045;
+    // 多人集火同一處時共用重爆，保留每道光束，避免爆心整片過曝。
+    if (owner !== -1) for (const other of this.barrages.values()) {
+      const age = now - other.burstAt;
+      if (other === b || age >= 0.38 || other.blast.position.distanceToSquared(hit) > 1) continue;
+      if (age >= 0.08) this.spark(hit, b.color, 5, 6, { life: 0.14, size: 0.18 });
+      return false;
+    }
+    this.spark(hit, '#fff4cb', 3, 0.6, { life: 0.095, size: 1.55, grow: 0.5 });
+    this.spark(hit, '#ff7928', 22, 9, { life: 0.28, gravity: 18, size: 0.25, grow: 0.12, spread: 0.15 });
+    this.spark(hit, b.color, 10, 4, { life: 0.18, grow: 2, size: 0.44, spread: 0.18 });
+    // 每發都有爆心，重爆分開播放，避免十道衝擊波疊在一起。
+    if (now - b.burstAt < 0.38) return false;
+    b.burstAt = now;
+    b.blast.position.copy(hit);
+    b.blast.position.y += 0.06;
+    b.blast.rotation.y = Math.random() * Math.PI * 2;
+    b.blast.scale.setScalar(0.45);
+    b.blast.material.opacity = 1;
+    b.blast.visible = true;
+    this.spark(hit, '#ff5114', 20, 4, { life: 0.34, size: 0.85, grow: 1.6, spread: 0.25, alpha: 0.8 });
+    this.spark(hit, '#44273c', 10, 2.8, { dark: true, life: 0.62, rise: 1.8, size: 0.55, grow: 3, alpha: 0.48 });
+    return true;
   }
 
   stopBarrage(owner: number) {
@@ -261,6 +306,9 @@ export class SpellFx {
     if (!b) return;
     b.mesh.removeFromParent();
     b.beam.removeFromParent();
+    b.blast.removeFromParent();
+    b.blast.material.dispose();
+    b.mat.dispose();
     this.barrages.delete(owner);
   }
 
@@ -679,8 +727,15 @@ export class SpellFx {
     }
     if (this.barrages.size) {
       const now = performance.now() / 1000;
-      this.barrageMat.opacity = 0.84 + 0.16 * Math.sin(now * 14);
+      const opacity = 0.84 + 0.16 * Math.sin(now * 14);
       for (const [owner, b] of this.barrages) {
+        if (b.blast.visible) {
+          const t = Math.min(1, (now - b.burstAt) / 0.34);
+          b.blast.scale.setScalar(0.45 + 2.2 * t * (2 - t));
+          b.blast.material.opacity = (1 - t) ** 2;
+          b.blast.visible = t < 1;
+        }
+        b.mat.opacity = opacity;
         if (now >= b.until) this.stopBarrage(owner);
         else if (now >= b.off) b.beam.visible = false;
       }
@@ -854,9 +909,9 @@ export class SpellFx {
 
   dispose() {
     for (const id of this.barrages.keys()) this.stopBarrage(id);
+    this.blastGeo?.dispose();
     this.barrageGeo?.dispose();
     this.pulseGeo.dispose();
-    this.barrageMat.dispose();
     for (const w of this.wards) this.drop(w.obj);
     for (const p of this.pixels) (p.obj.removeFromParent(), p.obj.geometry.dispose());
     this.pixels = [];
