@@ -2077,6 +2077,7 @@ export class CityScene {
   private fwMinute: number | null = null; // 上一格的遊戲分鐘（聲音事件照兩格之間跨過的算）
   private nextSeasonCheck = 0;
   private layout: CityLayout | null = null;
+  private streetDecor: ReturnType<typeof decorSpots> = [];
   private hemi = new THREE.HemisphereLight();
   // 地下車庫展廳的補光（S222，2026-12-01 使用者：要更亮）：一開始就加進場景、平常強度 0（燈的數量不變，進出展廳不用重編材質），在展廳裡才打開，車照得亮
   private hallLight = new THREE.AmbientLight('#fff6ea', 0);
@@ -2624,7 +2625,7 @@ export class CityScene {
     this.renderer = new THREE.WebGLRenderer({ antialias: false, alpha: true, stencil: true }); // stencil：合體出擊口在地面挖洞（S207）
     this.renderer.setClearAlpha(1);
     this.renderer.domElement.style.position = 'relative'; // 定位元素才照 DOM 順序疊在電視疊層上面
-    this.renderer.setPixelRatio(Math.min(window.devicePixelRatio, QUALITY_PIXEL[cityRuntime.quality]));
+    this.updatePixelRatio();
     // 正式版不逐個檢查著色器編譯錯誤：這個檢查每個材質第一次用時都要同步等編譯完成（getShaderInfoLog），載入時有幾十種材質，量到約佔載入的三成；
     // 關掉後瀏覽器可以平行編譯。開發時留著（寫錯著色器才看得到錯誤）
     // （取捨：關掉後著色器編譯失敗不會有 console 錯誤，只看到東西消失或變黑；要查就暫時改成 true）
@@ -3959,6 +3960,7 @@ export class CityScene {
     const retained = PLAY && nextHome && nextHome.center.x === this.worldGeometry.home?.center.x && nextHome.center.z === this.worldGeometry.home?.center.z ? this.homeView?.arcades : undefined;
     retained?.detach();
     this.clearCity(!!retained);
+    this.streetDecor = decorSpots(layout);
     this.resetWorld(layout);
     const unders = underpassesFor(layout);
 
@@ -4033,7 +4035,7 @@ export class CityScene {
       this.sprayHeld = false;
     }
     this.addStreets(layout);
-    if (this.decorKit && !cityRuntime.theme.neon) this.addTrees(this.decorKit, layout); // AI 城畫全息樹（cyberpunkModel.ts）
+    if (this.decorKit && !cityRuntime.theme.neon) this.addTrees(this.decorKit); // AI 城畫全息樹（cyberpunkModel.ts）
     if (this.carKit) this.addCars(this.carKit, layout);
     this.buildCityBuildings(layout);
 
@@ -4264,7 +4266,7 @@ export class CityScene {
     }
     this.rebakePixel(); // 佈局與城外地形使用同一份新世界。
     this.weatherFx.setLeafSources([
-      ...decorSpots(layout).filter(p => p.kind !== 'planter' && !cityRuntime.theme.neon).map(p => ({ x: p.x, z: p.z, ground: PLATE_TOP, height: p.kind === 'tree-large' ? 1.5 : 0.85, radius: 0.25 })),
+      ...this.streetDecor.filter(p => p.kind !== 'planter' && !cityRuntime.theme.neon).map(p => ({ x: p.x, z: p.z, ground: PLATE_TOP, height: p.kind === 'tree-large' ? 1.5 : 0.85, radius: 0.25 })),
       ...suburbs.plazas.flatMap(plaza => ((plaza.decor.churchTrees ?? []) as Point[]).map(p => ({ x: p.x, z: p.z, ground: plaza.y, height: 2.5, radius: 0.7 })))
     ]);
     this.placeShotProps(layout);
@@ -11484,7 +11486,7 @@ export class CityScene {
     this.shotProps = [
       ...layout.signals.map((p) => ({ box: box(p.x, p.z, POLE_HIT.r), top: POLE_HIT.signal, kind: 'metal' as const })),
       ...lampPosts(layout).map((l) => ({ box: box(l.x, l.z, POLE_HIT.r), top: POLE_HIT.lamp, kind: 'metal' as const })),
-      ...decorSpots(layout).map((d) =>
+      ...this.streetDecor.map((d) =>
         d.kind === 'planter'
           ? { box: box(d.x, d.z, PLANTER_HIT.r), top: PLANTER_HIT.top, kind: 'concrete' as const }
           : { box: box(d.x, d.z, TREE_HIT.r), top: TREE_HIT.top, kind: 'tree' as const }
@@ -12261,7 +12263,7 @@ export class CityScene {
     const target = () => { const t = pos(); return t && { x: t.x + ox, y: t.y + oy, z: t.z + oz }; };
     const a = from.clone().add(new THREE.Vector3((Math.random() - 0.5) * 0.3, 0.45 + Math.random() * 0.3, (Math.random() - 0.5) * 0.3));
     const step = (p: { x: number; y: number; z: number }, q: { x: number; y: number; z: number }) => {
-      const block = this.shieldHit(new THREE.Vector3(p.x, p.y, p.z), new THREE.Vector3(q.x, q.y, q.z));
+      const block = this.shieldHit(p, q);
       if (!block) return null;
       this.spellFx?.ward(block.at, block.dir);
       // 擋在別人的護盾上：照樣算打他（他那邊照傷害扣魔力）
@@ -12273,24 +12275,26 @@ export class CityScene {
 
   // 一發攻擊（from 飛到 to）會不會先撞上誰的護盾（自己或別人的）：回攔截點與子彈方向，沒有回 null
   // owner：誰的護盾（−1 是自己）——別人的護盾擋下的照樣要把打擊送給他，他那邊才扣魔力
-  private shieldHit(from: THREE.Vector3, to: THREE.Vector3): { at: THREE.Vector3; dir: THREE.Vector3; owner: number } | null {
+  private shieldHit(from: THREE.Vector3Like, to: THREE.Vector3Like): { at: THREE.Vector3; dir: THREE.Vector3; owner: number } | null {
+    if (!this.shield && !this.peerShields.size) return null;
     const now = performance.now() / 1000;
-    const bubbles: { c: THREE.Vector3; r: number; owner: number }[] = [];
-    if (this.shielded() && this.mode === 'walk') bubbles.push({ c: this.shield!.follow(), r: this.shield!.r, owner: -1 });
+    let best: { at: THREE.Vector3; dir: THREE.Vector3; owner: number } | null = null;
+    let nearest = Infinity;
+    const check = (c: THREE.Vector3, r: number, owner: number) => {
+      const e = shieldEntry(from, to, { x: c.x, y: c.y + SHIELD_CENTER_Y, z: c.z }, r);
+      if (!e) return;
+      const d = (e.x - from.x) ** 2 + (e.y - from.y) ** 2 + (e.z - from.z) ** 2;
+      if (d >= nearest) return;
+      nearest = d;
+      best = { at: new THREE.Vector3().copy(e), dir: new THREE.Vector3().subVectors(to, from).normalize(), owner };
+    };
+    if (this.shielded() && this.mode === 'walk') check(this.shield!.follow(), this.shield!.r, -1);
     for (const [id, s] of this.peerShields) {
       if (now >= s.until) { this.peerShields.delete(id); continue; }
       const c = s.follow();
-      if (c) bubbles.push({ c, r: s.r, owner: id });
+      if (c) check(c, s.r, id);
     }
-    let best: { at: THREE.Vector3; d: number; owner: number } | null = null;
-    for (const b of bubbles) {
-      const e = shieldEntry(from, to, { x: b.c.x, y: b.c.y + SHIELD_CENTER_Y, z: b.c.z }, b.r);
-      if (!e) continue;
-      const at = new THREE.Vector3(e.x, e.y, e.z);
-      const d = from.distanceTo(at);
-      if (!best || d < best.d) best = { at, d, owner: b.owner };
-    }
-    return best && { at: best.at, dir: to.clone().sub(from).normalize(), owner: best.owner };
+    return best;
   }
 
   private syncPeerShield(from: number, r: number) {
@@ -12475,9 +12479,15 @@ export class CityScene {
         if (origins.length) fx.spark(at, color, origins.length * 8, 0.55, { origins, gravity: 0.4, spread: 0.35, dark: true, size: 0.18, life: 3.6 });
       };
       const near = (p: Point) => Math.hypot(p.x - at.x, p.z - at.z) <= r;
-      debris(this.ruinTargets().filter(({ b }) => near(b) && !this.collapses.has(b.key))
-        .map(({ b }) => new THREE.Vector3(b.x, PLATE_TOP + b.builtFloors * FLOOR_HEIGHT / 2, b.z)), '#c3adc7');
-      if (this.layout) debris(decorSpots(this.layout).filter(near)
+      const buildings: THREE.Vector3[] = [];
+      const collect = (b: Building) => {
+        if (b.builtFloors > 0 && near(b) && !this.collapses.has(b.key))
+          buildings.push(new THREE.Vector3(b.x, PLATE_TOP + b.builtFloors * FLOOR_HEIGHT / 2, b.z));
+      };
+      this.layout?.buildings.forEach(collect);
+      for (const { b } of this.castle) collect(b);
+      debris(buildings, '#c3adc7');
+      if (this.layout) debris(this.streetDecor.filter(near)
         .map(p => new THREE.Vector3(p.x, PLATE_TOP + 0.5, p.z)), '#6b9e69');
     }
     fx.pixel(hole ? 'blackHole' : 'tornado', at, Math.min(12, r), false, (sprite, dt, remaining) => {
@@ -12778,7 +12788,7 @@ export class CityScene {
     this.moveTrees = applyTreeRuin(this.treeMeshes, this.ruinMarks);
     this.magic?.applyMarks(this.ruinMarks);
     // 倒掉的樹不擋路（方框中心就是樹的位置）
-    const down = decorSpots(this.layout).filter((s) => this.ruinMarks.some((m) => fells(m, s.x, s.z)));
+    const down = this.streetDecor.filter((s) => this.ruinMarks.some((m) => fells(m, s.x, s.z)));
     const clear = (boxes: Box[]) => (down.length ? boxes.filter((x) => !down.some((s) => Math.abs((x.minX + x.maxX) / 2 - s.x) < 0.01 && Math.abs((x.minZ + x.maxZ) / 2 - s.z) < 0.01)) : boxes);
     this.worldGeometry.propBoxes = clear(this.propBase.prop);
     this.worldGeometry.driveBoxes = clear(this.propBase.drive);
@@ -12875,7 +12885,7 @@ export class CityScene {
     const residents = this.residentTargets().filter((t) => swept(t, 0.45)).map((t) => t.id);
     const cops = this.copTargets().filter((t) => swept(t, 0.45)).map((t) => t.id);
     const dir = Math.atan2(d1.x - d0.x, d1.z - d0.z); // 樹、切得很平的樓往刀劃的方向倒
-    const trees = this.layout ? decorSpots(this.layout).filter((t) => t.kind !== 'planter' && swept({ x: t.x, y: PLATE_TOP + 0.15, z: t.z }, 1.6)).slice(0, 60) : [];
+    const trees = this.layout ? this.streetDecor.filter((t) => t.kind !== 'planter' && swept({ x: t.x, y: PLATE_TOP + 0.15, z: t.z }, 1.6)).slice(0, 60) : [];
     const damage = Math.round(45 + 45 * power);
     this.mySpells.push(packSpell('slash', from, end, stroke, power, [d0, d1]));
     const fx = (this.spellFx ??= new SpellFx(this.scene, this.glowMap));
@@ -12937,7 +12947,7 @@ export class CityScene {
       fx.slash(eye, d0, d1, far);
       return fx.cast('slash', s.stroke, s.from, at, () => this.spellVisual('slash', at, s.power), SPELLS.slash.color, Math.min(20, Math.max(0.4, far * Math.tan(d0.angleTo(d1) / 2))));
     }
-    const block = s.block === undefined && this.shieldHit(new THREE.Vector3(s.from.x, s.from.y, s.from.z), at);
+    const block = s.block === undefined && this.shieldHit(s.from, at);
     if (block) return fx.cast(s.kind, s.stroke, s.from, block.at, () => fx.ward(block.at, block.dir, 0.16), SPELLS[s.kind].color, s.kind === 'tap' ? SPELLS.tap.size : spellSize(s.kind, s.power) / 2, this.growOf(s.kind, s.power, at));
     fx.cast(s.kind, s.stroke, s.from, s.to, () => {
       if (s.block) fx.ward(at, dir, 0.16);
@@ -25694,9 +25704,9 @@ export class CityScene {
   }
 
   // 街景裝飾：是環境不是單，用 addDecor 畫、不進 layers（點不到、篩選不變淡、行走不擋路）
-  private addTrees(kit: DecorKit, layout: CityLayout) {
+  private addTrees(kit: DecorKit) {
     const byKind = new Map<DecorKind, Decor[]>();
-    for (const s of decorSpots(layout)) {
+    for (const s of this.streetDecor) {
       const scale = (cityRuntime.theme.decor ?? DECOR_MODELS)[s.kind].scale;
       const arr = byKind.get(s.kind) ?? [];
       arr.push({ x: s.x, y: PLATE_TOP, z: s.z, ry: s.rotY, sx: scale, sy: scale, sz: scale });
@@ -28679,11 +28689,33 @@ export class CityScene {
   // 使用者自己選過畫質、跑效能基準、分頁在背景、城市暫停（搭機）時不管
   private slowSecs = 0;
   private walkSince = 0;
+  private reducedResolution = false;
+  private resolutionSamples = 0;
+
+  // 魔法城持續掉幀時暫降 3D 解析度，恢復門檻拉開，避免反覆調整畫布。
+  private adjustMagicResolution(counting: boolean) {
+    const sustained = this.reducedResolution ? this.fps >= 45 : this.fps < 30;
+    this.resolutionSamples = counting && sustained ? this.resolutionSamples + 1 : 0;
+    if (counting && this.resolutionSamples < (this.reducedResolution ? 12 : 4)) return;
+    if (!counting && !this.reducedResolution) return;
+    this.resolutionSamples = 0;
+    this.reducedResolution = !this.reducedResolution;
+    this.updatePixelRatio();
+  }
+
+  private updatePixelRatio() {
+    const normal = Math.min(window.devicePixelRatio, QUALITY_PIXEL[cityRuntime.quality]);
+    const ratio = this.reducedResolution ? Math.min(1, normal * 0.8) : normal;
+    if (ratio !== this.renderer.getPixelRatio()) this.renderer.setPixelRatio(ratio);
+  }
+
   private watchSlow(now: number) {
     const walking = this.mode === 'walk' && !this.suspended && !this.bench && document.visibilityState === 'visible';
     if (!walking) this.walkSince = 0;
     else if (!this.walkSince) this.walkSince = now;
-    this.slowSecs = slowStep(this.slowSecs, this.fps, walking && now - this.walkSince > SLOW_SETTLE && !qualityManual());
+    const counting = walking && now - this.walkSince > SLOW_SETTLE && !qualityManual();
+    if (cityRuntime.theme.castle) this.adjustMagicResolution(counting && !this.pixelOn && !this.liveRetro);
+    this.slowSecs = slowStep(this.slowSecs, this.fps, counting);
     if (this.slowSecs < SLOW_SECONDS) return;
     this.slowSecs = 0;
     const next = lowerQuality(cityRuntime.quality);
@@ -28691,7 +28723,7 @@ export class CityScene {
     applyLiveQuality(next);
     saveQuality(next);
     // 能當場換的先換：像素倍率、泛光、地面倒影；局部光數量烤在著色器裡，重新整理後才少
-    this.renderer.setPixelRatio(Math.min(window.devicePixelRatio, QUALITY_PIXEL[next]));
+    this.updatePixelRatio();
     this.events.qualityDrop?.(next);
   }
 }

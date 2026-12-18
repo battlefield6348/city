@@ -836,3 +836,5 @@
 - S251 stepActorMixer 在魔法城跳過零秒動畫取樣，換動作清除累積時間。flyerSeen 使用前幀鏡頭並留邊界，2D 與 Retro 不用它剔除角色動畫。
 
 - S251 ruinIndex 只對本次建城有效，換圖層時清掉。斬擊上下半部共用幾何，由下半部釋放一次，各自釋放實例緩衝區。
+
+- S251 星光轟炸逐枚判定，光尾矩陣由 SpellFx.updateBeams 合批。streetDecor 每次建城重算。魔法城 3D 自動解析度連續 4 秒低於 30 FPS 降低，連續 12 秒達 45 FPS 恢復。

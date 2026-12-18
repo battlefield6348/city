@@ -97,3 +97,5 @@ Vue 3 前端（Vite + TypeScript + naive-ui + pinia + vue-router）。結構與�
 - S251 遠端角色動畫降頻測試可跑 `npm test -- src/city/magicAnimation.test.ts`。
 
 - S251 破壞、復原、斬擊資源釋放可跑 `npm test -- src/city/ruinModel.test.ts`。
+
+- S251 魔法城多人法術測試涵蓋 spellView、magicAnimation 和 spells/blackHole。

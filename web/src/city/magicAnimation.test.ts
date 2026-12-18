@@ -14,6 +14,7 @@ function fixture() {
   setCityTheme(CITY_THEMES.magic);
   return Object.assign(Object.create(CityScene.prototype) as {
     stepActorMixer(rig: ReturnType<typeof actor>, dt: number, changed: boolean, id: number, seen?: boolean): void;
+    watchSlow(now: number): void;
     flyerSeen(): (x: number, y: number, z: number) => boolean;
   }, {
     scene: new THREE.Scene(), camera: new THREE.PerspectiveCamera(70, 1, 0.1, 200),
@@ -57,4 +58,47 @@ it('鏡頭背後略過骨架運算，轉身立即補回，換動作不繼承舊�
   tick(true);
   expect(peer.mixer.update).toHaveBeenCalledTimes(2);
   expect(peer.mixer.update).toHaveBeenLastCalledWith(0.05);
+});
+
+it('星光轟炸只命中最近的有效護盾，過期的清除', () => {
+  const shield = (x: number, until = Infinity) => ({ until, r: 1, follow: () => new THREE.Vector3(x, 0, 0) });
+  const city = Object.assign(Object.create(CityScene.prototype) as {
+    shieldHit(a: THREE.Vector3Like, b: THREE.Vector3Like): { owner: number } | null;
+  }, { peerShields: new Map([[1, shield(7)], [2, shield(4)], [3, shield(2, -1)]]) });
+  const at = (x: number) => ({ x, y: 0.35, z: 0 });
+  expect(city.shieldHit(at(0), at(10))?.owner).toBe(2);
+  expect(city.peerShields.has(3)).toBe(false);
+  city.peerShields.clear();
+  expect(city.shieldHit(at(0), at(10))).toBeNull();
+});
+
+it('魔法城短暫掉幀不降解析度，持續低幀率才降，穩定後恢復並尊重手動設定', () => {
+  const city = Object.assign(fixture(), {
+    walkSince: 1, slowSecs: 0, fps: 25, resolutionSamples: 0, reducedResolution: false,
+    renderer: { getPixelRatio: () => ratio, setPixelRatio: (value: number) => { ratio = value; } }
+  });
+  let ratio = 1, manual = false;
+  vi.stubGlobal('window', { devicePixelRatio: 1 });
+  vi.stubGlobal('document', { visibilityState: 'visible' });
+  vi.stubGlobal('localStorage', { getItem: () => manual ? '1' : null });
+  let now = 20000;
+  const samples = (fps: number, n: number) => {
+    city.fps = fps;
+    for (let i = 0; i < n; i++) city.watchSlow(now += 1000);
+  };
+  try {
+    samples(25, 3);
+    expect(ratio).toBe(1);
+    samples(25, 1);
+    expect(ratio).toBe(0.8);
+    samples(50, 11);
+    expect(ratio).toBe(0.8);
+    samples(50, 1);
+    expect(ratio).toBe(1);
+    manual = true;
+    samples(15, 20);
+    expect(ratio).toBe(1);
+  } finally {
+    vi.unstubAllGlobals();
+  }
 });

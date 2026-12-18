@@ -186,7 +186,7 @@ export type PixelName = keyof typeof pixelFx.sheets;
 interface Pixel { obj: THREE.Sprite; name: PixelName; age: number; step?: (at: THREE.Vector3, dt: number, remaining: number) => void }
 const PIXEL_URL = `${import.meta.env.BASE_URL}textures/pixelfx/`;
 
-interface Beam { obj: THREE.Mesh; age: number }
+interface Beam { matrix: THREE.Matrix4; age: number }
 const BEAM_SECONDS = 0.22; // 轟炸光束留多久
 // 轟炸飛彈（2026-12-09 使用者：像飛彈會轉彎、有飛行時間、打中有反饋）：先往旁邊甩出去再追，越飛轉得越急
 interface Missile { pos: V3; vel: V3; age: number; target: () => V3 | null; step: (a: V3, b: V3) => V3 | null; hit: (at: V3) => void }
@@ -220,6 +220,12 @@ export class SpellFx {
   private wards: Ward[] = [];
   private auras: Aura[] = [];
   private beams: Beam[] = [];
+  private beamCount = 0;
+  private beamMesh?: THREE.InstancedMesh;
+  private beamMatrix = new THREE.Matrix4();
+  private beamFrom = new THREE.Vector3();
+  private beamTo = new THREE.Vector3();
+  private beamScale = new THREE.Vector3();
   private missiles: Missile[] = [];
   private pixels: Pixel[] = [];
   private slashes: Pillar[] = [];
@@ -448,6 +454,8 @@ export class SpellFx {
           gl_FragColor = vec4(mix(tint, vec3(1.), rim), glow * (1. - smoothstep(.58, 1., progress)));
         }`
     })) : new THREE.Mesh(this.shockGeo, new THREE.MeshBasicMaterial({ color, transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, side: THREE.DoubleSide }));
+    // 加法混色不依賴前後面順序，雙面一次畫完。
+    obj.material.forceSinglePass = true;
     obj.position.set(at.x, at.y + (sphere ? SHIELD_CENTER_Y : 0.05), at.z);
     obj.scale.setScalar(0.1);
     obj.renderOrder = 2;
@@ -542,22 +550,54 @@ export class SpellFx {
     for (const a of this.auras) if (a.follow === follow) a.life = Math.min(a.life, a.age + AURA_FADE);
   }
 
-  /** 轟炸的一道光束（S229 星星）：從 from 直直連到 to，閃一下變細消失；共用幾何材質（每秒幾十道）。 */
   /** 轟炸飛彈：從 from 甩出去再追 target；step(上一點, 這一點) 回攔截點就停在那（護盾），到了呼叫 hit 並噴火花。 */
   missile(from: V3, target: () => V3 | null, hit: (at: V3) => void, step: (a: V3, b: V3) => V3 | null) {
     const a = Math.random() * Math.PI * 2;
     this.missiles.push({ pos: { ...from }, vel: { x: Math.cos(a) * 5, y: 2 + Math.random() * 3, z: Math.sin(a) * 5 }, age: 0, target, step, hit });
   }
 
+  // 每枚飛彈每幀一段，所有光尾共用一個繪圖批次。
   beam(from: V3, to: V3) {
-    const len = Math.hypot(to.x - from.x, to.y - from.y, to.z - from.z);
+    const a = this.beamFrom.copy(from), b = this.beamTo.copy(to);
+    const len = a.distanceTo(b);
     if (len < 0.05) return;
-    const obj = new THREE.Mesh(this.beamGeo, this.beamMat);
-    obj.position.set(from.x, from.y, from.z);
-    obj.lookAt(to.x, to.y, to.z);
-    obj.scale.set(0.03, 0.03, len);
-    this.scene.add(obj);
-    this.beams.push({ obj, age: 0 });
+    const beam = this.beams[this.beamCount++] ??= { matrix: new THREE.Matrix4(), age: 0 };
+    beam.age = 0;
+    beam.matrix.lookAt(b, a, THREE.Object3D.DEFAULT_UP).setPosition(a).scale(this.beamScale.set(1, 1, len));
+  }
+
+  private updateBeams(dt: number) {
+    if (!this.beamCount) return;
+    if (!this.beamMesh || this.beamCount > this.beamMesh.instanceMatrix.count) {
+      this.beamMesh?.removeFromParent();
+      this.beamMesh?.dispose();
+      const capacity = THREE.MathUtils.ceilPowerOfTwo(Math.max(128, this.beamCount));
+      this.beamMesh = new THREE.InstancedMesh(this.beamGeo, this.beamMat, capacity);
+      this.beamMesh.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
+      this.beamMesh.frustumCulled = false;
+      this.scene.add(this.beamMesh);
+    }
+    const mesh = this.beamMesh;
+    let i = 0;
+    while (i < this.beamCount) {
+      const beam = this.beams[i]!;
+      beam.age += dt;
+      if (beam.age >= BEAM_SECONDS) {
+        // 尾端補位，過期的矩陣留下給下一段重用。
+        this.beams[i] = this.beams[--this.beamCount]!;
+        this.beams[this.beamCount] = beam;
+        continue;
+      }
+      const w = Math.max(0.001, 0.03 * (1 - beam.age / BEAM_SECONDS));
+      mesh.setMatrixAt(i++, this.beamMatrix.copy(beam.matrix).scale(this.beamScale.set(w, w, 1)));
+    }
+    mesh.count = this.beamCount;
+    mesh.visible = mesh.count > 0;
+    if (mesh.visible) {
+      mesh.instanceMatrix.clearUpdateRanges();
+      mesh.instanceMatrix.addUpdateRange(0, mesh.count * 16);
+      mesh.instanceMatrix.needsUpdate = true;
+    }
   }
 
   /** 擋下一發：在 at 彈出一面小盾、盾面朝攻擊來的方向（dir 是子彈飛的方向），噴一點火花。 */
@@ -731,14 +771,7 @@ export class SpellFx {
       p.obj.geometry.dispose();
       return false;
     });
-    this.beams = this.beams.filter((b) => {
-      b.age += dt;
-      const w = 0.03 * Math.max(0, 1 - b.age / BEAM_SECONDS);
-      b.obj.scale.x = b.obj.scale.y = Math.max(0.001, w);
-      if (b.age < BEAM_SECONDS) return true;
-      b.obj.removeFromParent();
-      return false;
-    });
+    this.updateBeams(dt);
     this.wards = this.wards.filter((w) => {
       w.age += dt;
       const t = w.age / WARD_SECONDS;
@@ -817,7 +850,10 @@ export class SpellFx {
 
   dispose() {
     for (const w of this.wards) this.drop(w.obj);
-    for (const b of this.beams) b.obj.removeFromParent();
+    this.beamMesh?.removeFromParent();
+    this.beamMesh?.dispose();
+    this.beamMesh = undefined;
+    this.beamCount = 0;
     this.beams = [];
     this.missiles = [];
     for (const p of this.pixels) (p.obj.removeFromParent(), p.obj.geometry.dispose());

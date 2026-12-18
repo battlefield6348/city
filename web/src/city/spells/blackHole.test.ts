@@ -40,14 +40,21 @@ it('施法者、居民和魔法兵會被拉近，護盾及範圍外的角色不�
   try {
     const person = () => ({ x: 5, z: 2 });
     const eye = person(), npc = person(), cop = person(), far = { x: 30, z: 2 };
-    const pixel = vi.fn();
+    const pixel = vi.fn(), spark = vi.fn();
     const city = Object.assign(Object.create(CityScene.prototype), {
-      eye, residents: { list: [npc, far] }, police: { cops: [cop] }, spellFx: { pixel },
-      world: { groundAt: () => 1, walkBoxes: [] }, ruinTargets: () => [],
+      eye, residents: { list: [npc, far] }, police: { cops: [cop] }, spellFx: { pixel, spark },
+      world: { groundAt: () => 1, walkBoxes: [] },
+      layout: { buildings: [
+        { ...person(), key: 'house', builtFloors: 2 }, { ...person(), key: 'gone', builtFloors: 2 },
+        { ...person(), key: 'plan', builtFloors: 0 }, { ...far, key: 'far', builtFloors: 3 },
+      ] },
+      castle: [{ b: { ...person(), key: 'tower', builtFloors: 5 } }],
+      streetDecor: [person(), far], collapses: new Map([['gone', {}]]),
       worldGeometry: { walkArea: { minX: -50, maxX: 50, minZ: -50, maxZ: 50 } },
       canFight: () => true, shielded: () => false, feet: () => 1,
     });
     city.vortex('blackHole', center, new THREE.Vector3(), 8, true);
+    expect(spark.mock.calls.map(call => call[2])).toEqual([16, 8]); // 房屋和塔各八顆，近處街景八顆
     const step = pixel.mock.calls[0]![4];
     step(new THREE.Vector3(), 0.25, 4);
     for (const p of [eye, npc, cop]) expect(Math.hypot(p.x - 1, p.z - 2)).toBeLessThan(4);
