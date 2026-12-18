@@ -286,7 +286,14 @@ const LAUNCH_BOOT_MS = 3000;
 const bootStart = Date.now();
 let bootTimer: ReturnType<typeof setTimeout> | undefined;
 onBeforeUnmount(() => clearTimeout(bootTimer));
+// 卡住的人（2026-12-18 使用者：有些人卡在讀取畫面進不去）：初始化出錯直接顯示；進度 BOOT_STALL_MS 沒動提示重新整理
+const bootError = ref('');
+const BOOT_STALL_MS = 30_000;
+let bootMovedAt = Date.now();
+const bootStalled = computed(() => bootNow.value - bootMovedAt > BOOT_STALL_MS);
+const reloadPage = () => window.location.reload();
 watch([issuesReady, kits], () => {
+  bootMovedAt = Date.now();
   if (!issuesReady.value || kits.value.total === 0 || kits.value.done < kits.value.total || bootTimer) return;
   const finishBoot = () => {
     booted.value = true;
@@ -834,264 +841,270 @@ onMounted(async () => {
   aiCityTeamIdRef.value = aiCityTeamId;
   cityTheme.value = selectedTheme;
   setCityTheme(selectedTheme);
-  scene.value = new CityScene(host.value, {
-    loading: (done, total) => (kits.value = { done, total }),
-    pick: (key) => key && router.push({ name: 'city-issue', params: { key }, query: route.query }),
-    hover: (b, x, y) => (tip.value = b ? { b, x, y } : null),
-    policeLock: (lv) => setLockedBy(POLICE_LOCK_ID, lv), // S179 警方戰鬥機鎖你，跟別人鎖你同一套警告
-    mode: (m, l) => {
-      cityMode.value = m;
-      locked.value = l;
-    },
-    car: (h) => (carHint.value = h),
-    hopNotice: (text)=>{hopNotice.value=text;if(text)message.info(`Hop · ${text}`,{duration:5000});},
-    homeToast: (text) => message.info(text, { duration: 2500 }),
-    qualityDrop: (q) => { quality.value = q; message.warning(`畫面偏慢，已自動改成${QUALITY_LABELS[q]}畫質（右上「畫質」可改回）`, { duration: 6000 }); },
-    hopCrash: ()=>{hurtByCrash.value=true;openHopIncident();},
-    promptLabel: (label, alone) => {
-      promptLabel.value = label;
-      promptAlone.value = alone;
-    },
-    rush: (info) => (rushHud.value = info),
-    laborStatus: (info) => {
-      laborHud.value = info;
-      if (!info) {
-        // 離開集中營或按 Q 中離：立刻清空所有採礦畫面、特效與警衛廣播
-        laborMineFx.value = null;
-        laborPickSwing.value = false;
-        clearLaborDialog();
-      }
-    },
-    laborAlert: (text, tone) => showLaborDialog(text, tone ?? 'warn'),
-    laborMineFx: (fx) => triggerLaborMineFx(fx),
-    electricShock: (ms) => triggerElectricShock(ms),
-    voidMode: (info) => (voidHud.value = info),
-    rushHit: (cause) => (rushHit.value = { cause, n: (rushHit.value?.n ?? 0) + 1 }),
-    rushBell: (at) => { if (!sendCity({ rushStart: at })) message.warning('連線中斷，只有你這邊會開賣'); }, // 開賣鈴（S180）：大家一起改時間
-    springBoard: () => { springBoardOpen.value = true; },
-    gossip: () => { gossipOpen.value = true; },
-    civic: () => { civicOpen.value = true; },
-    lab: () => { labOpen.value = true; },
-    school: () => void openSchool(),
-    flight: (departure) => { flightDeparture.value = departure; flightOpen.value = true; },
-    ps6: () => { ps6Open.value = true; },
-    work: () => { workOpen.value = true; },
-    arcade: session => { arcadeSession.value = session; },
-    studyPc: () => { studyDockOpen.value = true; },
-    lifeBook: () => { lifeBookOpen.value = true; },
-    sofaBuddy: () => {
-      // 必須先按 X 關閉上一段哆啦O夢對話，再按一次 E 才會重新開啟對話
-      if (doraDialog.value) return;
-      sofaBuddyOpen.value = true;
-    },
-    wildlifeFeed: (id) => { sendCity({ wf: id }); },
-    ufoAbductPeer: (targetId, toVoid) => {
-      sendCity({ ua: targetId, dst: toVoid ? 'void' : 'labor' });
-      dropPeer(targetId); // 立刻從 UFO 駕駛員的城市畫面移除被吸走的玩家
-    },
-    pigReact: (reaction, msg) => {
-      if (reaction === 'angry') message.warning(msg, { duration: 3200 });
-      else if (reaction === 'flee') message.info(msg, { duration: 2600 });
-      else message.success(msg, { duration: 2600 });
-    },
-    offboardingScroll: () => {
-      offboardingScrollItem.value = true;
-      message.success('📜 獲得物品：神秘卷軸！點擊左下角卷軸按鈕即可打開（不永久儲存）', { duration: 4200 });
-    },
-    catReact: (msg) => { message.info(msg, { duration: 2800 }); },
-    homeLight: (mode) => {
-      homeLightMode.value = mode;
-      const label = mode === 'warm' ? '✨ 住家室內燈：暖黃高級氛圍（按 L 切換）' : mode === 'bright' ? '☀️ 住家室內燈：全亮白光主燈（按 L 切換）' : '💡 住家室內燈：已關閉（自然採光）';
-      message.info(label, { duration: 2200 });
-    },
-    homeCurtains: (closed) => {
-      homeCurtains.value = closed;
-      message.info(closed ? '🪟 住家窗簾：已拉上（按 U 切換）' : '🪟 住家窗簾：已拉開（按 U 切換）', { duration: 2200 });
-    },
-    pigForm: (kind) => { activePigForm.value = kind; },
-    notebook: () => { notebookOpen.value = true; },
-    quitCalc: () => { quitCalcOpen.value = true; },
-    rebuild: onRebuild,
-    rebuilt: (key, offsets) => void onRebuilt(key, offsets),
-    resetRebuild: (key) => void resetRebuild(key),
-    loot: (bag, owned) => {
-      lootBag.value = bag;
-      ownedLoot.value = owned;
-    },
-    temple: (k) => (templeOpen.value = k),
-    jiaoLanded: () => {
-      jiaoLanded.value++;
-      if (pendingJiao) scene.value?.npcReact('mazu', pendingJiao);
-      pendingJiao = null;
-    },
-    templeAway: () => (templeOpen.value = null),
-    cleaning: (st) => (cleaning.value = st),
-    lapTimer: (st) => (lapTimer.value = st),
-    paperIn: () => { paperIn.value++; scene.value?.npcReact('mazu', 'paper'); },
-    seaAlert: (kind,monster) => playSeaMonster(kind,monster),
-    seaDefeated: (name,killer) => addKill({by:killer,how:'rocket'},name,false),
-    seaSound: (kind) => playSeaCombat(kind),
-    beach: (on) => setBeachAmbient(on),
-    firework: (kind, dist) => playFirework(kind, dist),
-    bell: (dist) => playBikeBell(dist),
-    office: (inside) => {
-      inOffice.value = inside;
-      if (inside && !clubTipShown) {
-        clubTipShown = true;
-        message.info('🎤 手機（T）多了「夜店點歌」，點的歌會播在舞台後面的超大銀幕', { duration: 3000 });
-      }
-    },
-    clubScreen: (on) => (clubScreenOn.value = on),
-    // 夜店門口（S195）：第一次要進門跳 18+ 確認；保鏢都在推別人時先擋著
-    ageGate: () => (ageGateOpen.value = true),
-    bouncer: (what) => {
-      if (what === 'busy') message.info('🕶️ 保鏢正在處理別人，等一下再進去', { duration: 2500 });
-      // 被推倒爬起來：告訴玩家手機哪裡可以改（不然只會一直被推）
-      if (what === 'up') message.info('📱 手機（T）→ 設定 → 隱私權與安全性，可以改年齡確認', { duration: 5000 });
-    },
-    // 吧檯點酒（S185）：喝越多提示越醉；斷片時畫面漸黑，醒來躺在住家床上
-    drink: (n, name) =>
-      message.info(`${name} · 第 ${n} 杯${n >= BLACKOUT_AT ? '……' : n >= STAGGER_FROM ? '，腳步開始不穩了' : n >= SWAY_FROM ? '，有點茫了' : ''}`, { duration: 2500 }),
-    blackout: (on) => {
-      blackout.value = on;
-      if (!on) message.info('😵 你斷片了……醒來已經躺在家裡的床上', { duration: 4000 });
-    },
-    sanctuary: (k) => {
-      sanctuary.value = k;
-      setSacredAmbient(k);
-    },
-    swim: (status) => { swimStatus.value = status; },
-    death: (c) => (deathCause.value = c),
-    kill: onMyDeath,
-    wheel: (open, slot) => (wheel.value = open ? slot : undefined),
-    pingWheel: (open, slot) => (pingWheel.value = open ? slot : undefined),
-    ping: (kind, at) => sendPing(kind, at),
-    scope: (on) => (scoped.value = on),
-    hitMarker: (kill) => (hitMark.value = { n: hitMark.value.n + 1, kill }),
-    element: sendElement,
-    clash: (state, result) => {
-      clash.value = state;
-      if (result) message.info(result, { duration: 1800 });
-    },
-    spell: onSpell,
-    turnBook,
-    spellLoaded: (kind) => (spellLoaded.value = kind),
-    starColor: () => auth.user ? colorOf(auth.user) : undefined,
-    mana: (pct: number, shield: boolean, barrage: boolean) => (mana.value = { pct, shield, barrage }),
-    guardKills: onGuardKills,
-    redStars: (n) => (redStars.value = n),
-    chill: (level) => (chill.value = level),
-    musou: (charge, seconds) => (musou.value = { charge, seconds }),
-    restored: () => message.info('✨ 魔法城復原了', { duration: 3000 }),
-    charge: power => { grenadeCharge.value = power; },
-    weapon: (w, a, re) => {
-      weapon.value = w;
-      ammo.value = a;
-      reloading.value = re;
-    },
-    hp: (h, hurt) => {
-      if (h - hp.value >= 5) healFlash.value++;
-      hp.value = h;
-      if (hurt) {hurtByCrash.value=false;hurtFlash.value++;}
-    },
-    tower: (h) => (towerHint.value = h),
-    follow: (id) => (followId.value = id),
-    wanted: (stars, evading) => (wanted.value = { stars, evading }),
-    kaiju: (s) => (kaiju.value = s),
-    combiner: (v) => (combinerView.value = v.mine || v.running ? v : null),
-    combinerPilot: (h) => (pilotHud.value = h),
-    kaijuBusy: () => message.warning('已經有人變身成怪獸了，同時只能一隻'),
-    // 砍倒巨人的獎勵（S197）：第一次砍倒才存、提示去換角色
-    titanSlain: () => {
-      if (!auth.user || auth.user.titan_slayer) return;
-      auth.titanSlain().then(
-        () => message.success('砍倒巨人！解鎖了「調查兵團」角色，到右上角選單「選擇角色」換上', { duration: 8000 }),
-        () => message.error('砍倒巨人的紀錄沒存成功')
-      );
-    },
-    raidAlarm: (n) => message.warning(`🔔 城牆上敲鐘了：${n} 隻巨人從森林來攻城！城門關上了`, { duration: 6000 }), // S234-3
-    summonWheel: (open, slot) => (summonWheel.value = open ? slot : undefined),
-    warshipSignal: (kind, from) => {
-      // 軍艦（S147）：船上的人收到「需要裝填」「已裝填」：畫面中央提示、聊天列記一行
-      const who = from === (connectionId() ?? 0) ? '你' : nameOfConn(from);
-      const text = kind === 'need' ? '🔔 需要裝填！（砲塔室：彈藥架取彈 → 砲尾退彈殼、送彈）' : '✅ 已裝填，可以開火';
-      message[kind === 'need' ? 'warning' : 'success'](`${who}：${text}`);
-      addChat(who, text);
-    },
-    tv: (s) => (homeTv.value = s), // 歌單自己換到下一首（S184）：場景已經套用，這裡記下來放進城市狀態同步出去
-    clubTv: (s) => (clubTv.value = s), // 夜店歌單自己換下一首（S185），同上
-    ufoAbductToAiCity: (mode) => {
-      const goingToAi = aiCityTeamId !== null && cityTeam !== aiCityTeamId;
-      const targetTeam = mode === 'labor' ? (aiCityTeamId !== null ? String(aiCityTeamId) : '0') : goingToAi ? String(aiCityTeamId) : '0';
-      if (mode === 'labor' && aiCityTeamId === null) return;
-      ufoAbductingOut = true;
-      sendCity({ m: 'off' }); // 先廣播離線讓原城市所有玩家立刻看不到自己殘影
-      if (mode === 'labor') {
-        message.warning('🛸 你被電腦 UFO 吸進飛碟，強制送去 AI 城市勞改集中營了！', { duration: 4000 });
-        try { sessionStorage.setItem('iini-city-ufo-labor', '1'); } catch { /* ignore */ }
-      } else {
-        message.warning(
-          goingToAi ? '🛸 你被電腦 UFO 吸進飛碟，直接空投到 AI 城市了！' : '🛸 你被電腦 UFO 吸進飛碟，送回原城市了！',
-          { duration: 4000 }
+  try {
+    scene.value = new CityScene(host.value, {
+      loading: (done, total) => (kits.value = { done, total }),
+      pick: (key) => key && router.push({ name: 'city-issue', params: { key }, query: route.query }),
+      hover: (b, x, y) => (tip.value = b ? { b, x, y } : null),
+      policeLock: (lv) => setLockedBy(POLICE_LOCK_ID, lv), // S179 警方戰鬥機鎖你，跟別人鎖你同一套警告
+      mode: (m, l) => {
+        cityMode.value = m;
+        locked.value = l;
+      },
+      car: (h) => (carHint.value = h),
+      hopNotice: (text)=>{hopNotice.value=text;if(text)message.info(`Hop · ${text}`,{duration:5000});},
+      homeToast: (text) => message.info(text, { duration: 2500 }),
+      qualityDrop: (q) => { quality.value = q; message.warning(`畫面偏慢，已自動改成${QUALITY_LABELS[q]}畫質（右上「畫質」可改回）`, { duration: 6000 }); },
+      hopCrash: ()=>{hurtByCrash.value=true;openHopIncident();},
+      promptLabel: (label, alone) => {
+        promptLabel.value = label;
+        promptAlone.value = alone;
+      },
+      rush: (info) => (rushHud.value = info),
+      laborStatus: (info) => {
+        laborHud.value = info;
+        if (!info) {
+          // 離開集中營或按 Q 中離：立刻清空所有採礦畫面、特效與警衛廣播
+          laborMineFx.value = null;
+          laborPickSwing.value = false;
+          clearLaborDialog();
+        }
+      },
+      laborAlert: (text, tone) => showLaborDialog(text, tone ?? 'warn'),
+      laborMineFx: (fx) => triggerLaborMineFx(fx),
+      electricShock: (ms) => triggerElectricShock(ms),
+      voidMode: (info) => (voidHud.value = info),
+      rushHit: (cause) => (rushHit.value = { cause, n: (rushHit.value?.n ?? 0) + 1 }),
+      rushBell: (at) => { if (!sendCity({ rushStart: at })) message.warning('連線中斷，只有你這邊會開賣'); }, // 開賣鈴（S180）：大家一起改時間
+      springBoard: () => { springBoardOpen.value = true; },
+      gossip: () => { gossipOpen.value = true; },
+      civic: () => { civicOpen.value = true; },
+      lab: () => { labOpen.value = true; },
+      school: () => void openSchool(),
+      flight: (departure) => { flightDeparture.value = departure; flightOpen.value = true; },
+      ps6: () => { ps6Open.value = true; },
+      work: () => { workOpen.value = true; },
+      arcade: session => { arcadeSession.value = session; },
+      studyPc: () => { studyDockOpen.value = true; },
+      lifeBook: () => { lifeBookOpen.value = true; },
+      sofaBuddy: () => {
+        // 必須先按 X 關閉上一段哆啦O夢對話，再按一次 E 才會重新開啟對話
+        if (doraDialog.value) return;
+        sofaBuddyOpen.value = true;
+      },
+      wildlifeFeed: (id) => { sendCity({ wf: id }); },
+      ufoAbductPeer: (targetId, toVoid) => {
+        sendCity({ ua: targetId, dst: toVoid ? 'void' : 'labor' });
+        dropPeer(targetId); // 立刻從 UFO 駕駛員的城市畫面移除被吸走的玩家
+      },
+      pigReact: (reaction, msg) => {
+        if (reaction === 'angry') message.warning(msg, { duration: 3200 });
+        else if (reaction === 'flee') message.info(msg, { duration: 2600 });
+        else message.success(msg, { duration: 2600 });
+      },
+      offboardingScroll: () => {
+        offboardingScrollItem.value = true;
+        message.success('📜 獲得物品：神秘卷軸！點擊左下角卷軸按鈕即可打開（不永久儲存）', { duration: 4200 });
+      },
+      catReact: (msg) => { message.info(msg, { duration: 2800 }); },
+      homeLight: (mode) => {
+        homeLightMode.value = mode;
+        const label = mode === 'warm' ? '✨ 住家室內燈：暖黃高級氛圍（按 L 切換）' : mode === 'bright' ? '☀️ 住家室內燈：全亮白光主燈（按 L 切換）' : '💡 住家室內燈：已關閉（自然採光）';
+        message.info(label, { duration: 2200 });
+      },
+      homeCurtains: (closed) => {
+        homeCurtains.value = closed;
+        message.info(closed ? '🪟 住家窗簾：已拉上（按 U 切換）' : '🪟 住家窗簾：已拉開（按 U 切換）', { duration: 2200 });
+      },
+      pigForm: (kind) => { activePigForm.value = kind; },
+      notebook: () => { notebookOpen.value = true; },
+      quitCalc: () => { quitCalcOpen.value = true; },
+      rebuild: onRebuild,
+      rebuilt: (key, offsets) => void onRebuilt(key, offsets),
+      resetRebuild: (key) => void resetRebuild(key),
+      loot: (bag, owned) => {
+        lootBag.value = bag;
+        ownedLoot.value = owned;
+      },
+      temple: (k) => (templeOpen.value = k),
+      jiaoLanded: () => {
+        jiaoLanded.value++;
+        if (pendingJiao) scene.value?.npcReact('mazu', pendingJiao);
+        pendingJiao = null;
+      },
+      templeAway: () => (templeOpen.value = null),
+      cleaning: (st) => (cleaning.value = st),
+      lapTimer: (st) => (lapTimer.value = st),
+      paperIn: () => { paperIn.value++; scene.value?.npcReact('mazu', 'paper'); },
+      seaAlert: (kind,monster) => playSeaMonster(kind,monster),
+      seaDefeated: (name,killer) => addKill({by:killer,how:'rocket'},name,false),
+      seaSound: (kind) => playSeaCombat(kind),
+      beach: (on) => setBeachAmbient(on),
+      firework: (kind, dist) => playFirework(kind, dist),
+      bell: (dist) => playBikeBell(dist),
+      office: (inside) => {
+        inOffice.value = inside;
+        if (inside && !clubTipShown) {
+          clubTipShown = true;
+          message.info('🎤 手機（T）多了「夜店點歌」，點的歌會播在舞台後面的超大銀幕', { duration: 3000 });
+        }
+      },
+      clubScreen: (on) => (clubScreenOn.value = on),
+      // 夜店門口（S195）：第一次要進門跳 18+ 確認；保鏢都在推別人時先擋著
+      ageGate: () => (ageGateOpen.value = true),
+      bouncer: (what) => {
+        if (what === 'busy') message.info('🕶️ 保鏢正在處理別人，等一下再進去', { duration: 2500 });
+        // 被推倒爬起來：告訴玩家手機哪裡可以改（不然只會一直被推）
+        if (what === 'up') message.info('📱 手機（T）→ 設定 → 隱私權與安全性，可以改年齡確認', { duration: 5000 });
+      },
+      // 吧檯點酒（S185）：喝越多提示越醉；斷片時畫面漸黑，醒來躺在住家床上
+      drink: (n, name) =>
+        message.info(`${name} · 第 ${n} 杯${n >= BLACKOUT_AT ? '……' : n >= STAGGER_FROM ? '，腳步開始不穩了' : n >= SWAY_FROM ? '，有點茫了' : ''}`, { duration: 2500 }),
+      blackout: (on) => {
+        blackout.value = on;
+        if (!on) message.info('😵 你斷片了……醒來已經躺在家裡的床上', { duration: 4000 });
+      },
+      sanctuary: (k) => {
+        sanctuary.value = k;
+        setSacredAmbient(k);
+      },
+      swim: (status) => { swimStatus.value = status; },
+      death: (c) => (deathCause.value = c),
+      kill: onMyDeath,
+      wheel: (open, slot) => (wheel.value = open ? slot : undefined),
+      pingWheel: (open, slot) => (pingWheel.value = open ? slot : undefined),
+      ping: (kind, at) => sendPing(kind, at),
+      scope: (on) => (scoped.value = on),
+      hitMarker: (kill) => (hitMark.value = { n: hitMark.value.n + 1, kill }),
+      element: sendElement,
+      clash: (state, result) => {
+        clash.value = state;
+        if (result) message.info(result, { duration: 1800 });
+      },
+      spell: onSpell,
+      turnBook,
+      spellLoaded: (kind) => (spellLoaded.value = kind),
+      starColor: () => auth.user ? colorOf(auth.user) : undefined,
+      mana: (pct: number, shield: boolean, barrage: boolean) => (mana.value = { pct, shield, barrage }),
+      guardKills: onGuardKills,
+      redStars: (n) => (redStars.value = n),
+      chill: (level) => (chill.value = level),
+      musou: (charge, seconds) => (musou.value = { charge, seconds }),
+      restored: () => message.info('✨ 魔法城復原了', { duration: 3000 }),
+      charge: power => { grenadeCharge.value = power; },
+      weapon: (w, a, re) => {
+        weapon.value = w;
+        ammo.value = a;
+        reloading.value = re;
+      },
+      hp: (h, hurt) => {
+        if (h - hp.value >= 5) healFlash.value++;
+        hp.value = h;
+        if (hurt) {hurtByCrash.value=false;hurtFlash.value++;}
+      },
+      tower: (h) => (towerHint.value = h),
+      follow: (id) => (followId.value = id),
+      wanted: (stars, evading) => (wanted.value = { stars, evading }),
+      kaiju: (s) => (kaiju.value = s),
+      combiner: (v) => (combinerView.value = v.mine || v.running ? v : null),
+      combinerPilot: (h) => (pilotHud.value = h),
+      kaijuBusy: () => message.warning('已經有人變身成怪獸了，同時只能一隻'),
+      // 砍倒巨人的獎勵（S197）：第一次砍倒才存、提示去換角色
+      titanSlain: () => {
+        if (!auth.user || auth.user.titan_slayer) return;
+        auth.titanSlain().then(
+          () => message.success('砍倒巨人！解鎖了「調查兵團」角色，到右上角選單「選擇角色」換上', { duration: 8000 }),
+          () => message.error('砍倒巨人的紀錄沒存成功')
         );
+      },
+      raidAlarm: (n) => message.warning(`🔔 城牆上敲鐘了：${n} 隻巨人從森林來攻城！城門關上了`, { duration: 6000 }), // S234-3
+      summonWheel: (open, slot) => (summonWheel.value = open ? slot : undefined),
+      warshipSignal: (kind, from) => {
+        // 軍艦（S147）：船上的人收到「需要裝填」「已裝填」：畫面中央提示、聊天列記一行
+        const who = from === (connectionId() ?? 0) ? '你' : nameOfConn(from);
+        const text = kind === 'need' ? '🔔 需要裝填！（砲塔室：彈藥架取彈 → 砲尾退彈殼、送彈）' : '✅ 已裝填，可以開火';
+        message[kind === 'need' ? 'warning' : 'success'](`${who}：${text}`);
+        addChat(who, text);
+      },
+      tv: (s) => (homeTv.value = s), // 歌單自己換到下一首（S184）：場景已經套用，這裡記下來放進城市狀態同步出去
+      clubTv: (s) => (clubTv.value = s), // 夜店歌單自己換下一首（S185），同上
+      ufoAbductToAiCity: (mode) => {
+        const goingToAi = aiCityTeamId !== null && cityTeam !== aiCityTeamId;
+        const targetTeam = mode === 'labor' ? (aiCityTeamId !== null ? String(aiCityTeamId) : '0') : goingToAi ? String(aiCityTeamId) : '0';
+        if (mode === 'labor' && aiCityTeamId === null) return;
+        ufoAbductingOut = true;
+        sendCity({ m: 'off' }); // 先廣播離線讓原城市所有玩家立刻看不到自己殘影
+        if (mode === 'labor') {
+          message.warning('🛸 你被電腦 UFO 吸進飛碟，強制送去 AI 城市勞改集中營了！', { duration: 4000 });
+          try { sessionStorage.setItem('iini-city-ufo-labor', '1'); } catch { /* ignore */ }
+        } else {
+          message.warning(
+            goingToAi ? '🛸 你被電腦 UFO 吸進飛碟，直接空投到 AI 城市了！' : '🛸 你被電腦 UFO 吸進飛碟，送回原城市了！',
+            { duration: 4000 }
+          );
+        }
+        const targetHref = router.resolve({ name: 'city', query: { team: targetTeam } }).href;
+        window.setTimeout(() => { window.location.assign(targetHref); }, 450);
+      },
+      ufoWarpCity: () => {
+        const goingToAi = aiCityTeamId !== null && cityTeam !== aiCityTeamId;
+        const targetTeam = goingToAi ? String(aiCityTeamId) : '0';
+        try { sessionStorage.setItem('iini-city-ufo-warp', '1'); } catch { /* ignore */ }
+        const targetHref = router.resolve({ name: 'city', query: { team: targetTeam } }).href;
+        window.location.assign(targetHref);
+      },
+      cookCam: (on) => {
+        cookView.value = on;
+        if (on) setPhone(false); // 開始料理自動收起手機（槍由場景收）
+      },
+      disco: (mode) => {
+        // 使用者回報沒跟著音樂閃：預設是固定節奏，要跟著音樂得在手機開、分享分頁音訊
+        if (mode !== 'off' && !beatOn.value && canListenTab()) message.info('🎵 想讓燈光跟著音樂閃？打開手機（T）的「電視」分頁按「舞廳燈跟著音樂」，分享這個分頁的音訊', { duration: 5000 });
+      },
+      carModBay: (on) => (carModBay.value = on),
+      garageLift: (dir) => (garageLift.value = dir),
+      carMod: (vehicle, mods) => (carModOpen.value = { vehicle, mods }),
+      summon: (r, left) => {
+        if (cityTheme.value.broom) {
+          if (r === 'ride') message.success('已騎上飛天掃把');
+          else message.warning(r === 'full' ? '旁邊沒有空位，換個地方再召喚掃把' : '請站在空曠地面再召喚掃把');
+          return;
+        }
+        if (r === 'ok') message.success('你的車停在旁邊了');
+        else if (r === 'ride') message.success('叫來了，已經坐上去');
+        else if (r === 'busy') message.warning('這台有人在用（別人在開、坐，或基地停的都被開走了），等一下再叫');
+        else if (r === 'none') message.warning('現在叫不到這台：已經被打爆還沒換新的、城市沒有機場，或有人變身怪獸時基地的車出動了');
+        else if (r === 'wait') message.info(`剛叫過車，再等 ${left} 秒`);
+        else if (r === 'full') message.warning('旁邊沒有空位停車，換個地方再叫');
+        else if (r === 'lost') message.warning('沒叫到車（城裡停的車太多了），可以馬上再叫一次');
+        else message.warning('這裡叫不到車：要走在地面上，不在載具、頂樓、高架、地下道或聖地裡');
       }
-      const targetHref = router.resolve({ name: 'city', query: { team: targetTeam } }).href;
-      window.setTimeout(() => { window.location.assign(targetHref); }, 450);
-    },
-    ufoWarpCity: () => {
-      const goingToAi = aiCityTeamId !== null && cityTeam !== aiCityTeamId;
-      const targetTeam = goingToAi ? String(aiCityTeamId) : '0';
-      try { sessionStorage.setItem('iini-city-ufo-warp', '1'); } catch { /* ignore */ }
-      const targetHref = router.resolve({ name: 'city', query: { team: targetTeam } }).href;
-      window.location.assign(targetHref);
-    },
-    cookCam: (on) => {
-      cookView.value = on;
-      if (on) setPhone(false); // 開始料理自動收起手機（槍由場景收）
-    },
-    disco: (mode) => {
-      // 使用者回報沒跟著音樂閃：預設是固定節奏，要跟著音樂得在手機開、分享分頁音訊
-      if (mode !== 'off' && !beatOn.value && canListenTab()) message.info('🎵 想讓燈光跟著音樂閃？打開手機（T）的「電視」分頁按「舞廳燈跟著音樂」，分享這個分頁的音訊', { duration: 5000 });
-    },
-    carModBay: (on) => (carModBay.value = on),
-    garageLift: (dir) => (garageLift.value = dir),
-    carMod: (vehicle, mods) => (carModOpen.value = { vehicle, mods }),
-    summon: (r, left) => {
-      if (cityTheme.value.broom) {
-        if (r === 'ride') message.success('已騎上飛天掃把');
-        else message.warning(r === 'full' ? '旁邊沒有空位，換個地方再召喚掃把' : '請站在空曠地面再召喚掃把');
-        return;
-      }
-      if (r === 'ok') message.success('你的車停在旁邊了');
-      else if (r === 'ride') message.success('叫來了，已經坐上去');
-      else if (r === 'busy') message.warning('這台有人在用（別人在開、坐，或基地停的都被開走了），等一下再叫');
-      else if (r === 'none') message.warning('現在叫不到這台：已經被打爆還沒換新的、城市沒有機場，或有人變身怪獸時基地的車出動了');
-      else if (r === 'wait') message.info(`剛叫過車，再等 ${left} 秒`);
-      else if (r === 'full') message.warning('旁邊沒有空位停車，換個地方再叫');
-      else if (r === 'lost') message.warning('沒叫到車（城裡停的車太多了），可以馬上再叫一次');
-      else message.warning('這裡叫不到車：要走在地面上，不在載具、頂樓、高架、地下道或聖地裡');
+    });
+    scene.value.setMyVehicle(myVehicle.value);
+    scene.value.setMyMoto(myMoto.value);
+    if (import.meta.env.DEV) (window as unknown as { __city: CityScene }).__city = scene.value;
+    scene.value.setTheme(theme.isDark || cityTheme.value.night);
+    // 開發時的測試用：網址 ?time=21:30 固定遊戲時間、?season=winter 指定季節。正式版不開（使用者要求：不讓使用者自己選季節、也不顯示時間，
+    // 時間與季節只是城市自己的樣子）；`import.meta.env.DEV` 在正式建置裡是 false，這段整個不會進去
+    if (import.meta.env.DEV) {
+      scene.value.setClockOverride(typeof route.query.time === 'string' ? parseClock(route.query.time) : null);
+      scene.value.setSeasonOverride(typeof route.query.season === 'string' ? parseSeason(route.query.season) : null);
+      scene.value.setHopForceCrash(route.query.hopcrash !== undefined); // ?hopcrash：Hop 阿伯每趟必定出事（測事故畫面）
+      if (typeof route.query.rush === 'string') scene.value.setRushTest(Number(route.query.rush) || 20); // ?rush=秒：下一場 PS5 搶購賽幾秒後開跑
     }
-  });
-  scene.value.setMyVehicle(myVehicle.value);
-  scene.value.setMyMoto(myMoto.value);
-  if (import.meta.env.DEV) (window as unknown as { __city: CityScene }).__city = scene.value;
-  scene.value.setTheme(theme.isDark || cityTheme.value.night);
-  // 開發時的測試用：網址 ?time=21:30 固定遊戲時間、?season=winter 指定季節。正式版不開（使用者要求：不讓使用者自己選季節、也不顯示時間，
-  // 時間與季節只是城市自己的樣子）；`import.meta.env.DEV` 在正式建置裡是 false，這段整個不會進去
-  if (import.meta.env.DEV) {
-    scene.value.setClockOverride(typeof route.query.time === 'string' ? parseClock(route.query.time) : null);
-    scene.value.setSeasonOverride(typeof route.query.season === 'string' ? parseSeason(route.query.season) : null);
-    scene.value.setHopForceCrash(route.query.hopcrash !== undefined); // ?hopcrash：Hop 阿伯每趟必定出事（測事故畫面）
-    if (typeof route.query.rush === 'string') scene.value.setRushTest(Number(route.query.rush) || 20); // ?rush=秒：下一場 PS5 搶購賽幾秒後開跑
+    scene.value.setPaused(!!openKey.value);
+    if (myAvatar.value) scene.value.setAvatar(myAvatar.value);
+    scene.value.setOwnerColors(ownerColors.value);
+    scene.value.setRebuilds(rebuilds.value);
+    void loadRebuilds();
+    applyView();
+    scene.value.setEma(loadEmas(auth.user?.id ?? null).length);
+  } catch (e) {
+    // 某一步設定壞掉不能擋住抓工單（不然讀取畫面永遠停在「讀取工單」）；連場景都建不起來（例如沒有 WebGL）就只能顯示錯誤
+    console.error('城市初始化失敗', e);
+    bootError.value = e instanceof Error ? e.message : String(e);
   }
-  scene.value.setPaused(!!openKey.value);
-  if (myAvatar.value) scene.value.setAvatar(myAvatar.value);
-  scene.value.setOwnerColors(ownerColors.value);
-  scene.value.setRebuilds(rebuilds.value);
-  void loadRebuilds();
-  applyView();
-  scene.value.setEma(loadEmas(auth.user?.id ?? null).length);
-  await load(true);
+  if (scene.value) await load(true);
 });
 // 深色模式是夜晚的城市（俯瞰）；切換時鏡頭不動
 watch(
@@ -2946,6 +2959,10 @@ onBeforeUnmount(offChange);
             <div class="boot-title">城市建設中…</div>
             <div class="boot-bar" aria-hidden="true"><span :style="{ width: `${Math.round(bootProgress * 100)}%` }" /></div>
             <div class="boot-step">{{ issuesReady ? `載入模型 ${kits.done} / ${kits.total}` : '讀取工單' }}</div>
+            <div v-if="bootError || bootStalled" class="boot-step" role="alert" data-testid="city-boot-stuck">
+              {{ /WebGL/i.test(bootError) ? '這台電腦的瀏覽器開不了 3D 畫面（WebGL）：到瀏覽器設定打開「使用硬體加速」後重開瀏覽器，或換一台電腦' : bootError ? `載入出錯：${bootError}` : '好像卡住了，可以重新整理再試一次' }}
+              <n-button :theme-overrides="cityButtonTheme" size="small" @click="reloadPage">重新整理</n-button>
+            </div>
             <!-- 讀取時就能先選畫面（S125，使用者要求：會 3D 暈的人不用先看到 3D 再切）；跟右上角按鈕是同一個設定 -->
             <div class="boot-view" role="group" aria-label="進城後的畫面">
               <span class="boot-step">畫面</span>

@@ -263,3 +263,5 @@ CityView 載入時 `loadRebuilds`（`GET /api/city/rebuilds`，`parseRebuilds`�
 - S251 CityView 的星星提示與魔法書一致，命中後由身旁法陣連射五秒，光束碰撞爆炸。
 
 - S251 CityView 的 starColor 在放開左鍵時讀取 colorOf(auth.user)，無需重建城市。
+
+- 讀取畫面卡住（2026-12-18 使用者：有些人卡在讀取畫面進不去）：`CityView` 的 `onMounted` 從建場景到 `setEma` 包在 try 裡，中間哪一步丟例外都照樣 `load(true)`（不然 `issuesReady` 永遠 false、停在「讀取工單」）；連場景都建不起來（`WebGLRenderer` 開不了）就不抓工單，`bootError` 顯示在讀取畫面（訊息有 WebGL 時改成白話：開瀏覽器硬體加速或換電腦）並附「重新整理」（`city-boot-stuck`）；進度 `BOOT_STALL_MS` 30 秒沒動（`bootMovedAt`，模型下載掛住）也顯示同一塊。shortcut：沒有真的逾時跳過，模型下載掛住只能重新整理；`CityScene` 迴圈或建城（`buildCity`）丟的例外不在這裡接。
