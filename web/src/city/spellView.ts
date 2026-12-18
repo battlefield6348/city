@@ -239,7 +239,7 @@ export class SpellFx {
   private blastGeo?: THREE.BufferGeometry;
   private barrageGeo?: THREE.BufferGeometry;
   private pulseGeo = new THREE.CylinderGeometry(0.018, 0.035, 1, 8, 1, true).rotateX(Math.PI / 2).translate(0, 0, 0.5);
-  private barrages = new Map<number, { mesh: THREE.Mesh; beam: THREE.Mesh; blast: THREE.Mesh<THREE.BufferGeometry, THREE.MeshBasicMaterial>; burstAt: number; mat: THREE.MeshBasicMaterial; color: string; off: number; until: number }>();
+  private barrages = new Map<number, { mesh: THREE.Mesh; beam: THREE.Mesh; blast: THREE.Mesh<THREE.BufferGeometry, THREE.MeshBasicMaterial>; burstAt: number; radius: number; mat: THREE.MeshBasicMaterial; color: string; off: number; until: number }>();
 
   barrage(owner: number, feet: THREE.Vector3, target: THREE.Vector3, color = SPELLS.star.color) {
     let b = this.barrages.get(owner);
@@ -254,7 +254,7 @@ export class SpellFx {
       }));
       blast.visible = false;
       this.scene.add(mesh, beam, blast);
-      b = { mesh, beam, blast, burstAt: -Infinity, mat, color, off: 0, until: performance.now() / 1000 + BARRAGE_SECONDS };
+      b = { mesh, beam, blast, burstAt: -Infinity, radius: 0, mat, color, off: 0, until: performance.now() / 1000 + BARRAGE_SECONDS };
       this.barrages.set(owner, b);
     }
     if (b.color !== color) {
@@ -269,11 +269,12 @@ export class SpellFx {
     return this.barrages.get(owner)!.mesh.localToWorld(portals[seq % portals.length]!.clone());
   }
 
-  pulse(owner: number, from: THREE.Vector3, hit: THREE.Vector3) {
+  pulse(owner: number, from: THREE.Vector3, hit: THREE.Vector3, radius: number) {
     const b = this.barrages.get(owner)!;
     b.beam.position.copy(from);
     b.beam.lookAt(hit);
-    b.beam.scale.z = from.distanceTo(hit);
+    const scale = radius / 2.65; // 舊版爆炸最大半徑，保留相同的光束與粒子比例。
+    b.beam.scale.set(scale, scale, from.distanceTo(hit));
     b.beam.visible = true;
     const now = performance.now() / 1000;
     b.off = now + 0.045;
@@ -281,23 +282,25 @@ export class SpellFx {
     if (owner !== -1) for (const other of this.barrages.values()) {
       const age = now - other.burstAt;
       if (other === b || age >= 0.38 || other.blast.position.distanceToSquared(hit) > 1) continue;
+      other.radius = Math.max(other.radius, radius);
       if (age >= 0.08) this.spark(hit, b.color, 5, 6, { life: 0.14, size: 0.18 });
       return false;
     }
-    this.spark(hit, '#fff4cb', 3, 0.6, { life: 0.095, size: 1.55, grow: 0.5 });
-    this.spark(hit, '#ff7928', 22, 9, { life: 0.28, gravity: 18, size: 0.25, grow: 0.12, spread: 0.15 });
-    this.spark(hit, b.color, 10, 4, { life: 0.18, grow: 2, size: 0.44, spread: 0.18 });
+    this.spark(hit, '#fff4cb', 3, 0.6, { life: 0.095, size: 1.55 * scale, grow: 0.5 });
+    this.spark(hit, '#ff7928', 22, 9 * scale, { life: 0.28, gravity: 18, size: 0.25 * scale, grow: 0.12, spread: 0.15 });
+    this.spark(hit, b.color, 10, 4 * scale, { life: 0.18, grow: 2, size: 0.44 * scale, spread: 0.18 });
     // 每發都有爆心，重爆分開播放，避免十道衝擊波疊在一起。
     if (now - b.burstAt < 0.38) return false;
     b.burstAt = now;
+    b.radius = radius;
     b.blast.position.copy(hit);
     b.blast.position.y += 0.06;
     b.blast.rotation.y = Math.random() * Math.PI * 2;
-    b.blast.scale.setScalar(0.45);
+    b.blast.scale.setScalar(radius * 0.17);
     b.blast.material.opacity = 1;
     b.blast.visible = true;
-    this.spark(hit, '#ff5114', 20, 4, { life: 0.34, size: 0.85, grow: 1.6, spread: 0.25, alpha: 0.8 });
-    this.spark(hit, '#44273c', 10, 2.8, { dark: true, life: 0.62, rise: 1.8, size: 0.55, grow: 3, alpha: 0.48 });
+    this.spark(hit, '#ff5114', 20, 4 * scale, { life: 0.34, size: 0.85 * scale, grow: 1.6, spread: 0.25 * scale, alpha: 0.8 });
+    this.spark(hit, '#44273c', 10, 2.8, { dark: true, life: 0.62, rise: 1.8, size: 0.55 * scale, grow: 3, alpha: 0.48 });
     return true;
   }
 
@@ -731,7 +734,8 @@ export class SpellFx {
       for (const [owner, b] of this.barrages) {
         if (b.blast.visible) {
           const t = Math.min(1, (now - b.burstAt) / 0.34);
-          b.blast.scale.setScalar(0.45 + 2.2 * t * (2 - t));
+          // 先展開至傷害邊界，再停留淡出。
+          b.blast.scale.setScalar(b.radius * (1 - 0.83 * Math.max(0, 1 - t * 1.7) ** 2));
           b.blast.material.opacity = (1 - t) ** 2;
           b.blast.visible = t < 1;
         }

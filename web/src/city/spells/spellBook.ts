@@ -14,7 +14,7 @@ export const spellBook: { kind: SpellKind; hint: string; points: Point[] }[] = [
   { kind: 'blackHole', hint: '從外向內繞兩圈半', points: spiralStroke(2.5, 1, false) },
   { kind: 'spiral', hint: '由上往下畫 S', points: snakeStroke },
   { kind: 'heart', hint: '從心尖繞回起點', points: heartStroke(true, 1) },
-  { kind: 'star', hint: '一筆畫星，身旁法陣連射五秒', points: starStroke(0, 1) },
+  { kind: 'star', hint: '畫星連射五秒，蓄力擴大爆炸', points: starStroke(0, 1) },
   { kind: 'cee', hint: '畫 C，開口朝右', points: arcStroke('right', 'top') },
   { kind: 'uncee', hint: '畫反 C，開口朝左', points: arcStroke('left', 'top') },
   { kind: 'infinity', hint: '橫寫 8，尚未開放傳送', points: infinityStroke('center', 1, false) },

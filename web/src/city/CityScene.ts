@@ -3075,6 +3075,7 @@ export class CityScene {
     if (this.barrage) {
       w.bt = [this.barrageSeq, ...r2v(this.barrage.at), ...r2v(this.barrage.hit)];
       w.bc = this.barrage.color;
+      w.bp = this.barrage.power;
     }
     const wh = this.wraiths?.wire(); // 噬光幽影：別人也看得到（2026-12-10 使用者）
     if (wh) w.wh = wh;
@@ -12204,11 +12205,11 @@ export class CityScene {
       const residents = this.residentTargets(), cops = this.copTargets(), guards = this.peerCopTargets();
       const at = this.barrageImpact(from, this.barrage.at, [...players, ...residents, ...cops, ...guards]);
       this.barrage.hit = at;
-      if (this.spellFx!.pulse(-1, from, at)) this.barrageBoom(at, now);
+      const radius = spellRadius('star', power);
+      if (this.spellFx!.pulse(-1, from, at, radius)) this.barrageBoom(at, now);
       // 原本每 0.3 秒的整數傷害分給三發，避免提高射速後傷害翻倍。
       const total = Math.round(BARRAGE_DAMAGE * (0.5 + power));
       const damage = Math.floor(total / 3) + (this.barrageSeq % 3 < total % 3 ? 1 : 0);
-      const radius = spellRadius('star', power);
       for (const p of players) {
         if (!damage || !inReach(at, p, radius)) continue;
         const id = p.id;
@@ -12244,7 +12245,7 @@ export class CityScene {
       if (this.peerBarrageAt.get(id) === bt.n) continue;
       this.peerBarrageAt.set(id, bt.n);
       const hit = new THREE.Vector3(...(bt.pts[1] ?? point));
-      if (fx.pulse(id, fx.barrageOrigin(id, bt.n), hit)) this.barrageBoom(hit, now);
+      if (fx.pulse(id, fx.barrageOrigin(id, bt.n), hit, spellRadius('star', p.state.barragePower ?? 0))) this.barrageBoom(hit, now);
     }
     for (const id of this.peerBarrageAt.keys()) if (!((this.peers.get(id)?.state.magic ?? 0) & 2)) {
       this.spellFx?.stopBarrage(id);
