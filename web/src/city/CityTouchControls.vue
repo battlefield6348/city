@@ -2,7 +2,7 @@
 // 手機觸控操作（只有 TOUCH 裝置、走路假鎖時才掛）：不另寫一套玩法，全部轉成場景本來就收的輸入——
 // 左半邊拖曳是搖桿（送 WASD／Shift 鍵盤事件），右半邊拖曳轉頭（送帶 movementX/Y 的 mousemove，PointerLockControls 與開車繞看都照收），
 // 按鈕送對應的鍵（空白鍵、E、F、V、T），攻擊走 CityScene.touchButton（等同滑鼠左鍵）。
-// `drag` 的按鈕按住時手指拖曳也送 mousemove：「武器」＝按住 Tab 開選盤、往方向拖選；「右鍵」＝狙擊鏡／鉤索，魔法城叫「畫符」，按住拖曳畫符、放開施法。
+// `drag` 的按鈕按住時手指拖曳也送 mousemove：「武器」＝按住 Tab 開選盤、往方向拖選；「叫車／掃把／馬」＝按住 C 開叫車輪盤；「右鍵」＝狙擊鏡／鉤索，魔法城叫「畫符」，按住拖曳畫符、放開施法。
 import { onBeforeUnmount, reactive, ref } from 'vue';
 import type { CityScene } from './CityScene';
 import { cityRuntime } from './cityRuntime';
@@ -22,6 +22,8 @@ const BUTTONS = [
   { label: 'V', at: 'view', code: 'KeyV', key: 'v' },
   { label: '📱', at: 'phone', code: 'KeyT', key: 't' },
   { label: '武器', at: 'arms', code: 'Tab', key: 'Tab', drag: true },
+  // 按住 C 叫車輪盤（魔法城放開就騎上掃把）：F 只能上旁邊已經有的，手機原本叫不出來（2026-12-18 使用者）
+  { label: cityRuntime.theme.broom ? '掃把' : cityRuntime.theme.walled ? '馬' : '叫車', at: 'summon', code: 'KeyC', key: 'c', drag: true },
   { label: cityRuntime.theme.wand ? '畫符' : '右鍵', at: 'aim', mouse: 2, drag: true }
 ] as const;
 type Button = (typeof BUTTONS)[number];
@@ -221,6 +223,7 @@ onBeforeUnmount(() => {
 .buttons .phone { width: 40px; height: 40px; right: 12px; bottom: 146px; font-size: 13px; }
 .buttons .arms { right: 130px; bottom: 58px; font-size: 13px; }
 .buttons .aim { right: 64px; bottom: 128px; font-size: 13px; }
+.buttons .summon { right: 130px; bottom: 118px; font-size: 13px; }
 .buttons button:active {
   filter: brightness(1.4);
 }

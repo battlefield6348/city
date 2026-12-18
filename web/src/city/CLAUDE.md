@@ -1,7 +1,7 @@
 # web/src/city/
 
 - 鉤索手感（2026-12-10 使用者）：`odm.ts` 的 `stepOdm` 玩家按 W／A／D 時在原本的速度上加速、不丟慣性（12-08 版只留按著方向的速度，按 A 盪完再按 W 會失速）；`CityScene` 沒繩子從空中落地那一下水平速度乘 `ODM_LAND_KEEP` 0.4（`odmLand`，往下快過 `ODM_LAND_VY` 才算），之後照 `ODM_SLIDE_FRICTION` 16 滑停。`odmLog` 是開發環境的除錯 log（console 篩 `[odm]`：射繩、放繩、撞到、落地減速、飛行中每 0.2 秒一筆）。
-- S251 手機觸控：`cityInput.ts` 的 `TOUCH`；觸控裝置 `lockPointer` 是假鎖（`look.isLocked = true`）、`look.unlock` 被換成解開假鎖。`CityTouchControls.vue` 不另寫玩法，全部轉成場景原本收的鍵盤事件、`mousemove`（movementX/Y）與 `touchButton`（滑鼠鍵）；**新的玩法照舊聽鍵盤滑鼠就好，要在手機上按得到才另外加按鈕**。`futureLook.ts` 的 `loadQuality` 在手機沒選過時回低畫質。`drag` 按鈕（2026-12-10 使用者：手機不能換武器、不能畫魔法）：「武器」按住送 Tab、拖曳送 mousemove 選格；「右鍵」（魔法城叫「畫符」）按住是 `touchButton(2)`、拖曳畫符或瞄準。`onDown`／`onUp` 在觸控假鎖時不理真的（`isTrusted`）指標事件：手指點到觸控層沒蓋的上方空隙原本會當左鍵開槍。
+- S251 手機觸控：`cityInput.ts` 的 `TOUCH`；觸控裝置 `lockPointer` 是假鎖（`look.isLocked = true`）、`look.unlock` 被換成解開假鎖。`CityTouchControls.vue` 不另寫玩法，全部轉成場景原本收的鍵盤事件、`mousemove`（movementX/Y）與 `touchButton`（滑鼠鍵）；**新的玩法照舊聽鍵盤滑鼠就好，要在手機上按得到才另外加按鈕**。`futureLook.ts` 的 `loadQuality` 在手機沒選過時回低畫質。`drag` 按鈕（2026-12-10 使用者：手機不能換武器、不能畫魔法）：「武器」按住送 Tab、拖曳送 mousemove 選格；「右鍵」（魔法城叫「畫符」）按住是 `touchButton(2)`、拖曳畫符或瞄準。「叫車」（魔法城叫「掃把」、巨人城叫「馬」）按住送 C 開叫車輪盤、放開叫出來（2026-12-18 使用者：手機騎不了掃把——F 只能上旁邊已有的，叫掃把要 C）。`onDown`／`onUp` 在觸控假鎖時不理真的（`isTrusted`）指標事件：手指點到觸控層沒蓋的上方空隙原本會當左鍵開槍。
 
 - S242 A2：`world/cityWorld.ts` 管地面高度、碰撞方框、屋頂、航空器地面與區域查詢。佈局重建時更換世界資料和快取，停車、門與活動的碰撞由場景更新。契約見 `world/CLAUDE.md`。
 
