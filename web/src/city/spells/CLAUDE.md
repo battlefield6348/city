@@ -42,7 +42,7 @@ S229 畫符施法的純函式核心（不碰 Three.js 物件、不碰 DOM），�
   - 場景入口：`spellEffect` → `ruinAt`（自己的招式）、`castSlash`（斬擊，不走準心 `shoot`）、`setRuin`（自己與別人的都走這裡）、`updateRuins`、`placeRuins`（有變動或城市重建才擺一次）、`restoreCity`。`ghostSpell` **不算破壞**：別人的招式結果由他自己送 `{ru}`，重算會兩邊不一樣。
   - 打得壞的目標一律走 `ruinTargets()`／`ruinTarget(key)`（工單建築＋城堡的塔），不要直接找 `layout.buildings`；城堡由 `splitCastle` 照 `makeMagicCastle` 的子群組（`civic:*`）拆成一座塔一個 InstancedMesh，記在 `castle`，不進 `layout`。
   - 已經壞掉的再被打，動畫要從**現在的樣子**開始（`topple` 從歪的角度、`crumble` 從半截），不要接到從整棟開始的樣子，不然看起來像先長回來。
-  - 攻擊範圍：破壞建築、畫面用 `reachOf(招式, power, 打中點)`（`spellRadius` 加 `cityReach`，蓄滿到整座城），自己與別人算出來要一樣（`chargePower` 的 power 先向下取整到同步的兩位小數）。**打人**（扣血、推飛、定身、捲人）用 `hurtOf`：只有神羅天征照 `reachOf`，其他招照 `hurtRadius`（`HURT_RADIUS` 列的照它，目前風（旋風）、雷、火、水、光都是 0.4～1.2；沒列的照 `RADIUS`）（2026-12-18 使用者：不然每招都能全圖殺、水球太廣）；斬擊砍人只到 `slashRange(power, 0)`（8），樓照全城切。新的範圍招式打人也走 `hurtOf`。大範圍的破壞排進 `ruinQueue` 照 `waveSpeed` 分批做；特效數量都有上限，加新特效時也要有。
+  - 攻擊範圍：破壞建築、畫面用 `reachOf(招式, power, 打中點)`（`spellRadius` 加 `cityReach`，蓄滿到整座城），自己與別人算出來要一樣（`chargePower` 的 power 先向下取整到同步的兩位小數）。**打人**（扣血、推飛、定身、捲人）用 `hurtOf`：只有神羅天征照 `reachOf`，其他招照 `hurtRadius`（`HURT_RADIUS` 列的照它，目前風（旋風）、雷、火、水、光都是 0.1～0.8；沒列的照 `RADIUS`）（2026-12-18 使用者：不然每招都能全圖殺、水球太廣）；斬擊砍人只到 `slashRange(power, 0)`（8），樓照全城切。新的範圍招式打人也走 `hurtOf`。大範圍的破壞排進 `ruinQueue` 照 `waveSpeed` 分批做；特效數量都有上限，加新特效時也要有。
   - `{ru}` 要在 CityView 的 `parsePeer` 之前攔下，不然會被當成壞的狀態。
   - 斬擊：`castOf` 直線一律是 `slash`，向右尖角 > 是推飛（封包沿用 line）。畫好後刀痕中點移到準心（`endInk`，2026-12-16 使用者：偏在右邊不直覺），從準心砍出去。切開的樓是把那一棟複製成兩份、各用一個裁切面；材質 `clone()` 不會帶 `onBeforeCompile`，要自己搬。
 
