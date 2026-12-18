@@ -34,3 +34,35 @@ it('神羅天征以施法者身體為球心，三軸等速擴散並移除', () =
     load.mockRestore();
   }
 });
+
+it('多人同時施法依混色合批，粒子獨立淡出、吸入與回收', () => {
+  const load = vi.spyOn(THREE.TextureLoader.prototype, 'load').mockReturnValue(new THREE.Texture());
+  const scene = new THREE.Scene();
+  const fx = new SpellFx(scene, new THREE.Texture());
+  try {
+    const at = { x: 2, y: 3, z: 4 };
+    for (let i = 0; i < 200; i++) fx.spark(at, '#fff', 6, 0, { life: 1 });
+    fx.spark(at, '#fff', 1, 0, { life: 2, grow: 2, size: 0.1 });
+    fx.spark(at, '#000', 1, 0, { life: 1, dark: true, origins: [{ ...at, x: 4 }] });
+    fx.update(0.5);
+    const clouds = scene.children.filter(o => o instanceof THREE.Points);
+    expect(clouds).toHaveLength(2);
+    const light = clouds[0]!.geometry, smoke = clouds[1]!.geometry;
+    expect(light.drawRange.count).toBe(1201);
+    expect(light.getAttribute('color').getW(0)).toBeCloseTo(0.5);
+    expect(smoke.getAttribute('position').getX(0)).toBeCloseTo(2 + Math.cos(2.5));
+    fx.update(0.5);
+    expect(light.drawRange.count).toBe(1);
+    expect(light.getAttribute('sparkSize').getX(0)).toBeCloseTo(0.15);
+    expect(clouds[1]!.visible).toBe(false);
+    fx.update(1);
+    expect(clouds[0]!.visible).toBe(false);
+    fx.spark(at, '#fff', 10000);
+    fx.update(0.01);
+    expect(light.drawRange.count).toBe(8192);
+  } finally {
+    fx.dispose();
+    load.mockRestore();
+  }
+  expect(scene.children).toHaveLength(0);
+});

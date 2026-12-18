@@ -117,7 +117,68 @@ interface Star { obj: THREE.Group; pos: V3; vel: V3; age: number; target: (() =>
 interface Ring { obj: THREE.Group; age: number; life: number; follow: (() => V3 | null) | null }
 interface Flash { obj: THREE.Sprite; age: number; scale: number }
 interface Shock { obj: THREE.Mesh; age: number; r: number }
-interface Sparks { absorb?: V3; obj: THREE.Points; vel: Float32Array; age: number; life: number; gravity: number; size: number; grow: number; alpha: number }
+interface Sparks { absorb?: V3; pos: Float32Array; color: THREE.Color; vel: Float32Array; age: number; life: number; gravity: number; size: number; grow: number; alpha: number }
+
+// 煙霧和發光粒子混色方式不同，各用一個固定容量的點雲。
+const MAX_SPARKS = 8192;
+class SparkCloud {
+  readonly bursts: Sparks[] = [];
+  readonly positions = new THREE.BufferAttribute(new Float32Array(MAX_SPARKS * 3), 3).setUsage(THREE.DynamicDrawUsage);
+  readonly colors = new THREE.BufferAttribute(new Float32Array(MAX_SPARKS * 4), 4).setUsage(THREE.DynamicDrawUsage);
+  readonly sizes = new THREE.BufferAttribute(new Float32Array(MAX_SPARKS), 1).setUsage(THREE.DynamicDrawUsage);
+  readonly points: THREE.Points<THREE.BufferGeometry, THREE.PointsMaterial>;
+  count = 0;
+
+  constructor(glow: THREE.Texture, dark: boolean) {
+    const geo = new THREE.BufferGeometry().setAttribute('position', this.positions)
+      .setAttribute('color', this.colors).setAttribute('sparkSize', this.sizes);
+    const mat = new THREE.PointsMaterial({ map: glow, vertexColors: true, transparent: true, depthWrite: false,
+      blending: dark ? THREE.NormalBlending : THREE.AdditiveBlending });
+    mat.onBeforeCompile = shader => {
+      shader.vertexShader = 'attribute float sparkSize;\n' + shader.vertexShader.replace('gl_PointSize = size;', 'gl_PointSize = size * sparkSize;');
+    };
+    this.points = new THREE.Points(geo, mat);
+    this.points.frustumCulled = false;
+    this.points.visible = false;
+  }
+
+  update(dt: number) {
+    if (!this.count) return;
+    let next = 0, alive = 0;
+    for (const s of this.bursts) {
+      s.age += dt;
+      if (s.age >= s.life) continue;
+      this.bursts[alive++] = s;
+      const k = s.age / s.life, fade = 1 - k;
+      const size = s.size * (1 + (s.grow - 1) * k);
+      const cos = s.absorb ? Math.cos(k * 5) * fade : 0;
+      const sin = s.absorb ? Math.sin(k * 5) * fade : 0;
+      const { pos, vel, absorb, color } = s;
+      for (let i = 0; i < pos.length; i += 3) {
+        vel[i + 1]! -= s.gravity * dt;
+        const x = pos[i]! += vel[i]! * dt;
+        const y = pos[i + 1]! += vel[i + 1]! * dt;
+        const z = pos[i + 2]! += vel[i + 2]! * dt;
+        if (absorb) {
+          const dx = x - absorb.x, dz = z - absorb.z;
+          this.positions.setXYZ(next, absorb.x + dx * cos + dz * sin, absorb.y + (y - absorb.y) * fade, absorb.z + dz * cos - dx * sin);
+        } else this.positions.setXYZ(next, x, y, z);
+        this.colors.setXYZW(next, color.r, color.g, color.b, s.alpha * fade);
+        this.sizes.setX(next++, size);
+      }
+    }
+    this.bursts.length = alive;
+    this.count = next;
+    this.points.visible = next > 0;
+    this.points.geometry.setDrawRange(0, next);
+    if (next) for (const attr of [this.positions, this.colors, this.sizes]) {
+      attr.clearUpdateRanges();
+      attr.addUpdateRange(0, next * attr.itemSize);
+      attr.needsUpdate = true;
+    }
+  }
+}
+
 interface Pillar { obj: THREE.Mesh; age: number }
 interface Ward { obj: THREE.Group; age: number; size: number }
 /** 命中的像素特效（pixelfx，MIT；連續圖由 web/scripts/pixelfx.mjs 烤）。 */
@@ -154,7 +215,7 @@ export class SpellFx {
   private rings: Ring[] = [];
   private flashes: Flash[] = [];
   private shocks: Shock[] = [];
-  private sparks: Sparks[] = [];
+  private sparks = new Map<boolean, SparkCloud>();
   private pillars: Pillar[] = [];
   private wards: Ward[] = [];
   private auras: Aura[] = [];
@@ -397,23 +458,33 @@ export class SpellFx {
   /** 命中粒子：n 顆往四周噴、受重力、淡掉。 */
   /** `dark`：一般混色（疊加的深色看不見，煙霧用）；`grow`：粒子大小活到最後變幾倍；`alpha`：一開始多不透明。 */
   spark(at: V3, color: string, n = 40, speed = 3, opts: { origins?: V3[]; life?: number; gravity?: number; rise?: number; spread?: number; size?: number; dark?: boolean; grow?: number; alpha?: number } = {}) {
+    const { life = SPARK_SECONDS, gravity = 5, rise = 0, spread = 0, size = 0.12, dark = false, grow = 1, alpha = 1 } = opts;
+    let cloud = this.sparks.get(dark);
+    if (!cloud) {
+      cloud = new SparkCloud(this.glow, dark);
+      this.sparks.set(dark, cloud);
+      this.scene.add(cloud.points);
+    }
+    n = Math.min(n, MAX_SPARKS - cloud.count);
+    if (n <= 0) return;
+    cloud.count += n;
     const pos = new Float32Array(n * 3);
     const vel = new Float32Array(n * 3);
-    const { life = SPARK_SECONDS, gravity = 5, rise = 0, spread = 0, size = 0.12, dark = false, grow = 1, alpha = 1 } = opts;
     for (let i = 0; i < n; i++) {
       const sa = Math.random() * Math.PI * 2, sr = spread * Math.sqrt(Math.random());
       const origin = opts.origins?.[i % opts.origins.length] ?? at;
-      pos.set([origin.x + Math.cos(sa) * sr, origin.y, origin.z + Math.sin(sa) * sr], i * 3);
+      pos[i * 3] = origin.x + Math.cos(sa) * sr;
+      pos[i * 3 + 1] = origin.y;
+      pos[i * 3 + 2] = origin.z + Math.sin(sa) * sr;
       const a = Math.random() * Math.PI * 2;
       const up = Math.random();
       const v = speed * (0.4 + Math.random() * 0.6);
-      vel.set([Math.cos(a) * v * Math.sqrt(1 - up * up), up * v + 1 + rise * (0.5 + Math.random()), Math.sin(a) * v * Math.sqrt(1 - up * up)], i * 3);
+      const horizontal = v * Math.sqrt(1 - up * up);
+      vel[i * 3] = Math.cos(a) * horizontal;
+      vel[i * 3 + 1] = up * v + 1 + rise * (0.5 + Math.random());
+      vel[i * 3 + 2] = Math.sin(a) * horizontal;
     }
-    const geo = new THREE.BufferGeometry().setAttribute('position', new THREE.BufferAttribute(pos, 3));
-    const obj = new THREE.Points(geo, new THREE.PointsMaterial({ map: this.glow, color, size, transparent: true, opacity: alpha, depthWrite: false, blending: dark ? THREE.NormalBlending : THREE.AdditiveBlending }));
-    obj.frustumCulled = false;
-    this.scene.add(obj);
-    this.sparks.push({ absorb: opts.origins ? at : undefined, obj, vel, age: 0, life, gravity, size, grow, alpha });
+    cloud.bursts.push({ absorb: opts.origins ? at : undefined, pos, color: new THREE.Color(color), vel, age: 0, life, gravity, size, grow, alpha });
   }
 
   /** 治療光環（螺旋回血）：腳下綠色擴散環照範圍 r、綠光柱、上飄的綠光粒子。 */
@@ -570,9 +641,14 @@ export class SpellFx {
       const k = Math.min(TRAIL - 1, Math.floor(Math.hypot(p.x - hx, p.y - hy, p.z - hz) / TRAIL_STEP));
       if (k > 0) {
         f.hist.copyWithin(k * 3, 0, (TRAIL - k) * 3);
-        for (let j = 0; j < k; j++) f.hist.set([p.x + (hx - p.x) * (j / k), p.y + (hy - p.y) * (j / k), p.z + (hz - p.z) * (j / k)], j * 3);
+        for (let j = 0; j < k; j++) {
+          const t = j / k;
+          f.hist[j * 3] = p.x + (hx - p.x) * t;
+          f.hist[j * 3 + 1] = p.y + (hy - p.y) * t;
+          f.hist[j * 3 + 2] = p.z + (hz - p.z) * t;
+        }
+        f.trail.geometry.attributes.position!.needsUpdate = true;
       }
-      f.trail.geometry.attributes.position!.needsUpdate = true;
       if ((f.kind === 'triangle' || f.kind === 'water') && Math.random() < dt * 28) {
         this.spark(p, f.color, 5, 0.7, {life: 0.32, rise: f.kind === 'water' ? -0.3 : 0.6, size: 0.09});
       }
@@ -716,33 +792,7 @@ export class SpellFx {
       (s.obj.material as THREE.Material).dispose();
       return false;
     });
-    this.sparks = this.sparks.filter((s) => {
-      s.age += dt;
-      const pos = s.obj.geometry.attributes.position as THREE.BufferAttribute;
-      const a = pos.array as Float32Array;
-      for (let i = 0; i < a.length; i += 3) {
-        s.vel[i + 1]! -= s.gravity * dt;
-        a[i]! += s.vel[i]! * dt;
-        a[i + 1]! += s.vel[i + 1]! * dt;
-        a[i + 2]! += s.vel[i + 2]! * dt;
-      }
-      pos.needsUpdate = true;
-      const m = s.obj.material as THREE.PointsMaterial;
-      const k = Math.min(1, s.age / s.life);
-      m.opacity = s.alpha * Math.max(0, 1 - k);
-      if (s.absorb) {
-        const { x, y, z } = s.absorb;
-        s.obj.rotation.y = k * 5;
-        s.obj.scale.setScalar(1 - k);
-        s.obj.position.set(-x, -y, -z).applyQuaternion(s.obj.quaternion).multiplyScalar(1 - k).add(s.absorb);
-      }
-      if (s.grow !== 1) m.size = s.size * (1 + (s.grow - 1) * k);
-      if (s.age < s.life) return true;
-      s.obj.removeFromParent();
-      s.obj.geometry.dispose();
-      (s.obj.material as THREE.Material).dispose();
-      return false;
-    });
+    for (const cloud of this.sparks.values()) cloud.update(dt);
   }
 
   // 形狀的點陣幾何各自一份、材質共用（光點 Sprite 的材質各自一份）
@@ -788,10 +838,14 @@ export class SpellFx {
     for (const r of this.rings) this.drop(r.obj);
     for (const f of this.flashes) this.drop(f.obj);
     for (const s of this.shocks) (s.obj.removeFromParent(), (s.obj.material as THREE.Material).dispose());
-    for (const s of this.sparks) (s.obj.removeFromParent(), s.obj.geometry.dispose(), (s.obj.material as THREE.Material).dispose());
+    for (const { points } of this.sparks.values()) {
+      points.removeFromParent();
+      points.geometry.dispose();
+      points.material.dispose();
+    }
+    this.sparks.clear();
     for (const p of this.pillars) (p.obj.removeFromParent(), (p.obj.material as THREE.Material).dispose());
     this.shocks = [];
-    this.sparks = [];
     this.pillars = [];
     this.shockGeo.dispose();
     this.pillarGeo.dispose();

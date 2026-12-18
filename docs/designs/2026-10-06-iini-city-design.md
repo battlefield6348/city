@@ -326,6 +326,7 @@
 | S246 | 實驗室第四課 Docker（分享 04） | IN_PROGRESS（待使用者檢查） | S193 | 照工單 IINI-1187 的基礎部分寫成 13 步（對象含非工程師、白話（不用廚房比喻）、不看 Dockerfile）：容器、image／container、build／run、映像檔倉庫、port、volume、實作、ps、停掉刪掉、查 log、從 log 找原因、進 container；ps／logs／exec 用終端機畫面；練習問答 7 題＋模擬 docker 終端機 3 個任務；工單裡講 Dockerfile 的四條使用者選進階先不做；指南影響：無需更新（`guide/articles.ts` 實驗室那句已列 Docker、仍有準備中的課） | `ab0c29ac` 起 |
 | S247 | 實驗室第六課 CI/CD（分享 06） | IN_PROGRESS（待使用者檢查） | S193 | 照工單 IINI-1189 的基礎部分寫成 15 步（使用者選「基礎：看懂 pipeline 畫面」，不逐行讀 .gitlab-ci.yml）：CI/CD 是什麼、pipeline／階段／job、lint、test 與等資料庫、develop 的 build 與手動部署、哪個分支跑什麼、紅了看 log、讀 lint／test 的 log、金鑰放 GitLab 設定、前後端 pipeline 對照；新的 pipeline 畫面 `PipelineScene`；練習問答 7 題＋模擬 pipeline 3 個任務（點格子看 log）；指南影響：無需更新（`guide/articles.ts` 實驗室那句已列 CI/CD、仍有準備中的課） |
 | S250 | 魔法城破壞效果與斬擊 | IN_PROGRESS（待使用者遊玩驗收） | S229 | 每招打到建築的樣子不同、樹與燈籠跟著壞，整 10 分鐘全城一起復原並同步給別人；直線斬擊、＞ 推飛、左杖右書、右鍵畫符與左鍵蓄力、再施放關盾、球形神羅天征與曉之披風、黑洞與蛇行旋風、火球與水球對波 | `37b8ed60..`（見 git log S250） |
+| S251 | 魔法城多人繪圖效能 | IN_PROGRESS（待多人實機驗收） | S250 | 掃帚合併零件、火花與煙霧分批繪製、光尾減少配置。起點 `e752bd72`。 |
 
 ## 段落與小任務
 
@@ -3737,6 +3738,12 @@ headless（SwiftShader）基準：3D 城中心 4.5 FPS（每格 209 ms，其中 
 - 本機實跑（docker 28.4）：web-admin build 後瀏覽器開得到「會員登入」（沒後端顯示「無法載入醫院列表」）；alpine 打 `bash` 是 `executable file not found`；`docker stop`／`rm` 各印一次名字、同名沒刪是 `Conflict. The container name … is already in use`。進階用：web-admin build-stage 4.58GB → 115MB、admin-api build-env 2.03GB → 152MB（私有庫用本機模組快取 `go mod vendor` 代替 token）；`--build-arg GITLAB_TOKEN` 在 build-env 的 `docker history` 與 `/root/.gitconfig` 看得到、最終 image 沒有，build 警告 `SecretsUsedInArgOrEnv`；團隊 CI 是 `docker:24.0.5`，內建 Dockerfile 1.5 不認 `RUN --mount=type=secret,...,env=`（實測 `unexpected key 'env'`），讀 `/run/secrets/gitlab_token` 並同一行 `rm /root/.gitconfig` 可以，secret 的 RUN 要放在 `ADD . /src`、`WORKDIR /src` 之後並取代原本的 `RUN ./build.sh`；compose 用 `build.secrets`＋頂層 `secrets: gitlab_token: environment: GITLAB_TOKEN` 實測可 build；`depends_on` 不加條件時 API 比 postgres 早約 2 秒收請求，期間 log 是 `dial tcp …:5432: connect: connection refused`，加 `healthcheck`＋`service_healthy` 後 0 筆；repo 的 `config.example.toml` 是 `:8888`、pd-config 的 `config.toml` 是 `:62003`；工單寫的 `docker-compose-local.yml` repo 全分支都沒有。
 - `LabCourse` 步驟圓點：步數多時圓點縮到 22px，還放不下就在軌道裡左右捲，上一步／下一步固定兩端，換步驟（含直接開某步的網址）自動捲到目前那顆；14 步以下的課外觀不變。
 - 沒做：`.dockerignore`（web-admin 沒有，`COPY . .` 會把本機 node_modules 帶進去）工單沒提；手機寬度下步驟圓點在畫面下方是原本就有的版面。
+
+### S251 魔法城多人繪圖效能（2026-12-18）
+
+- Chromium SwiftShader 獨立場景，20 把掃帚、200 組各 6 顆粒子（其中 20 組煙霧），單幀繪圖呼叫 640 → 62，三角形 25,520、粒子 1,200 不變。未包含城市背景、角色、網路或真機 FPS。
+- 每種混色最多同時顯示 8,192 顆粒子，滿載時略過超額新粒子。保留法術本體、傷害與同步。枝條改深棕到琥珀色，金環帶暖光。
+- 指南影響：無需更新，限城市模型與特效，未改共用入口、權限或操作。
 
 ### S250 魔法城破壞效果與斬擊（2026-12-16，起點 `37b8ed60`）
 

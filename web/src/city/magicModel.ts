@@ -568,28 +568,34 @@ export function makeFlyingBroom() {
   seat.position.set(0, 0.32, -0.15);
   frame.add(seat);
   const wood = new THREE.MeshStandardMaterial({ color: '#603923', roughness: 0.48 });
-  const brass = new THREE.MeshStandardMaterial({ color: '#d8a255', metalness: 0.65, roughness: 0.3 });
-  const twigs = new THREE.MeshStandardMaterial({ color: '#80502c', roughness: 0.88 });
+  const brass = new THREE.MeshStandardMaterial({ color: '#ffca70', emissive: '#713608', metalness: 0.65, roughness: 0.3 });
+  const twigs = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.88 });
   const handle = new THREE.Mesh(new THREE.TubeGeometry(new THREE.CatmullRomCurve3([
     new THREE.Vector3(0, 0.24, -0.74), new THREE.Vector3(0, 0.28, -0.15),
     new THREE.Vector3(0, 0.33, 0.62), new THREE.Vector3(0, 0.47, 1.05)
   ]), 20, 0.045, 8), wood);
   frame.add(handle);
+  const branches: THREE.BufferGeometry[] = [];
+  const base = new THREE.Color('#562c21'), tip = new THREE.Color('#dfa253');
   for (let i = 0; i < 19; i++) {
     const angle = i * 2.39996;
     const radius = 0.045 * Math.sqrt(i);
     const from = new THREE.Vector3(Math.cos(angle) * radius * 0.46, 0.24 + Math.sin(angle) * radius * 0.27, -0.52);
     const to = new THREE.Vector3(Math.cos(angle) * radius, 0.21 + Math.sin(angle) * radius * 0.6, -1.19 + (i % 4) * 0.05);
-    const branch = new THREE.Mesh(new THREE.CylinderGeometry(0.009, 0.023, from.distanceTo(to), 5), twigs);
-    branch.position.copy(from).lerp(to, 0.5);
-    branch.quaternion.setFromUnitVectors(new THREE.Vector3(0, 1, 0), to.sub(from).normalize());
-    frame.add(branch);
+    const branch = new THREE.CylinderGeometry(0.009, 0.023, from.distanceTo(to), 5);
+    const vertices = branch.getAttribute('position');
+    const colors = new Float32Array(vertices.count * 3);
+    for (let v = 0; v < vertices.count; v++) {
+      (vertices.getY(v) > 0 ? tip : base).toArray(colors, v * 3);
+    }
+    branch.setAttribute('color', new THREE.BufferAttribute(colors, 3));
+    const mid = from.clone().lerp(to, 0.5);
+    const rotation = new THREE.Quaternion().setFromUnitVectors(new THREE.Vector3(0, 1, 0), to.sub(from).normalize());
+    branches.push(branch.applyQuaternion(rotation).translate(mid.x, mid.y, mid.z));
   }
-  for (const z of [-0.57, -0.68]) {
-    const collar = new THREE.Mesh(new THREE.TorusGeometry(0.09, 0.018, 8, 18), brass);
-    collar.position.set(0, 0.24, z);
-    frame.add(collar);
-  }
+  frame.add(new THREE.Mesh(mergeGeometries(branches), twigs));
+  const collars = [-0.57, -0.68].map(z => new THREE.TorusGeometry(0.09, 0.018, 8, 18).translate(0, 0.24, z));
+  frame.add(new THREE.Mesh(mergeGeometries(collars), brass));
   obj.traverse((part) => {
     if (part instanceof THREE.Mesh) {
       part.castShadow = true;

@@ -68,3 +68,12 @@ describe('魔法學院城外觀（S229）', () => {
     }
   });
 });
+
+it('掃帚保留騎乘定位，每把只畫木柄、枝條和金環三件', async () => {
+  const { makeFlyingBroom } = await import('./magicModel');
+  const { obj } = makeFlyingBroom();
+  expect(obj.getObjectByName('broom-seat')?.position.toArray()).toEqual([0, 0.32, -0.15]);
+  let meshes = 0;
+  obj.traverse(part => { if (part.type === 'Mesh') meshes++; });
+  expect(meshes).toBe(3);
+});

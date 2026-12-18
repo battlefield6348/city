@@ -84,3 +84,5 @@
 - S250 城市施法成功時由 CityView 透過 auth 儲存解鎖，AvatarModal 控制穿戴。
 
 - S250 realtime.ts 的 sendElement 和 onElement 走獨立的 WebSocket 事件，普通 city 訊息不解析為對波比分。
+
+- S251 魔法城掃帚模型在 city/magicModel.ts，粒子批次在 city/spellView.ts，共用於玩家與 NPC。

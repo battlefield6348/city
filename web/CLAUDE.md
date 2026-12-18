@@ -91,3 +91,5 @@ Vue 3 前端（Vite + TypeScript + naive-ui + pinia + vue-router）。結構與�
 - S250 神羅天征獎勵披風使用 public/textures/storm.svg，來源登記於 docs/city-asset-registry。
 
 - S250 魔法城火水對波需要支援 element 的 API，使用 VITE_PLAY_MODE=on。手持書新增水球畫法。
+
+- S251 魔法城掃帚及粒子測試可跑 `npm test -- src/city/magic.test.ts src/city/spellView.test.ts`。
