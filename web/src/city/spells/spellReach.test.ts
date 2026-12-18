@@ -13,6 +13,7 @@ it('蓄滿時只有神羅天征打人的範圍是全城，其他招停在 RADIUS
     expect(city.hurtOf(k, 1, { x: 0, z: 0 })).toBe((HURT_RADIUS[k] ?? RADIUS[k])![1]);
   }
   expect(city.hurtOf('water', 1, { x: 0, z: 0 })).toBeLessThan(RADIUS.water![1]); // 水球比畫面範圍小（2026-12-18 使用者）
+  expect(city.hurtOf('triangle', 1, { x: 0, z: 0 })).toBeLessThan(RADIUS.triangle![1]); // 火球同樣
   expect(city.hurtOf('repulse', 1, { x: 0, z: 0 })).toBe(city.reachOf('repulse', 1, { x: 0, z: 0 }));
 });
 

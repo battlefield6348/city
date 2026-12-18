@@ -107,7 +107,8 @@ export const RADIUS: Partial<Record<SpellKind, [number, number]>> = {
 };
 /** 打人（扣血、推飛、定身、捲人）的範圍跟 RADIUS 不同的招（世界單位，照蓄力線性）；沒列的照 RADIUS。神羅天征另外照全城（場景 hurtOf）。 */
 export const HURT_RADIUS: Partial<Record<SpellKind, [number, number]>> = {
-  water: [0.4, 1.2] // 2026-12-18 使用者：水球殺傷範圍太廣（原本照 RADIUS 0.7～2.6）
+  water: [0.4, 1.2], // 2026-12-18 使用者：水球殺傷範圍太廣（原本照 RADIUS 0.7～2.6）
+  triangle: [0.4, 1.2] // 火球同日跟著縮（原本同水球）
 };
 export function hurtRadius(kind: SpellKind, power: number): number {
   const r = HURT_RADIUS[kind];
