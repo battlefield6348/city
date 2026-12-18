@@ -6,7 +6,7 @@ export const RESTORE_SECONDS = 600; // 多久復原一次；照電腦時間切�
 export const ruinEpoch = (wall: number) => Math.floor(wall / RESTORE_SECONDS);
 
 // 同步用索引：新的只往後加
-export const RUIN_STYLES = ['fall', 'bolt', 'burn', 'ice', 'shatter', 'lean', 'topple', 'lift', 'sink', 'cut', 'crumble', 'implode'] as const;
+export const RUIN_STYLES = ['fall', 'bolt', 'burn', 'ice', 'shatter', 'lean', 'topple', 'lift', 'sink', 'cut', 'crumble', 'implode', 'blast', 'scatter', 'shred'] as const;
 export type RuinStyle = (typeof RUIN_STYLES)[number];
 /** 切面：法向量（y ≥ 0，指向掉下去的那半）與常數，n·p = c 的點在切面上（世界座標）。 */
 export type CutPlane = [number, number, number, number];
@@ -16,29 +16,35 @@ export const BURN_SECONDS = 6; // 火焰：燒多久才垮
 export const CHIP_HP = 20; // 光彈、光痕一點一點打，累積到這麼多就垮
 export const RUBBLE_LEFT = 0.06; // 瓦礫剩幾成高（跟 collapse.ts 的 RUBBLE 一樣）
 const LEAN = 0.3; // 推歪的角度（弧度）
-const SECONDS: Record<RuinStyle, number> = { fall: 2.5, bolt: 1.2, burn: BURN_SECONDS + 2.5, ice: 0, shatter: 0.4, lean: 0.9, topple: 2, lift: 3, sink: 3, cut: 3, crumble: 1.6, implode: 2 };
+export const BLAST_SLIDE = 3; // 神羅天征：整棟或瓦礫被衝擊波往外推多遠
+const SHRED_LEFT = 0.4; // 旋風：上半截被捲碎，剩幾成高
+const SECONDS: Record<RuinStyle, number> = { fall: 2.5, bolt: 1.2, burn: BURN_SECONDS + 2.5, ice: 0, shatter: 0.4, lean: 0.9, topple: 2, lift: 3, sink: 3, cut: 3, crumble: 1.6, implode: 2, blast: 2, scatter: 1.5, shred: 2.2 };
 /** 這種樣子動多久；之後就停住等復原。 */
 export const ruinSeconds = (s: RuinStyle) => SECONDS[s];
 /** 樓還站著（還擋子彈、還有屋頂）：推歪、冰封、還在燒。 */
 export const standing = (s: RuinStyle, age: number) => s === 'ice' || s === 'lean' || (s === 'burn' && age < BURN_SECONDS);
 
-/** 這一招打到目前是 prev 的建築（null 是完好）會變成什麼；null 是沒有變化。 */
-export function nextRuin(kind: SpellKind, prev: RuinStyle | null): RuinStyle | null {
+/** 這一招打到目前是 prev 的建築（null 是完好）會變成什麼；null 是沒有變化。up：prev 還站著（燒到一半的樓）。 */
+export function nextRuin(kind: SpellKind, prev: RuinStyle | null, up = prev === null || prev === 'ice' || prev === 'lean'): RuinStyle | null {
+  if (kind === 'repulse') { // 衝擊波：站著的整棟往外推倒，倒了的瓦礫一起往外推；吸走、沉下、推過的不再動
+    if (up) return 'blast';
+    return prev === 'blast' || prev === 'scatter' || prev === 'implode' || prev === 'sink' ? null : 'scatter';
+  }
   if (kind === 'blackHole' && (prev === 'ice' || prev === 'lean')) return 'implode';
   if (prev === 'ice') return 'shatter'; // 冰封的樓再挨任何一下就碎
   if (prev === 'lean') return kind === 'tap' || kind === 'none' ? null : 'topple'; // 已經歪了，再一下就倒
   if (prev === 'cut') return kind === 'tap' || kind === 'none' ? null : 'crumble'; // 剩下的半截從半截開始垮（不是整棟重倒一次）
   if (prev !== null) return null;
-  const first: Partial<Record<SpellKind, RuinStyle>> = { blackHole: 'implode', repulse: 'topple', line: 'lean', circle: 'sink', zigzag: 'bolt', triangle: 'burn', water: 'topple', diamond: 'ice', spiral: 'lift', slash: 'cut' };
+  const first: Partial<Record<SpellKind, RuinStyle>> = { blackHole: 'implode', repulse: 'topple', line: 'lean', circle: 'sink', zigzag: 'bolt', triangle: 'burn', water: 'topple', diamond: 'ice', spiral: 'shred', slash: 'cut' };
   return first[kind] ?? null;
 }
 /** 範圍魔法的破壞從打中點往外擴（單位／秒）；再大也在 2 秒內到邊緣。分批倒也不會一格擠進幾百棟。 */
 export const waveSpeed = (r: number) => Math.max(25, r / 2);
 export const MAX_CUTS = 24; // 同時最多切開幾棟：切開的不能合併繪製，多的改成直接垮
 
-/** squash 垂直縮放、tilt 往 dir 倒幾弧度、flat 倒下後再壓扁、twist 水平轉、lift 往上幾單位、sink 沉下去幾成高、size 整體縮放。 */
-export interface RuinShape { squash: number; tilt: number; flat: number; twist: number; lift: number; sink: number; size: number }
-const still: RuinShape = { squash: 1, tilt: 0, flat: 1, twist: 0, lift: 0, sink: 0, size: 1 };
+/** squash 垂直縮放、tilt 往 dir 倒幾弧度、flat 倒下後再壓扁、twist 水平轉、lift 往上幾單位、sink 沉下去幾成高、size 整體縮放、slide 往 dir 滑幾單位。 */
+export interface RuinShape { squash: number; tilt: number; flat: number; twist: number; lift: number; sink: number; size: number; slide: number }
+const still: RuinShape = { squash: 1, tilt: 0, flat: 1, twist: 0, lift: 0, sink: 0, size: 1, slide: 0 };
 const mix = (a: number, b: number, t: number) => a + (b - a) * t;
 
 /** 第 age 秒的樣子（cut、crumble 的上半截另外由 ruinModel 的 pieceMatrix 算）。 */
@@ -56,6 +62,9 @@ export function ruinShape(style: RuinStyle, age: number): RuinShape {
     case 'shatter': return { ...still, squash: mix(1, 0.03, p * p) };
     case 'lean': return { ...still, tilt: LEAN * Math.min(1, p * 1.4) * (1 + 0.3 * Math.sin(p * Math.PI)) };
     case 'topple': return { ...still, tilt: mix(LEAN, 1.5, p * p), flat: mix(1, RUBBLE_LEFT, Math.max(0, (p - 0.75) / 0.25)) };
+    case 'blast': return { ...still, tilt: mix(LEAN, 1.5, p * p), slide: BLAST_SLIDE * (1 - (1 - p) ** 2) }; // 整棟往外倒、被推著滑出去，不壓扁
+    case 'scatter': return { ...still, squash: RUBBLE_LEFT, slide: BLAST_SLIDE * (1 - (1 - p) ** 2) };
+    case 'shred': return { ...still, squash: mix(1, SHRED_LEFT, p), twist: 0.06 * Math.sin(p * 45) * (1 - p) }; // 風颳到的上半截碎掉，地基留著
     case 'implode': return { ...still, size: 1 - p ** 3 };
     case 'lift': return p >= 1 ? { ...still, squash: 0.03 } : { ...still, twist: 14 * p * p, lift: 9 * p * p, size: 1 - 0.95 * p * p }; // 捲走後只剩地基
     case 'sink': return { ...still, sink: (1 - RUBBLE_LEFT) * p * p, tilt: 0.02 * Math.sin(p * 50) * (1 - p) };
@@ -141,5 +150,5 @@ export function parseRuins(data: unknown, wall: number, known: (key: string) => 
   return { ruins, marks };
 }
 /** 兩邊看到的不一樣時誰算數：倒了的贏過還站著的；一樣的保留原本的。 */
-const rank = (r: Ruin) => (r.style === 'ice' || r.style === 'lean' ? 0 : r.style === 'cut' ? 1 : 2);
+const rank = (r: Ruin) => (r.style === 'ice' || r.style === 'lean' ? 0 : r.style === 'cut' ? 1 : r.style === 'burn' ? 1.5 : r.style === 'scatter' ? 3 : 2);
 export const overrides = (next: Ruin, prev: Ruin | undefined) => !prev || rank(next) > rank(prev);

@@ -22,7 +22,7 @@ export function ruinMatrix(r: Pick<Ruin, 'style' | 'dir' | 'center'>, age: numbe
     return suctionMatrix(at, new THREE.Vector3(...r.center), age);
   }
   const axis = new THREE.Vector3(Math.cos(r.dir), 0, -Math.sin(r.dir)); // 往 dir 那邊倒
-  return new THREE.Matrix4().makeTranslation(at.x, at.y + s.lift - s.sink * h, at.z)
+  return new THREE.Matrix4().makeTranslation(at.x + Math.sin(r.dir) * s.slide, at.y + s.lift - s.sink * h, at.z + Math.cos(r.dir) * s.slide)
     .multiply(new THREE.Matrix4().makeScale(s.size, s.size * s.flat, s.size))
     .multiply(new THREE.Matrix4().makeRotationAxis(axis, s.tilt))
     .multiply(new THREE.Matrix4().makeRotationY(s.twist))
@@ -237,10 +237,10 @@ export class RuinView {
   }
 }
 
-/** 樹被打到的樣子（以樹根為軸，乘在原本矩陣前面）：推飛、斬擊、雷電倒地，火焰燒到剩樹樁，光明壓扁，旋風連根捲走。 */
+/** 樹被打到的樣子（以樹根為軸，乘在原本矩陣前面）：推飛、斬擊、雷電、旋風吹倒，火焰燒到剩樹樁，光明壓扁，黑洞吸走。 */
 function treeMatrix(m: RuinMark, x: number, y: number, z: number): THREE.Matrix4 {
   const out = new THREE.Matrix4().makeTranslation(x, y, z);
-  if (m.kind === 'spiral' || m.kind === 'blackHole') out.multiply(new THREE.Matrix4().makeScale(0, 0, 0));
+  if (m.kind === 'blackHole') out.multiply(new THREE.Matrix4().makeScale(0, 0, 0));
   else if (m.kind === 'triangle') out.multiply(new THREE.Matrix4().makeScale(0.5, 0.14, 0.5));
   else if (m.kind === 'circle') out.multiply(new THREE.Matrix4().makeScale(1.3, 0.07, 1.3));
   else {

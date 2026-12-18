@@ -46,7 +46,9 @@ S229 畫符施法的純函式核心（不碰 Three.js 物件、不碰 DOM），�
   - `{ru}` 要在 CityView 的 `parsePeer` 之前攔下，不然會被當成壞的狀態。
   - 斬擊：`castOf` 直線一律是 `slash`，向右尖角 > 是推飛（封包沿用 line）。畫好後刀痕中點移到準心（`endInk`，2026-12-16 使用者：偏在右邊不直覺），從準心砍出去。切開的樓是把那一棟複製成兩份、各用一個裁切面；材質 `clone()` 不會帶 `onBeforeCompile`，要自己搬。
 
-- S250 repulse 神羅天征：右鍵畫 W，放開右鍵後按住左鍵蓄力，放開左鍵施放，同步封包省略筆畫，4 秒滿蓄力，半徑從 2 到最遠城角，耗魔 3%～50%。pushVector 傳入零方向以中心向外推。建築直接 topple，地面痕跡按半徑區分。
+- S250 repulse 神羅天征：右鍵畫 W，放開右鍵後按住左鍵蓄力，放開左鍵施放，同步封包省略筆畫，4 秒滿蓄力，半徑從 2 到最遠城角，耗魔 3%～50%。pushVector 傳入零方向以中心向外推。地面痕跡按半徑區分。2026-12-18 使用者：不該把建築壓成平面——站著的（含還在燒的，`nextRuin` 第三個參數 `up`）變 `blast`：往外倒並滑出 `BLAST_SLIDE`，不壓扁；已經倒的殘骸變 `scatter`：瓦礫往外推；`blast`／`scatter`／`implode`／`sink` 不再動。`scatter` 的 `rank` 最高（3），`burn` 1.5 讓 `blast` 蓋得過。
+
+- 旋風破壞（2026-12-18 使用者：風不能把整棟連根拔起捲著轉，只有風颳到的地方壞）：`CityScene.tornadoRuin` 沿準心往前 `TORNADO_RANGE`、`TORNADO_SECONDS`（跟 pixelFx 的 tornado 一輪一樣長）走，離路線漏斗半徑（`min(r, 12) × 0.5`）內的建築在風到的那一刻變 `shred`（上半截颳碎、剩 `SHRED_LEFT`、地基不動），地面痕跡沿路一段一段加（最多 9 個）；樹被吹倒（`treeMatrix` 不再縮成 0）。舊的 `lift` 留在 `RUIN_STYLES` 只為同步索引。
 
 - S250 黑洞與旋風：魔杖 castOf 只將向內螺旋映射為 blackHole，向外為 none，往下畫 S 才放旋風（沿用封包代號 spiral）。手勢實驗室的 recognize 仍辨識兩個方向的螺旋。黑洞使用 pixelfx 的 shadow/black-hole，15 FPS、60 格。
 

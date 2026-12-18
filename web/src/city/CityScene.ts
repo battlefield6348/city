@@ -7,7 +7,7 @@ import { applyTreeRuin, pieceMatrix, ruinMatrix, RuinView, type RuinPart, origin
 import { BURN_SECONDS, CHIP_HP, cutHeight, MAX_CUTS, waveSpeed, fells, markKey, MARK_KINDS, MAX_MARKS, MAX_RUINS, nextRuin, overrides, packRuins, parseRuins, planeOf, ruinEpoch, ruinSeconds, slashHits, slashOf, standing, type CutPlane, type Ruin, type RuinMark, type RuinStyle } from './spells/ruin'; // S229 魔杖
 import { GuardianCharge } from './guardianCharge'; // 召喚守護靈的衝鋒
 import { isWraith, RED_STARS, WRAITH_DRAIN, WRAITH_DRAIN_R, WRAITH_HURT, WRAITH_KILLS, WRAITH_SOFT, WraithSwarm } from './shadowWraith'; // 擊破 50 名後的噬光幽影
-import { castOf, vortexStep, TORNADO_RANGE, chargePower, spellCost, COOLDOWN, HEAL_AMOUNT, SHIELD_CENTER_Y, shieldEntry, spellDamage, MANA_MAX, MANA_IDLE, MANA_REFILL, BARRAGE_TICK, BARRAGE_DAMAGE, BARRAGE_FLUSH, BARRAGE_SECONDS, shieldCost, inkStep, inReach, isSelfSpell, MAX_SPELLS, slashRange, cityReach, packSpell, PUSH_SECONDS as SPELL_PUSH, pushDist, pushVector, spellRadius, SPELLS, spellSize, STUN_SECONDS as SPELL_STUN, type SpellKind, type SpellShot } from './spells/wandSpell';
+import { castOf, vortexStep, TORNADO_RANGE, TORNADO_SECONDS, chargePower, spellCost, COOLDOWN, HEAL_AMOUNT, SHIELD_CENTER_Y, shieldEntry, spellDamage, MANA_MAX, MANA_IDLE, MANA_REFILL, BARRAGE_TICK, BARRAGE_DAMAGE, BARRAGE_FLUSH, BARRAGE_SECONDS, shieldCost, inkStep, inReach, isSelfSpell, MAX_SPELLS, slashRange, cityReach, packSpell, PUSH_SECONDS as SPELL_PUSH, pushDist, pushVector, spellRadius, SPELLS, spellSize, STUN_SECONDS as SPELL_STUN, type SpellKind, type SpellShot } from './spells/wandSpell';
 import { GUARD_BOLT, GUARD_CAST_INTERVAL, GUARD_HIT_RADIUS, GUARD_PORTAL_SECONDS, GUARD_SPAWN_EVERY, MUSOU_CHARGE, MUSOU_OWL_DAMAGE, MUSOU_OWL_INTERVAL, MUSOU_OWL_RANGE, MUSOU_SECONDS, guardHitChance, guardsFor, guardSpawnSpot } from './magicGuards'; // S229 魔法衛兵
 import type { Point as InkPoint } from './spells/recognizer';
 import {IncidentOcclusion} from './hop/incidentOcclusion';
@@ -12687,6 +12687,7 @@ export class CityScene {
   // 自己的招式打中 at：範圍內的建築由近到遠照招式變樣子、留地面痕跡（樹、燈籠照痕跡倒）
   private ruinAt(kind: SpellKind, at: THREE.Vector3, dir: THREE.Vector3, r: number, power: number) {
     if (!cityRuntime.theme.wand) return;
+    if (kind === 'spiral') return this.tornadoRuin(at, dir, r);
     const reach = Math.max(r, 0.25); // 光彈沒有範圍：打在牆上就算
     const near = this.ruinTargets().flatMap(({ b, solids }) => {
       const d = Math.min(...solids.map(({ box, top }) => Math.hypot(Math.max(0, box.minX - at.x, at.x - box.maxX), Math.max(0, PLATE_TOP - at.y, at.y - top), Math.max(0, box.minZ - at.z, at.z - box.maxZ))));
@@ -12695,8 +12696,9 @@ export class CityScene {
     const push = Math.atan2(dir.x, dir.z);
     const now = performance.now() / 1000;
     for (const { b, d } of near) this.ruinQueue.push({ due: now + d / waveSpeed(r), run: () => {
-      const prev = this.ruins.get(b.key)?.style ?? null;
-      let style = nextRuin(kind, prev);
+      const cur = this.ruins.get(b.key);
+      const prev = cur?.style ?? null;
+      let style = nextRuin(kind, prev, !cur || standing(cur.style, Date.now() / 1000 - cur.at));
       if (!style && prev === null && (kind === 'tap' || kind === 'none')) {
         const n = (this.chips.get(b.key) ?? 0) + (kind === 'tap' ? 1 : 4) * Math.round(1 + 4 * power);
         this.chips.set(b.key, n);
@@ -12705,6 +12707,33 @@ export class CityScene {
       if (style) this.setRuin(b.key, { style, center: style === 'implode' ? [at.x, at.y, at.z] : undefined, dir: kind === 'line' || (style === 'topple' && kind !== 'repulse') ? push : Math.atan2(b.x - at.x, b.z - at.z), at: Date.now() / 1000 }, null, true);
     } });
     if (r > 0 && MARK_KINDS.includes(kind)) this.addRuinMark({ kind, at: kind === 'blackHole' ? Date.now() / 1000 : undefined, x: at.x, y: at.y, z: at.z, r, dir: push });
+  }
+
+  // 旋風沿準心往前走 TORNADO_RANGE：風颳到的（離路線 tr 內）在風到的那一刻才壞，沿路一段一段留痕跡、吹倒樹
+  private tornadoRuin(at: THREE.Vector3, dir: THREE.Vector3, r: number) {
+    const f = new THREE.Vector3(dir.x, 0, dir.z);
+    if (f.lengthSq() < 1e-6) return;
+    f.normalize();
+    const tr = Math.min(r, 12) * 0.5; // 漏斗的半徑，跟畫出來的旋風一樣大
+    const now = performance.now() / 1000;
+    const push = Math.atan2(f.x, f.z);
+    const STEPS = 28;
+    for (const { b, solids } of this.ruinTargets()) {
+      for (let i = 0; i <= STEPS; i++) {
+        const x = at.x + f.x * TORNADO_RANGE * i / STEPS, z = at.z + f.z * TORNADO_RANGE * i / STEPS;
+        if (!solids.some(({ box }) => Math.hypot(Math.max(0, box.minX - x, x - box.maxX), Math.max(0, box.minZ - z, z - box.maxZ)) <= tr)) continue;
+        this.ruinQueue.push({ due: now + TORNADO_SECONDS * i / STEPS, run: () => {
+          const style = nextRuin('spiral', this.ruins.get(b.key)?.style ?? null);
+          if (style) this.setRuin(b.key, { style, dir: push, at: Date.now() / 1000 }, null, true);
+        } });
+        break;
+      }
+    }
+    const n = Math.min(8, Math.ceil(TORNADO_RANGE / Math.max(tr, 0.5)));
+    for (let i = 0; i <= n; i++) {
+      const x = at.x + f.x * TORNADO_RANGE * i / n, z = at.z + f.z * TORNADO_RANGE * i / n;
+      this.ruinQueue.push({ due: now + TORNADO_SECONDS * i / n, run: () => this.addRuinMark({ kind: 'spiral', x, y: at.y, z, r: tr, dir: push }) });
+    }
   }
 
   private addRuinMark(m: RuinMark, send = true) {
@@ -12745,11 +12774,12 @@ export class CityScene {
       if (this.tower && this.tower.phase !== 'air' && this.tower.b.key === b.key) this.leaveTower(b);
       return;
     }
-    this.crumble(b, by, style === 'shatter' ? '#c9f4ff' : style === 'burn' || style === 'bolt' ? '#4a4542' : '#a89f92', style === 'cut' ? 0 : style === 'shatter' || style === 'lift' || style === 'sink' ? 6 : 14); // 斬擊不揚灰，不然切口整個被蓋住
+    this.crumble(b, by, style === 'shatter' ? '#c9f4ff' : style === 'burn' || style === 'bolt' ? '#4a4542' : '#a89f92', style === 'cut' ? 0 : style === 'shatter' || style === 'lift' || style === 'sink' || style === 'scatter' || style === 'shred' ? 6 : 14); // 斬擊不揚灰，不然切口整個被蓋住
     const fx = (this.spellFx ??= new SpellFx(this.scene, this.glowMap));
     const h = b.builtFloors * FLOOR_HEIGHT;
     if (style === 'shatter') for (let i = 0; i < 4; i++) fx.spark({ x: b.x, y: PLATE_TOP + (h * (i + 0.5)) / 4, z: b.z }, '#c9f4ff', 40, 4, { spread: b.size / 2, size: 0.16, life: 1.2 }); // 整棟碎成冰屑
     if (style === 'lift') fx.pixel('tornado', { x: b.x, y: PLATE_TOP, z: b.z }, b.size * 0.8, true);
+    if (style === 'shred') fx.spark({ x: b.x, y: PLATE_TOP + h * 0.7, z: b.z }, '#8a7a64', 40, 3, { spread: b.size / 2, rise: 4, size: 0.14, life: 1.4 }); // 颳碎的上半截飛散
     this.shake = Math.max(this.shake, SHAKE * this.spellGain(new THREE.Vector3(b.x, 0, b.z)));
   }
 

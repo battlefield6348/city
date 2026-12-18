@@ -367,33 +367,82 @@ export class SpellFx {
     return s;
   }
 
+  // 火球、水球的樣子（S251 使用者：不要都只是一顆圓球）。球的 +z 朝施法的人＝飛行的後方。
+  // 火球：前端白熱、往後拉成會跳動的火舌（雜訊挖洞），疊加發光；水球：表面一直晃動變形的半透明水團，邊緣亮、裡面有流動的水紋與高光。
   private ball(kind: 'triangle' | 'water', size: number) {
     let material = this.balls.get(kind);
     if (!material) {
+      const noise = `
+        float h3(vec3 p) { return fract(sin(dot(p, vec3(127.1, 311.7, 74.7))) * 43758.5453); }
+        float vnoise(vec3 p) {
+          vec3 i = floor(p), f = fract(p); f = f * f * (3. - 2. * f);
+          return mix(mix(mix(h3(i), h3(i + vec3(1,0,0)), f.x), mix(h3(i + vec3(0,1,0)), h3(i + vec3(1,1,0)), f.x), f.y),
+                     mix(mix(h3(i + vec3(0,0,1)), h3(i + vec3(1,0,1)), f.x), mix(h3(i + vec3(0,1,1)), h3(i + vec3(1,1,1)), f.x), f.y), f.z);
+        }`;
+      const fire = kind === 'triangle';
       material = new THREE.ShaderMaterial({
-        uniforms: {
-          tint: { value: new THREE.Color(SPELLS[kind].color) },
-          core: { value: new THREE.Color(kind === 'water' ? '#96ffff' : '#fff283') }
-        },
-        vertexShader: `
+        uniforms: { time: { value: 0 } },
+        transparent: true,
+        depthWrite: false,
+        vertexShader: noise + (fire ? `
+          uniform float time;
           varying vec3 pos, n, eye;
           void main() {
-            vec4 p = modelViewMatrix * vec4(position,1.);
-            pos = position;
+            vec3 p = position;
+            float back = max(p.z, 0.);
+            float tongue = vnoise(vec3(p.xy * 3., time * 6. - p.z * 2.));
+            p.xy *= 1. - .6 * back;                       // 往後收成尖尾
+            p.z += back * back * (2.2 + 1.6 * tongue);    // 火舌一伸一縮
+            p.xy += back * .25 * vec2(sin(time * 13. + p.z * 5.), cos(time * 11. + p.z * 4.));
+            pos = p;
+            vec4 mv = modelViewMatrix * vec4(p, 1.);
             n = normalMatrix * normal;
-            eye = -p.xyz;
-            gl_Position = projectionMatrix * p;
-          }`,
-        fragmentShader: `
+            eye = -mv.xyz;
+            gl_Position = projectionMatrix * mv;
+          }` : `
+          uniform float time;
           varying vec3 pos, n, eye;
-          uniform vec3 tint, core;
           void main() {
-            float edge = 1. - abs(dot(normalize(n), normalize(eye)));
-            float swirl = sin(pos.y*13. + 4.*sin(4.*pos.x + pos.z*6.));
-            float light = .14 + .6*smoothstep(.36,1.,swirl) + .85*edge*edge;
-            gl_FragColor = vec4(mix(tint,core,min(light,1.)),1.);
+            vec3 p = position;
+            float wob = .09 * sin(p.x * 4. + time * 6.) * sin(p.y * 3.5 + time * 5.) + .06 * sin(p.z * 5. + time * 8.) + .05 * (vnoise(p * 2.5 + time * 1.5) - .5);
+            p *= 1. + wob;
+            p.z *= 1.15 + .05 * sin(time * 7.);           // 飛的時候往後拉一點，像一團水
+            pos = p;
+            vec4 mv = modelViewMatrix * vec4(p, 1.);
+            n = normalMatrix * normalize(normal + wob * 2. * normal.yzx);
+            eye = -mv.xyz;
+            gl_Position = projectionMatrix * mv;
+          }`),
+        fragmentShader: noise + (fire ? `
+          uniform float time;
+          varying vec3 pos, n, eye;
+          void main() {
+            float face = abs(dot(normalize(n), normalize(eye)));
+            float back = clamp(pos.z / 3.4, 0., 1.);
+            float flame = vnoise(pos * 4. + vec3(0., 0., -time * 9.)) * .6 + vnoise(pos * 9. + vec3(time * 3., 0., -time * 14.)) * .4;
+            float a = smoothstep(back * .9, back * .9 + .25, flame + .25 - back * .2); // 尾巴被雜訊吃成一條條火舌
+            if (a < .02) discard;
+            float heat = clamp(face * .95 - back * 1.2 + flame * .3, 0., 1.);
+            vec3 col = mix(vec3(.55, .04, .02), vec3(1., .38, .05), smoothstep(.05, .45, heat));
+            col = mix(col, vec3(1., .86, .35), smoothstep(.45, .8, heat));
+            col = mix(col, vec3(1., .98, .82), smoothstep(.9, 1.05, heat));
+            gl_FragColor = vec4(col, a * (.75 + .25 * face) * (1. - back * .35));
             #include <colorspace_fragment>
-          }`
+          }` : `
+          uniform float time;
+          varying vec3 pos, n, eye;
+          void main() {
+            vec3 nn = normalize(n), e = normalize(eye);
+            float face = abs(dot(nn, e));
+            float rim = pow(1. - face, 2.5);
+            float flow = sin(pos.y * 9. + time * 4. + 3. * vnoise(pos * 3. + time)) * .5 + .5;
+            vec3 col = mix(vec3(.02, .22, .55), vec3(.12, .62, .95), face * .7 + flow * .25);
+            col += vec3(.75, .97, 1.) * rim;
+            col += vec3(1.) * pow(max(dot(reflect(-e, nn), normalize(vec3(.4, .8, .45))), 0.), 40.) * 1.4; // 高光
+            col += vec3(.5, .9, 1.) * smoothstep(.92, 1., flow) * face * .35;                              // 水裡反光的水紋
+            gl_FragColor = vec4(col, .5 + .45 * rim);
+            #include <colorspace_fragment>
+          }`)
       });
       this.balls.set(kind, material);
     }
@@ -407,7 +456,7 @@ export class SpellFx {
   private shape(kind: SpellKind, stroke: Point[], size: number, closed = false, color = SPELLS[kind].color, fine = false) {
     const g = new THREE.Group();
     if (kind === 'water' || kind === 'triangle') {
-      g.add(this.ball(kind, size), this.orb(color, size * 4));
+      g.add(this.ball(kind, size), this.orb(color, size * (kind === 'water' ? 2.2 : 2.6)));
       return g;
     }
     if (kind === 'tap' || stroke.length < 2) {
@@ -744,6 +793,8 @@ export class SpellFx {
         else if (now >= b.off) b.beam.visible = false;
       }
     }
+    const now = performance.now() / 1000;
+    for (const mat of this.balls.values()) mat.uniforms.time!.value = now;
     this.flights = this.flights.filter((f) => {
       f.age += dt;
       f.d = Math.min(f.len, f.d + f.speed * dt);
@@ -764,8 +815,12 @@ export class SpellFx {
         }
         f.trail.geometry.attributes.position!.needsUpdate = true;
       }
-      if ((f.kind === 'triangle' || f.kind === 'water') && Math.random() < dt * 28) {
-        this.spark(p, f.color, 5, 0.7, {life: 0.32, rise: f.kind === 'water' ? -0.3 : 0.6, size: 0.09});
+      if (f.kind === 'triangle' && Math.random() < dt * 28) {
+        this.spark(p, '#ffb347', 5, 0.8, { life: 0.4, rise: 1.2, size: 0.09 }); // 火星往上飄
+        if (Math.random() < 0.3) this.spark(p.clone().addScaledVector(f.dir, -0.6), '#3a2a26', 2, 0.4, { dark: true, life: 0.7, rise: 1, size: 0.25, grow: 2.5, alpha: 0.5 }); // 黑煙
+      }
+      if (f.kind === 'water' && Math.random() < dt * 28) {
+        this.spark(p, '#bff6ff', 4, 0.9, { life: 0.5, gravity: 6, rise: -0.2, size: 0.07 }); // 甩出去往下掉的水滴
       }
       if (f.d < f.len) return true;
       f.onLand?.();

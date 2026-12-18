@@ -1,12 +1,12 @@
 import { describe, expect, it } from 'vitest';
 import { castOf, cityReach, packSpell, parseSpells, pushDist, pushVector, chargePower, spellCost, spellRadius } from './wandSpell';
-import { BURN_SECONDS, cutHeight, fells, markKey, nextRuin, overrides, packRuins, parseRuins, planeOf, RESTORE_SECONDS, ruinEpoch, ruinSeconds, ruinShape, RUIN_STYLES, slashHits, slashOf, standing, type Ruin, type RuinMark } from './ruin';
+import { BLAST_SLIDE, BURN_SECONDS, cutHeight, fells, markKey, nextRuin, overrides, packRuins, parseRuins, planeOf, RESTORE_SECONDS, ruinEpoch, ruinSeconds, ruinShape, RUIN_STYLES, slashHits, slashOf, standing, type Ruin, type RuinMark } from './ruin';
 
 const unit = (x: number, y: number, z: number) => { const l = Math.hypot(x, y, z); return { x: x / l, y: y / l, z: z / l }; };
 
 describe('破壞規則', () => {
   it('每招第一下各有各的樣子，光彈不會一下就倒', () => {
-    expect(['line', 'circle', 'zigzag', 'triangle', 'diamond', 'spiral', 'slash'].map((k) => nextRuin(k as never, null))).toEqual(['lean', 'sink', 'bolt', 'burn', 'ice', 'lift', 'cut']);
+    expect(['line', 'circle', 'zigzag', 'triangle', 'diamond', 'spiral', 'slash'].map((k) => nextRuin(k as never, null))).toEqual(['lean', 'sink', 'bolt', 'burn', 'ice', 'shred', 'cut']);
     expect(nextRuin('tap', null)).toBeNull();
   });
   it('連段：冰封再打就碎、推歪再打就倒、斬剩的再打就垮；倒了的不再變', () => {
@@ -92,7 +92,16 @@ describe('神羅天征', () => {
   it('向兩側推開、一次推倒整棟，同地點大招仍會擴大破壞範圍', () => {
     const at = { x: 0, y: 0, z: 0 };
     for (const x of [-1, 1]) expect(pushVector(at, at, { x, z: 0 }, pushDist(1, true)).x).toBe(12 * x);
-    expect(nextRuin('repulse', null)).toBe('topple');
+    expect(nextRuin('repulse', null)).toBe('blast');
+    expect(nextRuin('repulse', 'burn', true)).toBe('blast'); // 還在燒、還站著
+    expect(['fall', 'topple', 'shred', 'cut'].map((p) => nextRuin('repulse', p as never))).toEqual(['scatter', 'scatter', 'scatter', 'scatter']); // 殘骸一起推
+    expect(['blast', 'scatter', 'implode'].map((p) => nextRuin('repulse', p as never))).toEqual([null, null, null]);
+    const end = ruinShape('blast', 9);
+    expect(end.flat).toBe(1); // 不壓成平面
+    expect(end.slide).toBe(BLAST_SLIDE);
+    expect(ruinShape('scatter', 9).slide).toBe(BLAST_SLIDE);
+    expect(overrides({ style: 'scatter', dir: 0, at: 0 }, { style: 'fall', dir: 0, at: 0 })).toBe(true);
+    expect(ruinShape('shred', 9)).toMatchObject({ lift: 0, size: 1 }); // 旋風不把整棟連根捲走
     const mark: RuinMark = { ...at, kind: 'repulse', r: 10, dir: 0 };
     expect(markKey(mark)).not.toBe(markKey({ ...mark, r: 2 }));
     expect(fells(mark, 8, 0)).toBe(true);

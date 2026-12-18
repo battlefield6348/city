@@ -46,6 +46,7 @@ export const BLIND_SECONDS = 4; // 光明：衛兵失明幾秒（不攻擊）
 export const FIRE_SECONDS = 5; // 火焰：地上留火幾秒
 export const FIRE_TICK = 1; // 火焰：每幾秒燒一次
 export const TORNADO_RANGE = 14; // 旋風：沿準心方向走多遠
+export const TORNADO_SECONDS = 2; // 旋風走完那段要多久（pixelFx 的 tornado 30 格、15 fps）
 export const HEAL_AMOUNT = 35; // 治癒：範圍內每個玩家回多少血（MAX_HP 100）
 // 魔力（2026-12-09 使用者）：一格是 0.1%，滿 MANA_MAX。護盾一直開著，擋下一下照那下的傷害扣（傷害 25 扣 2.5%）；
 // 轟炸施放時扣一次。沒在轟炸、MANA_IDLE 秒沒擋東西就慢慢回，MANA_REFILL 秒回滿

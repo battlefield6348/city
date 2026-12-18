@@ -22,7 +22,7 @@ it('黑洞封包保留圖案，建築收縮，旋風仍會捲起建築', () => {
   expect(shot.stroke.length).toBeGreaterThan(2);
   expect(nextRuin(shot.kind, null)).toBe('implode');
   expect(ruinShape('implode', 2).size).toBe(0);
-  expect(nextRuin('spiral', null)).toBe('lift');
+  expect(nextRuin('spiral', null)).toBe('shred');
 });
 
 it('渦流繞中心收攏，最後一步不越過中心', () => {
