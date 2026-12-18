@@ -38,3 +38,6 @@ export function moveDir(look: Point, forward: number, sideways: number): Point {
 
 export const isEditable = (target: EventTarget | null) =>
   target instanceof HTMLElement && (target.isContentEditable || ['INPUT', 'TEXTAREA', 'SELECT'].includes(target.tagName));
+
+/** 主要指標是手指（手機、平板）：城市改用畫面上的搖桿與按鈕（CityTouchControls），游標鎖改成假鎖（CityScene.lockPointer） */
+export const TOUCH = typeof matchMedia === 'function' && matchMedia('(pointer: coarse)').matches;

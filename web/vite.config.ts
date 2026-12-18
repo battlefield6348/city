@@ -81,6 +81,8 @@ export default defineConfig(({ mode }) => {
   // 開發時把 API 請求轉給本機 docker compose 起的 API
   const apiTarget = env.VITE_API_ORIGIN || 'http://localhost:8080';
   return {
+    // GitHub Pages 展示版放在 /<repo>/ 底下，build 時用 VITE_BASE 指定（見 .github/workflows/pages.yml）
+    base: env.VITE_BASE || '/',
     plugins: [vue(), tvMedia()],
     // 正式 build 不縮短變數名稱（2026-11-24 部署 build 失敗）：esbuild 會把變數改名成 `of` 這種名字，
     // 產生 `of/2`，Vite 7.3 內建的舊版 es-module-lexer 把它當成 for…of 後面的正規表示式，大括號算錯、

@@ -1,5 +1,6 @@
 import { clientId } from '@/realtime';
 import { useAuthStore } from '@/stores/auth';
+import { STATIC, demoApi } from './demo';
 
 export class ApiError extends Error {
   constructor(
@@ -13,6 +14,7 @@ export class ApiError extends Error {
 // request 是共用底層：自動帶 token，錯誤時丟出帶後端訊息的 ApiError。
 // 收到 401（token 失效、帳號被停用）就清掉登入狀態，由路由守衛導回登入頁。
 async function request(path: string, init: RequestInit): Promise<Response> {
+  if (STATIC) throw new ApiError(501, '展示版沒有後端，這個功能無法使用');
   const auth = useAuthStore();
   const headers = new Headers(init.headers);
   if (auth.token) headers.set('Authorization', `Bearer ${auth.token}`);
@@ -42,6 +44,13 @@ export async function apiBlob(path: string): Promise<Blob> {
 
 // api 送 JSON 呼叫後端 /api；204 回 undefined。
 export async function api<T = void>(method: string, path: string, body?: unknown): Promise<T> {
+  if (STATIC) {
+    try {
+      return demoApi(method, path, body) as T;
+    } catch (e) {
+      throw new ApiError(501, (e as Error).message);
+    }
+  }
   const res = await request(path, {
     method,
     headers: body === undefined ? undefined : { 'Content-Type': 'application/json' },

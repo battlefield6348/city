@@ -24,7 +24,8 @@ function writeToken(token: string | null) {
 }
 
 export const useAuthStore = defineStore('auth', () => {
-  const token = ref<string | null>(readToken());
+  // 展示版（VITE_STATIC）直接當已登入
+  const token = ref<string | null>(import.meta.env.VITE_STATIC === 'on' ? 'demo' : readToken());
   const user = ref<User | null>(null);
   const isAdmin = computed(() => user.value?.role === 'admin');
   // 檢視者只能看，所有修改入口都要藏起來或停用（後端也會擋）

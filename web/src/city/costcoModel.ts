@@ -802,7 +802,7 @@ type VideoClip = { kind: 'video'; video: HTMLVideoElement };
 type TvClip = GifClip | VideoClip;
 
 function tvUrl(file: string): string {
-  return `/tv-media/${encodeURIComponent(file)}`;
+  return `${import.meta.env.BASE_URL}tv-media/${encodeURIComponent(file)}`;
 }
 
 function drawCover(ctx: CanvasRenderingContext2D, src: CanvasImageSource, sw: number, sh: number, w: number, h: number) {

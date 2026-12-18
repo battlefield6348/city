@@ -1,3 +1,4 @@
+import { TOUCH } from './cityInput';
 // AI 城夜間光影設定（S228，純資料，不碰 Three.js）：所有美術數值集中在這裡，場景、著色器、後製、開發面板都讀同一份。
 // 方向（使用者 2026-12-03）：保留固定黑夜、雨、青綠霧與霧中巨塔，照 2077 夜城做冷暖對比（深青綠環境＋暖琥珀人工光＋局部洋紅招牌），
 // 不改成藍紫濾鏡；發光不等於照明，要讓牆、地、車、人真的被附近的光照到。開發面板（`?lighting=debug`）調好的值存在 localStorage，可匯出成這份的格式。
@@ -181,7 +182,7 @@ export function parseQuality(v: unknown): Quality {
 
 export function loadQuality(): Quality {
   try {
-    return parseQuality(localStorage.getItem(QUALITY_KEY));
+    return parseQuality(localStorage.getItem(QUALITY_KEY) ?? (TOUCH ? 'low' : null)); // 手機沒選過先用低畫質
   } catch {
     return 'standard';
   }

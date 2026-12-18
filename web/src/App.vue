@@ -19,6 +19,7 @@ import {
 import GuideAnnouncement from '@/guide/GuideAnnouncement.vue';
 import { useGuideAnnouncement } from '@/guide/useGuideAnnouncement';
 import GuideTourHost from '@/guide/GuideTourHost.vue';
+import { STATIC } from '@/api/demo';
 import UserMenu from '@/components/UserMenu.vue';
 import MentionBell from '@/components/MentionBell.vue';
 import CompletionPrompt from '@/issues/CompletionPrompt.vue';
@@ -38,6 +39,8 @@ const themeOverrides: GlobalThemeOverrides = {
 
 const auth = useAuthStore();
 const guideAnnouncement = useGuideAnnouncement();
+// 外部展示版（VITE_STATIC）只玩城市：不畫頁首，城市頁照頁首高度 0 填滿整個視窗
+if (STATIC) document.documentElement.style.setProperty('--iini-header-h', '0px');
 const router = useRouter();
 const route = useRoute();
 const theme = useThemeStore();
@@ -73,10 +76,10 @@ watch(
     <n-message-provider>
       <completion-prompt />
       <summon-prompt />
-      <guide-tour-host />
-      <guide-announcement />
+      <guide-tour-host v-if="!STATIC" />
+      <guide-announcement v-if="!STATIC" />
       <n-layout class="app">
-        <n-layout-header bordered class="header">
+        <n-layout-header v-if="!STATIC" bordered class="header">
           <nav class="nav" data-tour="main-nav">
             <router-link to="/" class="brand">IINI City</router-link>
             <template v-if="auth.user">
@@ -232,9 +235,14 @@ body {
   .header {
     padding: 0 12px;
   }
+  /* 手機直向：導覽一排橫向捲動，換行的話頁首吃掉半個畫面（城市頁尤其明顯） */
   .nav {
-    flex-wrap: wrap;
+    flex: 1;
+    min-width: 0;
     gap: 0 12px;
+    overflow-x: auto;
+    white-space: nowrap;
+    scrollbar-width: none;
   }
 }
 .nav {

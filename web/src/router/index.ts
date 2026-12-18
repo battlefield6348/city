@@ -17,9 +17,10 @@ declare module 'vue-router' {
 }
 
 const router = createRouter({
-  history: createWebHistory(),
+  history: createWebHistory(import.meta.env.BASE_URL),
   routes: [
-    { path: '/', name: 'home', component: () => import('@/views/HomeView.vue') },
+    // 展示版（GitHub Pages）首頁直接進城市
+    import.meta.env.VITE_STATIC === 'on' ? { path: '/', redirect: '/city' } : { path: '/', name: 'home', component: () => import('@/views/HomeView.vue') },
     { path: '/login', name: 'login', component: () => import('@/views/LoginView.vue'), meta: { public: true } },
     { path: '/issues', name: 'issues', component: () => import('@/views/IssueListView.vue') },
     // 同一個頁面，網址帶單號時打開詳細面板

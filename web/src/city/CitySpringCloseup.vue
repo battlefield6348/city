@@ -2,6 +2,7 @@
 import { onBeforeUnmount, onMounted, ref } from 'vue';
 const emit=defineEmits<{close:[]}>();
 const button=ref<HTMLButtonElement|null>(null);
+const base=import.meta.env.BASE_URL;
 function onKey(e:KeyboardEvent){if(e.code==='Escape'){e.preventDefault();e.stopImmediatePropagation();emit('close');}}
 onMounted(()=>{button.value?.focus({preventScroll:true});window.addEventListener('keydown',onKey,true);});
 onBeforeUnmount(()=>window.removeEventListener('keydown',onKey,true));
@@ -9,7 +10,7 @@ onBeforeUnmount(()=>window.removeEventListener('keydown',onKey,true));
 <template>
   <div class="spring-closeup" role="dialog" aria-modal="true" aria-label="溫泉大姊近景" data-testid="spring-host-closeup">
     <div class="spring-closeup-water" aria-hidden="true" />
-    <img class="spring-closeup-host" src="/sprites/spring-pixel/host-closeup-pixel.png" alt="大姊頭包白毛巾，笑著靠在溫泉池邊比 V" draggable="false" />
+    <img class="spring-closeup-host" :src="`${base}sprites/spring-pixel/host-closeup-pixel.png`" alt="大姊頭包白毛巾，笑著靠在溫泉池邊比 V" draggable="false" />
     <div class="spring-closeup-actions"><button ref="button" type="button" @click="emit('close')">繼續泡湯 <span aria-hidden="true">→</span></button></div>
   </div>
 </template>

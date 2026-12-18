@@ -123,7 +123,7 @@ export class PixelTrees {
       this.ready = true;
     };
     img.onerror = () => { if (!this.disposed) this.ready = true; };
-    img.src = '/sprites/shrine-pixel/bamboo.png';
+    img.src = import.meta.env.BASE_URL + 'sprites/shrine-pixel/bamboo.png';
   }
 
   /** 郊區或八卦山換了（重建城市）才重種；height 是 CityScene.pixelHeight（地形照實、高出的壓縮）。 */

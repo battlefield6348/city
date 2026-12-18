@@ -49,7 +49,7 @@ export class ShrinePixel {
     actors.add(this.root, this.ground);
     const loader = new THREE.TextureLoader();
     Promise.all((['hall','hall-south','hall-north','hall-west','hall-east','torii','post','ema','water','tree','bamboo','lantern','kuji'] as Asset[]).map(async name => {
-      const texture = await loader.loadAsync(`/sprites/shrine-pixel/${name}.png`);
+      const texture = await loader.loadAsync(`${import.meta.env.BASE_URL}sprites/shrine-pixel/${name}.png`);
       if (this.disposed) { texture.dispose(); return; }
       texture.minFilter = texture.magFilter = THREE.NearestFilter;
       texture.generateMipmaps = false; texture.colorSpace = THREE.SRGBColorSpace;

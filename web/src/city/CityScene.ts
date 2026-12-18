@@ -106,7 +106,7 @@ import { BlobShadows, type Blob } from './blobShadows';
 import { flowDir, flowField, navGrid, type NavGrid } from './navGrid';
 import { beachLat, beachWorld, nearLounger, sandAt, shoreAt } from './beach';
 import { CitySkyUfo } from './citySkyUfo';
-import { driveInput, isEditable, isMoveKey, moveDir, moveInput } from './cityInput';
+import { driveInput, isEditable, isMoveKey, moveDir, moveInput, TOUCH } from './cityInput';
 import { createPilotUfo, createRemoteUfoView, type PilotUfoController, type PilotUfoTarget, type RemoteUfoView } from './pilotUfo';
 import { LIFE as FIREWORK_LIFE, PATTERNS, shellEvents, shellsAt, type Shell } from './fireworks';
 import { FireworksView, shellBurst, type FireworksAt } from './fireworksModel';
@@ -1836,7 +1836,7 @@ export class CityScene {
       c.on = want;
       if (want) {
         c.az = COOK_CAM.az; c.el = COOK_CAM.el; c.dist = COOK_CAM.dist;
-        if (this.look.isLocked) document.exitPointerLock();
+        if (this.look.isLocked) this.look.unlock();
       } else c.drag = false;
       this.homeView?.setCutaway(want);
       this.homeView?.setDisco(want ? 'off' : this.homeDisco); // 料理中自己畫面不開舞廳燈（同上），開關照常同步，結束換回目前模式
@@ -2697,6 +2697,13 @@ export class CityScene {
     // 它先發事件才改 isLocked，所以鎖定狀態照事件給，不能讀 isLocked
     this.look.addEventListener('lock', () => this.emitMode(true));
     this.look.addEventListener('unlock', () => this.emitMode(false));
+    // 觸控裝置沒有游標鎖：lockPointer 直接把 isLocked 設 true（假鎖，轉頭由 CityTouchControls 送 mousemove），這裡負責解開
+    if (TOUCH) this.look.unlock = () => {
+      if (!this.look.isLocked) return;
+      this.look.isLocked = false;
+      this.stopAiming();
+      this.emitMode(false);
+    };
     window.addEventListener('keydown', this.onKeyDown);
     window.addEventListener('keyup', this.onKeyUp);
     window.addEventListener('blur', this.onBlur);
@@ -4640,7 +4647,7 @@ export class CityScene {
       this.retroOrbit.focus.set(this.controls.target.x, 0, this.controls.target.z);
       this.controls.enabled = false; // 俯瞰拖曳改成平移（retroPan），等角不能轉
       this.pointerAt = null; // 3D 走路時不記游標位置，這個是俯瞰時留下的舊點；滑鼠動了才有
-      if (document.pointerLockElement) document.exitPointerLock(); // Retro 跟 2D 一樣不鎖游標
+      if (this.look.isLocked) this.look.unlock(); // Retro 跟 2D 一樣不鎖游標（觸控的假鎖也要解）
     }
   }
 
@@ -22440,6 +22447,10 @@ export class CityScene {
   // 被拒時「點一下繼續走」維持顯示，再點一次就好
   private lockPointer() {
     if (this.pixelOn || this.retro || this.cookCam.on) return; // 2D、Retro、料理鏡頭不鎖游標
+    if (TOUCH) {
+      if (!this.look.isLocked) { this.look.isLocked = true; this.emitMode(true); }
+      return;
+    }
     // unadjustedMovement：Chrome／Windows 鎖游標偶爾送出約半個螢幕寬的假 movementX，鏡頭一幀甩 160°（2026-12-09 準心軌跡實測）；不支援就照舊鎖
     const el = this.labels.domElement;
     const req = (el as unknown as { requestPointerLock(o?: { unadjustedMovement?: boolean }): Promise<void> | undefined }).requestPointerLock({ unadjustedMovement: true });
@@ -27134,6 +27145,8 @@ export class CityScene {
       this.riteDrag = true;
       return;
     }
+    // 觸控假鎖時手指直接點到畫面（觸控層沒蓋到的上方、工具列按鈕之間的空隙）不算左鍵：攻擊只走攻擊按鈕（touchButton 傳的不是真事件）
+    if (TOUCH && e.isTrusted && this.look.isLocked) return;
     this.downAt = { x: e.clientX, y: e.clientY };
     this.downLocked = this.look.isLocked;
     if (this.cbPilot) { if (this.look.isLocked && !this.paused) this.pilotButton(e.button, true); return; } // 合體駕駛：左右鍵出拳（S207 第 3 段）
@@ -27150,6 +27163,13 @@ export class CityScene {
     }
     if (this.aiming()) this.aimButton(e.button, true);
   };
+
+  /** 觸控按鈕當滑鼠鍵（CityTouchControls）：跟真的點畫面走同一條路，開槍、開直升機發火箭、艦砲都照舊 */
+  touchButton(button: number, down: boolean) {
+    const e = { button, clientX: 0, clientY: 0 } as PointerEvent;
+    if (down) this.onDown(e);
+    else this.onUp(e);
+  }
 
   // 走路鎖著游標、沒開選盤時，滑鼠鍵是攻擊與開鏡
   private aiming() {
@@ -27226,6 +27246,7 @@ export class CityScene {
   // 只有左鍵算點擊（右鍵是平移）；拖曳旋轉後放開也不算
   private onUp = (e: PointerEvent) => {
     if (this.rebuildPlay) return; // 重蓋中點畫面不鎖游標
+    if (TOUCH && e.isTrusted && this.look.isLocked) return; // 同 onDown：另一根手指放開畫面不能收掉攻擊按鈕按著的連發
     if (e.button === 2) this.cookCam.drag = false;
     if (this.kaiju && e.button === 0) this.kaiju.held = false;
     if (this.cbPilot) { this.pilotButton(e.button, false); if (this.look.isLocked) return; }

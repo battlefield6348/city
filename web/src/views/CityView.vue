@@ -5,6 +5,7 @@ import CityLoadingTips from '@/components/CityLoadingTips.vue';
 import { countdownText, LAUNCH_AT, launchPhase } from '@/city/launchEvent';
 import { computed, defineAsyncComponent, reactive, nextTick, onBeforeUnmount, onMounted, ref, shallowRef, watch } from 'vue';
 import { useRoute, useRouter } from 'vue-router';
+import { DEMO_CITIES, STATIC } from '@/api/demo';
 import { NButton, NDrawer, NDrawerContent, NDropdown, NModal, NSelect, NSpin, useMessage, type GlobalThemeOverrides } from 'naive-ui';
 import { loadQuality, QUALITIES, QUALITY_LABELS, saveQuality, type Quality } from '@/city/futureLook';
 
@@ -19,6 +20,7 @@ import { PLAY, RETRO } from '@/play';
 import { colorOf } from '@/city/userColors';
 import CityChat, { type ChatLine } from '@/city/CityChat.vue';
 import CityKillFeed, { type KillLine } from '@/city/CityKillFeed.vue';
+import CityTouchControls from '@/city/CityTouchControls.vue';
 import { packKill, parseKill, type Kill } from '@/city/kills';
 import { packDeathNote, parseDeathNote, REAP_DELAY } from '@/city/deathNote';
 import CityNotebook from '@/city/CityNotebook.vue';
@@ -73,7 +75,7 @@ import { CityScene } from '@/city/CityScene';
 import { CAR_VARIANTS } from '@/city/cityVehicleModel';
 import { setCityTheme } from '@/city/cityRuntime';
 import { ELEVATOR_SECONDS, type PilotHud, type CarHint, type CityMode, type CityDeparture, type DeathCause, type LaborHud, type LapTimer, type RebuildHud, type RushHud, type TowerHint } from '@/city/cityEvents';
-import { isEditable } from '@/city/cityInput';
+import { isEditable, TOUCH } from '@/city/cityInput';
 import type { Team } from '@/api/types';
 import CityRace from '@/city/CityRace.vue';
 import CityKitchenApp from '@/city/CityKitchenApp.vue';
@@ -750,7 +752,7 @@ function onSpell(kind: SpellKind, left: number, needMana = 0) {
     spellCast.value = { n: (spellCast.value?.n ?? 0) + 1, text: `魔力不足，${SPELLS[kind].label}需要 ${needMana}%`, cool: true };
     return;
   }
-  if (kind === 'repulse' && left === 0 && !auth.user?.repulse_cast && !unlockingCloak) {
+  if (!STATIC && kind === 'repulse' && left === 0 && !auth.user?.repulse_cast && !unlockingCloak) {
     unlockingCloak = true;
     auth.unlockCloudCloak().then(
       () => message.success('解鎖「曉之披風」！到右上角「選擇角色」穿上', { duration: 8000 }),
@@ -844,8 +846,8 @@ onMounted(async () => {
   try {
     scene.value = new CityScene(host.value, {
       loading: (done, total) => (kits.value = { done, total }),
-      pick: (key) => key && router.push({ name: 'city-issue', params: { key }, query: route.query }),
-      hover: (b, x, y) => (tip.value = b ? { b, x, y } : null),
+      pick: (key) => !STATIC && key && router.push({ name: 'city-issue', params: { key }, query: route.query }),
+      hover: (b, x, y) => (tip.value = b && !STATIC ? { b, x, y } : null), // 展示版不顯示工單提示框
       policeLock: (lv) => setLockedBy(POLICE_LOCK_ID, lv), // S179 警方戰鬥機鎖你，跟別人鎖你同一套警告
       mode: (m, l) => {
         cityMode.value = m;
@@ -1374,7 +1376,7 @@ const springCloseup = ref(false);
 function scanSpringBoard() {
   springBoardOpen.value = false;
   springCloseup.value = false;
-  if (view2d.value) { const portrait = new Image(); portrait.src = '/sprites/spring-pixel/host-closeup-pixel.png'; }
+  if (view2d.value) { const portrait = new Image(); portrait.src = import.meta.env.BASE_URL + 'sprites/spring-pixel/host-closeup-pixel.png'; }
   springScanning.value = true;
 }
 function springScanArrive() {
@@ -2305,7 +2307,7 @@ onBeforeUnmount(offChange);
 </script>
 
 <template>
-  <div class="city-page">
+  <div class="city-page" :class="{ 'city-page--demo': STATIC }">
     <!-- 第一次載入由下面的載入畫面蓋住；之後即時同步重抓才用轉圈 -->
     <n-spin :show="loading && booted" class="stage-wrap">
       <div ref="host" class="stage" :class="{ 'stage--dead': dead, 'stage--elevator': riding, 'stage--immersive': immersive }" data-testid="city-stage">
@@ -2352,7 +2354,7 @@ onBeforeUnmount(offChange);
             <n-button :theme-overrides="cityButtonTheme" v-if="PLAY && auth.canEdit" size="small" data-testid="walk-enter" @click="scene?.chooseLanding()">走進城市（Q）</n-button>
           </template>
           <template v-else-if="cityMode === 'choose'">
-            <span class="walk-hint">點地面選一個落腳處</span>
+            <span class="walk-hint walk-hint--choose">點地面選一個落腳處</span>
             <n-button :theme-overrides="cityButtonTheme" size="small" @click="scene?.cancelChoose()">取消</n-button>
           </template>
           <template v-else>
@@ -2368,9 +2370,12 @@ onBeforeUnmount(offChange);
           <n-dropdown trigger="click" :options="qualityOptions" @select="pickQuality">
             <n-button :theme-overrides="cityButtonTheme" size="small" data-testid="city-quality">畫質：{{ QUALITY_LABELS[quality] }}</n-button>
           </n-dropdown>
-          <n-button :theme-overrides="cityButtonTheme" v-if="pipSupported" size="small" :aria-pressed="pipOn" data-testid="city-pip" @click="togglePip">{{ pipOn ? '子母畫面：開' : '子母畫面' }}</n-button>
+          <n-button :theme-overrides="cityButtonTheme" v-if="pipSupported && !STATIC" size="small" :aria-pressed="pipOn" data-testid="city-pip" @click="togglePip">{{ pipOn ? '子母畫面：開' : '子母畫面' }}</n-button>
           <n-button :theme-overrides="cityButtonTheme" v-if="PLAY" size="small" :aria-pressed="soundMuted" data-testid="city-sound" @click="toggleSound">{{ soundMuted ? '聲音：關' : '聲音：開' }}</n-button>
           <n-button v-if="PLAY" :theme-overrides="cityButtonTheme" size="small" @click="cityHelpOpen=true">城市玩法</n-button>
+          <n-dropdown v-if="STATIC" trigger="click" :options="DEMO_CITIES" @select="(team: number) => router.replace({ query: { ...route.query, team } })">
+            <n-button :theme-overrides="cityButtonTheme" size="small" data-testid="city-style">城市風格：{{ DEMO_CITIES.find((c) => c.key === (cityTeam ?? 0))?.label }}</n-button>
+          </n-dropdown>
         </div>
         <city-help v-if="PLAY" v-model:show="cityHelpOpen" />
         <!-- 2D（S125）用游標當準心，不畫畫面中央的準心 -->
@@ -2773,6 +2778,8 @@ onBeforeUnmount(offChange);
           @stop="scene?.stopRite()"
           @close="templeOpen = null"
         />
+        <!-- 手機觸控（只有觸控裝置、走路假鎖時）：搖桿、拖曳轉頭、按鈕，都轉成場景本來收的鍵盤滑鼠輸入 -->
+        <CityTouchControls v-if="TOUCH && scene && cityMode === 'walk' && locked && !dead" :scene="scene" />
         <div v-if="hopNausea>0" class="hop-nausea" :style="{opacity:hopNausea}" role="status"><span>有點暈車… 緩一下</span></div>
         <!-- 操作提示（2026-11-17 使用者：不要在畫面中間擋遊戲；放右下會跟聊天混在一起，改放左下小地圖上方）：往上疊 -->
         <div class="hint-stack">
@@ -2895,7 +2902,7 @@ onBeforeUnmount(offChange);
 
         <!-- 左上角（S75 城市填滿視窗，標題列拿掉）：俯瞰時篩選與統計，下面接在線名單 -->
         <div class="top-left">
-          <div v-if="cityMode === 'orbit'" class="city-bar" data-testid="city-bar">
+          <div v-if="cityMode === 'orbit' && !STATIC" class="city-bar" data-testid="city-bar">
             <div class="city-filters">
               <n-select v-model:value="sprintFilter" :options="sprintOptions" clearable placeholder="全部 Sprint" size="small" style="width: 180px" />
               <n-select v-model:value="assigneeFilter" :options="assigneeOptions" :render-label="renderPersonLabel" clearable filterable placeholder="全部負責人" size="small" style="width: 150px" />
@@ -2925,7 +2932,7 @@ onBeforeUnmount(offChange);
         </div>
 
         <!-- 走路時左下角換成小地圖，圖例在手機的「圖例」分頁 -->
-        <aside v-if="cityMode !== 'walk'" class="legend" aria-label="圖例">
+        <aside v-if="cityMode !== 'walk' && !STATIC" class="legend" aria-label="圖例">
           <city-legend />
         </aside>
 
@@ -3257,6 +3264,38 @@ onBeforeUnmount(offChange);
   display: flex;
   align-items: center;
   gap: 8px;
+}
+/* 手機（窄或矮）：右上按鈕一排橫向捲動、不再超出左邊；篩選往下讓，說明文字與圖例收掉（走路時圖例在手機 App 裡） */
+@media (max-width: 700px), (max-height: 500px) {
+  .city-page {
+    min-height: 0; /* 橫向手機只有約 390 高，480 會讓頁面捲動、底部的搖桿按鈕跑出畫面 */
+    height: calc(100dvh - var(--iini-header-h)); /* dvh：扣掉手機瀏覽器網址列 */
+  }
+  .walk-bar {
+    left: 12px;
+    overflow-x: auto;
+    scrollbar-width: none;
+  }
+  .walk-bar > * {
+    flex-shrink: 0;
+  }
+  .top-left {
+    top: 56px;
+    max-width: calc(100% - 24px);
+  }
+  .city-stats,
+  .legend {
+    display: none;
+  }
+}
+/* 觸控裝置沒有鍵盤：鍵盤操作說明收掉，只留「點地面選落腳處」；外部展示版一律收掉（操作看「城市玩法」） */
+@media (pointer: coarse) {
+  .walk-hint:not(.walk-hint--choose) {
+    display: none;
+  }
+}
+.city-page--demo .walk-hint:not(.walk-hint--choose) {
+  display: none;
 }
 .walk-bar :deep(.n-button) {
   box-shadow: 0 2px 6px var(--iini-shadow);

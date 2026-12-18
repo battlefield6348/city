@@ -1,5 +1,8 @@
 # web/src/views/
 
+- S251 外部展示版（`STATIC`）：`CityView` 加 `city-page--demo`，不顯示篩選與統計、圖例、工單提示框（`hover` 不設 `tip`）、子母畫面、鍵盤說明，`pick` 不開工單。靜態版無帳號後端與角色選單，施放神羅天征不送披風解鎖請求。
+- S251：`CityView` 在 `TOUCH`、走路假鎖、沒死時掛 `CityTouchControls`（`z-index: 3`，只蓋下方七成，右上工具列照常點得到）；窄／矮螢幕（`max-width: 700px`、`max-height: 500px`）城市頁高度用 `100dvh`、不設最小高度，工具列橫向捲動、篩選往下讓、說明文字與圖例收掉；觸控裝置藏鍵盤說明（保留 `walk-hint--choose`）。
+
 - 城市頁建立場景前透過 `cityRuntime.ts` 設定團隊主題。HUD 型別從 `cityEvents.ts` 匯入。
 - Backlog 勾選工單後在視窗底部顯示懸浮批次操作列，清空選取後收起。
 
@@ -248,6 +251,7 @@ CityView 載入時 `loadRebuilds`（`GET /api/city/rebuilds`，`parseRebuilds`�
 - S229 盾牌絕對防禦：`CityView` 收到別人的 `sp` 時 `ghostSpell(s, e.from)` 多帶送的人（護盾泡泡跟著他）；魔法城的操作提示列改成目前真的有效果的招式。
 
 - S244 魔法學院城的 C 輪盤只留掃把，手機不顯示叫車與車庫入口。進入傳送門選單仍沿用其他城市的換城網址。
+- 展示版（`VITE_STATIC=on`）：`CityView` 右上角多一個「城市風格」下拉（`DEMO_CITIES`，見 `src/api/CLAUDE.md`），選了改網址 `?team=` 觸發整頁重載換主題。
 
 - S229 噬光幽影：`CityView` 收場景 `redStars`（給 `CityWanted` 的 `red`，通緝星後面的紅星）與 `chill`（`.wraith-chill` 全畫面四周結霜，`opacity` 照它、只在走路時顯示）。
 

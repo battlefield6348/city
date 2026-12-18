@@ -16,7 +16,7 @@ import { CITY_THEMES } from './cityThemes';
 import { decorSpots } from './decor';
 import { lampPosts, type CityLayout } from './layout';
 
-export const CYBER_KIT_URL = '/models/cyberpunk-kit/cyberpunk-kit.glb';
+export const CYBER_KIT_URL = import.meta.env.BASE_URL + 'models/cyberpunk-kit/cyberpunk-kit.glb';
 // 2077 的招牌黃、青、警示紅（2026-12-02 使用者：照電馭叛客 2077 的美術；cyberpunk.ts 的 NEON_COLORS）
 const NEON = ['#fcee0a', '#00f0ff', '#ff003c'];
 // 路燈（Light_Street_1 高 2.86、燈臂伸 0.58）縮到燈臂伸 0.5，跟 CityScene 的路燈光暈同一點

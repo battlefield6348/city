@@ -29,3 +29,4 @@
 - S246：`types.ts` 的 `Role` 多 `newcomer`（新人）、`Track`（六種職類）、`User.track`／`User.graduated_at`。
 
 - S250 User.repulse_cast 是曉之披風解鎖狀態，cloud_cloak 是穿戴狀態。
+- GitHub Pages 展示版：`demo.ts`（`STATIC`＝`VITE_STATIC=on`）時 `client.ts` 的 `api()` 不打後端，改由 `demoApi()` 回隨機工單／成員／Sprint，不支援的端點丟 `ApiError(501)`；`teams` 列出每種城市主題、`DEMO_CITIES` 給 CityView 的「城市風格」選單，`/people`、`/users` 的 `team_id` 一律是網址 `?team=` 那座城（全部工單都蓋在目前這座）；`request()`（上傳、下載）直接丟 501。`stores/auth` 預設 token、`realtime.start` 不連線。部署見 `docs/deploy.md`。

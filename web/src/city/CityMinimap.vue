@@ -139,4 +139,13 @@ onBeforeUnmount(() => cancelAnimationFrame(raf));
   box-shadow: 0 4px 14px var(--iini-shadow);
   pointer-events: none;
 }
+/* 手機：縮小搬到左上（工具列下面），左下角讓給搖桿（2026-12-10 使用者實機截圖：小地圖占半個畫面、壓在搖桿上） */
+@media (pointer: coarse) {
+  .minimap {
+    top: 52px;
+    bottom: auto;
+    transform: scale(0.55);
+    transform-origin: top left;
+  }
+}
 </style>

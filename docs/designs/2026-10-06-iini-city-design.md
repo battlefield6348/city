@@ -326,6 +326,7 @@
 | S246 | 實驗室第四課 Docker（分享 04） | IN_PROGRESS（待使用者檢查） | S193 | 照工單 IINI-1187 的基礎部分寫成 13 步（對象含非工程師、白話（不用廚房比喻）、不看 Dockerfile）：容器、image／container、build／run、映像檔倉庫、port、volume、實作、ps、停掉刪掉、查 log、從 log 找原因、進 container；ps／logs／exec 用終端機畫面；練習問答 7 題＋模擬 docker 終端機 3 個任務；工單裡講 Dockerfile 的四條使用者選進階先不做；指南影響：無需更新（`guide/articles.ts` 實驗室那句已列 Docker、仍有準備中的課） | `ab0c29ac` 起 |
 | S247 | 實驗室第六課 CI/CD（分享 06） | IN_PROGRESS（待使用者檢查） | S193 | 照工單 IINI-1189 的基礎部分寫成 15 步（使用者選「基礎：看懂 pipeline 畫面」，不逐行讀 .gitlab-ci.yml）：CI/CD 是什麼、pipeline／階段／job、lint、test 與等資料庫、develop 的 build 與手動部署、哪個分支跑什麼、紅了看 log、讀 lint／test 的 log、金鑰放 GitLab 設定、前後端 pipeline 對照；新的 pipeline 畫面 `PipelineScene`；練習問答 7 題＋模擬 pipeline 3 個任務（點格子看 log）；指南影響：無需更新（`guide/articles.ts` 實驗室那句已列 CI/CD、仍有準備中的課） |
 | S250 | 魔法城破壞效果與斬擊 | IN_PROGRESS（待使用者遊玩驗收） | S229 | 每招打到建築的樣子不同、樹與燈籠跟著壞，整 10 分鐘全城一起復原並同步給別人；直線斬擊、＞ 推飛、左杖右書、右鍵畫符與左鍵蓄力、再施放關盾、球形神羅天征與曉之披風、黑洞與蛇行旋風、火球與水球對波 | `37b8ed60..`（見 git log S250） |
+| S251 | 手機觸控操作城市 | 已實作，待使用者手機遊玩驗收 | — | 觸控裝置走路時左半邊搖桿、右半邊拖曳轉頭、攻擊／跳／E／F／V／手機按鈕，轉成場景原本的鍵盤滑鼠輸入；手機沒選過畫質先用低；窄／矮螢幕的城市頁不再捲動、工具列橫向捲動、頁首導覽一排；指南影響：無需更新（城市操作；頁首只改窄螢幕排版，入口與權限未變） | `6544769` 起 |
 | S251 | 魔法城多人繪圖效能與美術 | IN_PROGRESS（待多人實機驗收） | S250 | 掃帚合併零件、粒子分批繪製、遠端角色與守衛動畫降頻、建築破壞索引、個人色法陣輪射與蓄力衝擊波、材質回收、動態解析度與星盤學院夜景。起點 `e752bd72`。 |
 
 ## 段落與小任務
@@ -3857,3 +3858,18 @@ headless（SwiftShader）基準：3D 城中心 4.5 FPS（每格 209 ms，其中 
 - 本機實跑（2026-12-10）：admin-api `c22067cc` 刪掉 `login.go` 第 41 行後的錯誤檢查，`golangci/golangci-lint:v2.15.0-alpine` 報 `login.go:41:9: ineffectual assignment to err (ineffassign)`、`1 issues:`，原樣是 `0 issues.`；把「一般管理員登入必須選擇院區」改成「請選擇院區」，`golang:1.26.10` 跑 `go test ./internal/logic/auth/` 報 `--- FAIL: TestLogin` 與 `"請選擇院區" does not contain …`；`postgres:18` 跑 CI 的 `pg_isready` 迴圈印 `db:5432 - no response`／`waiting postgres...`／`db:5432 - accepting connections`。`Job succeeded`、`ERROR: Job failed: exit code 1` 是 GitLab runner 的固定字，build-job 的 push 輸出 digest 用 `…`。
 - 沒做：工單講 YAML 寫法的部分（stage／job／rules／variables／services／artifacts 語法、`workflow.rules` 逐條）、「兩份 CI 寫成對照表」改成課裡直接給對照表；第 7 條「完成一場分享」是實體活動。
 - 讀兩份 CI 時看到、沒寫進課的：web-admin 每個分支 push 都做 image 而且版本都叫 `dev`（非 main／tag 分支會蓋掉倉庫裡的 dev）；web-admin 的 `trigger_deploy` 把 AWS 帳號寫死在 `.gitlab-ci.yml`（跟課裡「不要寫死」相反），帳號沒寫進教材。
+
+### S251 手機觸控操作城市（2026-12-10，起點 `6544769`）
+
+- 將 `origin/main`（`e752bd72`）合入 `external/main`（`343f9e7a`）時，外部的 S245 與留言功能重號，手機觸控改列 S251。
+- 指南影響：無需更新。已核對 articles、tours、operationDemos、practiceSession 和 GuideView。一般版保留工作指南入口與操作，窄螢幕導覽改成橫向捲動。靜態展示版僅開放城市，隱藏頁首及工作導覽。
+
+- 使用者要「手機也能順暢操作」，選先做 3D 城市遊玩、第一版只做走路＋視角＋常用鍵（Tab 武器盤、C 叫車輪盤、右鍵、Alt 標記等先不做）。
+- 判斷觸控：`cityInput.ts` 的 `TOUCH`（`(pointer: coarse)`）。手機沒有游標鎖，`CityScene.lockPointer` 在觸控裝置直接把 `look.isLocked` 設 true 當假鎖，`look.unlock` 換成解開假鎖並收武器；其他照 `isLocked` 判斷的玩法不用改。
+- `CityTouchControls.vue`（走路假鎖、沒死時才掛）：左半邊拖曳是搖桿，送 WASD（推到底多 Shift）鍵盤事件；右半邊拖曳送帶 `movementX/Y` 的 `mousemove`（走路、開車、選盤繞看都照收）；按鈕送空白鍵、E、F、V、T，攻擊走 `CityScene.touchButton`（等同滑鼠左鍵，開直升機發火箭、艦砲也照舊）；收起來時放開所有按著的鍵。
+- 畫質：手機沒選過時 `loadQuality` 預設低。
+- 版面（`max-width: 700px` 或 `max-height: 500px`）：城市頁高度改 `100dvh` 扣頁首、拿掉 `min-height: 480px`（橫向手機會捲動、搖桿跑出畫面），右上工具列一排橫向捲動，篩選往下讓，說明文字與圖例收掉；觸控裝置收掉鍵盤操作說明。`App.vue` 600px 以下的導覽改一排橫向捲動（原本換行吃掉半個畫面）。
+- 驗證：Chromium 手機模擬（844×390、390×844，觸控）走進城市、搖桿前進、拖曳轉頭、攻擊扣彈、按 📱 開手機後觸控層收起；前端測試與遊玩模式建置通過。shortcut：沒在實機測；開車、直升機、飛機只靠同一套鍵盤事件，沒逐項驗；俯瞰照 OrbitControls 內建的觸控手勢。
+- 外部展示版（`VITE_STATIC=on`，2026-12-10 使用者：類 Jira 功能用不到、資訊先藏起來免得影響手機操作）：`App.vue` 不畫頁首、工作指南公告與導覽，`--iini-header-h` 設 0 讓城市填滿視窗；`CityView`（`city-page--demo`）不顯示 Sprint／負責人篩選與統計、圖例、工單提示框、子母畫面、鍵盤操作說明，點建築或按 E 不開工單。內部版不變。
+- 實機回饋（2026-12-10 使用者 iPhone 截圖：很難操控）：小地圖在觸控裝置縮成 0.55 倍搬到左上（原本占半個畫面、壓在搖桿區）；左下平常畫一個淡搖桿標示按哪裡；按鈕改右下扇形，攻擊最大在角落、V 與手機縮小；轉頭靈敏度 2.5 → 2；iOS 長按不跳選單。
+- 實機回饋（同日）：點右上角工具列附近會開槍（觸控層只蓋下方七成，上方點到畫布被當左鍵）→ 觸控假鎖時場景不理真的指標事件；手機不能換武器、不能畫魔法 → 多「武器」（按住拖曳選武器盤）與「右鍵」／魔法城「畫符」（按住拖曳畫符、放開施法；一般城市是狙擊鏡、鉤索）兩顆按鈕。C 叫車輪盤、Alt 標記仍沒做。
