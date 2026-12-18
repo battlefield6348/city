@@ -1583,7 +1583,9 @@ const WALK_CULL_MARGIN = 1.5;
  * InstancedMesh 的材質整組共用，沒辦法單棟改透明度，所以篩選掉的建築改成「顏色往天空色混」退到背景。
  */
 // 有範圍傷害的魔法（照蓄力 spellDamage，打範圍內的人、居民、警察），直擊不另外扣（2026-12-18 使用者：好多魔法無法傷人）
-const BARRAGE_LOCK = 2; // 星光轟炸落點離人多近就鎖定他（星形飛過去的時間人會走開一點）
+const BARRAGE_AIM = 0.09; // 星光轟炸施放時準心離目標多少弧度內（約 5°）就鎖定他（2026-12-18 使用者：轟炸打不到人）
+const BARRAGE_AIM_MIN = 1; // 近距離至少容許離準心線多遠
+const BARRAGE_AIM_RANGE = 120; // 多遠以內鎖得到
 const SPELL_AREA: Partial<Record<SpellKind, BlastCause>> = { zigzag: 'spell-lightning', triangle: 'spell-fire', water: 'spell-water', line: 'spell-push', circle: 'spell-light', diamond: 'spell-frost', spiral: 'spell-wind', blackHole: 'spell-void', repulse: 'spell-repulse' };
 
 export class CityScene {
@@ -11862,7 +11864,7 @@ export class CityScene {
     this.flash.position.copy(this.muzzle());
     this.flash.visible = true;
     this.flashAge = 0;
-    if (wand && spell) this.castSpell(spell, this.muzzle(), end, dir, () => cee || land.forEach((f) => f())); // S229 畫什麼飛什麼
+    if (wand && spell) this.castSpell(spell, this.muzzle(), end, dir, () => cee || land.forEach((f) => f()), origin); // S229 畫什麼飛什麼
     else if (gun !== 'rocket') {
       const from = this.muzzle();
       this.addTracer(from, end, () => land.forEach((f) => f()), cityRuntime.theme.neon && (gun === 'pistol' || gun === 'sniper')); // AI 城的雷射手槍、磁軌砲是光束
@@ -12205,6 +12207,11 @@ export class CityScene {
     if (this.barrage) this.spellFx!.barrage(-1, this.magicFeet(), this.barrage.at, this.barrage.color);
     if (this.barrage && now >= this.barrage.next) {
       const { power } = this.barrage;
+      if (!this.barrage.lock) { // 沒鎖到人（或鎖的倒了）：每發都在轟炸範圍內重找最近的人（2026-12-18 使用者：轟炸打不到人）
+        this.barrage.lock = this.barrageLock(this.barrage.at, spellRadius('star', power));
+        const t = this.barrage.lock && this.barrageBodies().find((b) => b.key === this.barrage!.lock);
+        if (t) this.barrage.at.set(t.x, t.y + 0.25, t.z);
+      }
       this.barrage.next += (1 + Math.floor((now - this.barrage.next) / BARRAGE_TICK)) * BARRAGE_TICK;
       this.barrageSeq = (this.barrageSeq + 1) % 1000;
       const from = this.spellFx!.barrageOrigin(-1, this.barrageSeq);
@@ -12284,12 +12291,26 @@ export class CityScene {
       ...this.peerCopTargets().map((t) => ({ ...t, key: `g${t.owner}:${t.cop}` }))
     ];
   }
-  // 星形落點 BARRAGE_LOCK 內最近的會動目標：之後每發照它現在的位置打，不然一直轟原地（2026-12-18 使用者）
-  private barrageLock(at: THREE.Vector3) {
+  // at 附近 reach 內最近的會動目標：之後每發照它現在的位置打，不然一直轟原地（2026-12-18 使用者）
+  private barrageLock(at: THREE.Vector3, reach: number) {
     let best: { key: string; d: number } | undefined;
     for (const b of this.barrageBodies()) {
       const d = Math.hypot(b.x - at.x, b.z - at.z);
-      if (d <= BARRAGE_LOCK && Math.abs(b.y + 0.25 - at.y) < 2 && (!best || d < best.d)) best = { key: b.key, d };
+      if (d <= reach && Math.abs(b.y + 0.25 - at.y) < Math.max(2, reach) && (!best || d < best.d)) best = { key: b.key, d };
+    }
+    return best?.key;
+  }
+  // 施放那一刻準心線附近的目標：離準心線最近（角度在 BARRAGE_AIM 內、BARRAGE_AIM_RANGE 內，最少容許 BARRAGE_AIM_MIN 單位）
+  private aimLock(origin: THREE.Vector3, dir: THREE.Vector3) {
+    let best: { key: string; a: number } | undefined;
+    for (const b of this.barrageBodies()) {
+      const v = new THREE.Vector3(b.x - origin.x, b.y + 0.25 - origin.y, b.z - origin.z);
+      const t = v.dot(dir);
+      if (t <= 0 || t > BARRAGE_AIM_RANGE) continue;
+      const off = v.addScaledVector(dir, -t).length();
+      if (off > Math.max(BARRAGE_AIM_MIN, t * Math.tan(BARRAGE_AIM))) continue;
+      const a = off / t;
+      if (!best || a < best.a) best = { key: b.key, a };
     }
     return best?.key;
   }
@@ -12484,7 +12505,7 @@ export class CityScene {
   }
 
   // 放出一發：判定在 shoot 已做好（land），飛到才扣血並做招式效果；送給別人照畫同一個形狀與大小
-  private castSpell(spell: { kind: SpellKind; stroke: InkPoint[]; power: number; start: THREE.Vector3 | null }, muzzle: THREE.Vector3, end: THREE.Vector3, dir: THREE.Vector3, land: () => void) {
+  private castSpell(spell: { kind: SpellKind; stroke: InkPoint[]; power: number; start: THREE.Vector3 | null }, muzzle: THREE.Vector3, end: THREE.Vector3, dir: THREE.Vector3, land: () => void, aim?: THREE.Vector3) {
     const fx = (this.spellFx ??= new SpellFx(this.scene, this.glowMap));
     const kind = spell.kind;
     const ball = kind === 'triangle' || kind === 'water';
@@ -12500,12 +12521,14 @@ export class CityScene {
     if (kind === 'star') {
       const flight = ++this.starFlight;
       const at = block?.at ?? end;
+      const aimed = aim && !block ? this.aimLock(aim, dir) : undefined; // 放開那一刻準心對著誰就追誰（星飛過去的時間人早就走開）
       return fx.cast(kind, spell.stroke, from, at, () => {
         if (block) fx.ward(at, block.dir, 0.16);
         if ((block && block.owner < 0) || flight !== this.starFlight || this.dead !== null) return;
         const now = performance.now() / 1000;
         fx.stopBarrage(-1);
-        this.barrage = { color, at: at.clone(), hit: at, power: spell.power, next: now, until: now + BARRAGE_SECONDS, lock: this.barrageLock(at) };
+        const lock = aimed && this.barrageBodies().some((b) => b.key === aimed) ? aimed : this.barrageLock(at, spellRadius('star', spell.power));
+        this.barrage = { color, at: at.clone(), hit: at, power: spell.power, next: now, until: now + BARRAGE_SECONDS, lock };
         playSpellSound('star', this.spellGain(at));
       }, color, spellSize(kind, spell.power) / 2);
     }

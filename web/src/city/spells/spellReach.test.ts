@@ -43,3 +43,21 @@ it('自己護盾擋下的子彈照跑原本的打擊，護盾才會扣魔力', a
   expect(ward).toHaveBeenCalled();
   expect(land).toHaveBeenCalledOnce();
 });
+
+// 2026-12-18 使用者：轟炸打不到人——星形飛過去的時間人就走開，改成放開時照準心鎖人、落點範圍內找人
+it('星光轟炸鎖定準心線上最近的人，背後與偏太多的不算；落點照轟炸半徑找人', async () => {
+  const THREE = await import('three');
+  const bodies = [
+    { key: 'front', x: 0.5, y: 0, z: 20 }, // 準心線偏 0.5、20 遠：約 1.4°
+    { key: 'wide', x: 6, y: 0, z: 20 }, // 偏約 17°
+    { key: 'back', x: 0, y: 0, z: -5 },
+  ];
+  const city = Object.assign(Object.create(CityScene.prototype), { barrageBodies: () => bodies });
+  const eye = new THREE.Vector3(0, 0.25, 0), dir = new THREE.Vector3(0, 0, 1);
+  expect(city.aimLock(eye, dir)).toBe('front');
+  expect(city.aimLock(eye, new THREE.Vector3(0, 0, -1))).toBe('back');
+  expect(city.aimLock(eye, new THREE.Vector3(1, 0, 0))).toBeUndefined();
+  const land = new THREE.Vector3(3, 0.25, 22); // 落點離 front 約 3.2
+  expect(city.barrageLock(land, 2)).toBeUndefined();
+  expect(city.barrageLock(land, 5)).toBe('front'); // 落點離 front 約 3.2、wide 約 3.6 → 取最近
+});

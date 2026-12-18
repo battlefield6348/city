@@ -103,7 +103,7 @@ it('魔法城短暫掉幀不降解析度，持續低幀率才降，穩定後恢�
   }
 });
 
-it('轟炸只打落點範圍內的人，離開或滿五秒即停止，旁觀者每發只重播一次', () => {
+it('轟炸鎖住落點範圍內的人、他跑開照追著打，滿五秒停止，旁觀者每發只重播一次', () => {
   setCityTheme(CITY_THEMES.magic);
   const clock = vi.spyOn(performance, 'now').mockReturnValue(0);
   const target = { shown: { x: 10, z: 0 }, lift: 0, state: { mode: 'walk', magic: 2, barragePower: 0.5, barrage: { n: 1, pts: [[10, 0, 0], [5, 0, 0]] } } };
@@ -126,7 +126,7 @@ it('轟炸只打落點範圍內的人，離開或滿五秒即停止，旁觀者�
     expect(city.barrage).toBeNull();
     expect(city.barrageSeq).toBe(50);
     expect(city.spellFx.pulse.mock.calls[0]![3]).toBe(5);
-    expect(city.markHit).toHaveBeenCalledTimes(41);
+    expect(city.markHit).toHaveBeenCalledTimes(50); // 第一發鎖到他，跑到 6 外照追（2026-12-18 使用者：轟炸打不到人；原本定點只打到 41 發）
     expect(city.spellFx.pulse.mock.calls.filter(([owner]) => owner === 7)).toEqual([
       [7, new THREE.Vector3(0, 1, 0), new THREE.Vector3(5, 0, 0), 3.5],
     ]);
