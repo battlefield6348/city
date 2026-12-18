@@ -3,7 +3,7 @@ import { expect, it, vi } from 'vitest';
 import * as THREE from 'three';
 import { SHIELD_CENTER_Y } from './spells/wandSpell';
 import pixelFx from './spells/pixelFx.json';
-import { SpellFx, pixelUv, type PixelName } from './spellView';
+import { FUNNELS, SpellFx, funnelDrift, pixelUv, type PixelName } from './spellView';
 
 it('像素特效：圖檔都在、格子放得下，UV 從左上往右往下走', () => {
   for (const [name, s] of Object.entries(pixelFx.sheets)) {
@@ -155,6 +155,40 @@ it('連續施放不同大小的斬擊會回收材質，保留仍在共用的光�
     expect(dispose).not.toHaveBeenCalled();
     fx.update(1);
     expect(fx['mats'].size).toBeLessThanOrEqual(64);
+  } finally {
+    fx.dispose();
+    load.mockRestore();
+  }
+});
+
+// 2026-12-18 使用者：護盾改成浮游盾，平常在身邊亂飄，有攻擊才飛到那個方向擋（規則照舊全擋）
+it('浮游盾在護盾半徑內亂飄，擋下時最近的一片飛到攔截點、不另外彈小盾', () => {
+  for (let i = 0; i < FUNNELS; i++) for (let t = 0; t < 20; t += 0.37) {
+    const p = funnelDrift(i / FUNNELS, t, 1);
+    expect(Math.hypot(p.x, p.z)).toBeLessThanOrEqual(0.951); // 水平 0.55～0.95 倍半徑、高低 ±0.45 倍
+    expect(Math.hypot(p.x, p.z)).toBeGreaterThanOrEqual(0.549);
+    expect(Math.abs(p.y)).toBeLessThanOrEqual(0.451);
+  }
+  const load = vi.spyOn(THREE.TextureLoader.prototype, 'load').mockReturnValue(new THREE.Texture());
+  const scene = new THREE.Scene();
+  const fx = new SpellFx(scene, new THREE.Texture());
+  try {
+    fx.aura(() => ({ x: 0, y: 0, z: 0 }), Infinity, 1);
+    const root = scene.children[scene.children.length - 1]!;
+    const funnels = root.children[1]!.children;
+    expect(funnels).toHaveLength(FUNNELS);
+    fx.update(0.016);
+    const before = scene.children.length;
+    const hit = { x: 1, y: SHIELD_CENTER_Y, z: 0 }; // 從 +x 打過來，擋在泡泡表面
+    fx.ward(hit, { x: -1, y: 0, z: 0 });
+    for (let i = 0; i < 20; i++) fx.update(0.016);
+    const near = funnels.map((g) => g.position.distanceTo(new THREE.Vector3(1, 0, 0)));
+    expect(Math.min(...near)).toBeLessThan(0.02); // 相對中心 (1, 0, 0)
+    const guard = funnels[near.indexOf(Math.min(...near))]!;
+    expect(new THREE.Vector3(0, 0, 1).applyQuaternion(guard.quaternion).x).toBeGreaterThan(0.95); // 盾面朝攻擊來的方向
+    expect(scene.children.filter((o) => o.parent === scene).length).toBeLessThanOrEqual(before + 1); // 沒另外彈一面小盾（火花批次可能新加）
+    fx.ward({ x: 20, y: 0, z: 0 }, { x: 1, y: 0, z: 0 }); // 離浮游盾遠：照舊彈小盾
+    expect(scene.children.length).toBeGreaterThan(before);
   } finally {
     fx.dispose();
     load.mockRestore();

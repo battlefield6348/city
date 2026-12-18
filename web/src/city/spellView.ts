@@ -90,6 +90,18 @@ const STAR_SHAPE = normalizeStroke(starStroke(0, 1));
 const RING_SHAPE = normalizeStroke(circleStroke(0, 1, 32));
 const SHIELD_SHAPE = normalizeStroke(shieldStroke(0, 1));
 const WARD_SECONDS = 0.5; // 擋下一發的小盾：彈出、停一下、縮掉
+export const FUNNELS = 4; // 浮游盾幾片（2026-12-18 使用者：護盾像浮游砲在身邊亂飄、有攻擊才飛過去擋）
+const FUNNEL_HOLD = 0.5; // 飛去擋的那片停在攔截點幾秒
+const FUNNEL_SNAP = 25; // 飛過去多快（指數趨近的速率，約 0.1 秒到）
+const FUNNEL_DRIFT = 6; // 平常跟上亂飄路線多快
+const Z_AXIS = new THREE.Vector3(0, 0, 1);
+
+/** 浮游盾平常的位置（相對泡泡中心）：每片照 seed 繞身體亂飄：水平離中心 r 的 0.55～0.95、高低 ±0.45 r（純函式，測試用）。 */
+export function funnelDrift(seed: number, t: number, r: number, out = new THREE.Vector3()) {
+  const a = seed * Math.PI * 2 + t * (0.6 + seed * 0.35) + Math.sin(t * 1.3 + seed * 11) * 0.9;
+  const rad = r * (0.75 + 0.2 * Math.sin(t * 1.7 + seed * 7));
+  return out.set(Math.sin(a) * rad, r * 0.45 * Math.sin(t * 0.9 + seed * 5), Math.cos(a) * rad);
+}
 const AURA_FADE = 0.3; // 護盾泡泡淡入淡出幾秒
 const TRAIL = 90; // 光尾留幾個點（每 TRAIL_STEP 一點，2026-12-08 使用者：光尾拉長、更亮）
 const TRAIL_STEP = 0.08;
@@ -187,7 +199,8 @@ export type PixelName = keyof typeof pixelFx.sheets;
 interface Pixel { obj: THREE.Sprite; name: PixelName; age: number; step?: (at: THREE.Vector3, dt: number, remaining: number) => void }
 const PIXEL_URL = `${import.meta.env.BASE_URL}textures/pixelfx/`;
 
-interface Aura { obj: THREE.Group; bubble: THREE.Mesh; glyphs: THREE.Group; start: number; age: number; life: number; follow: () => V3 | null }
+interface Funnel { g: THREE.Group; seed: number; guard: { at: THREE.Vector3; out: THREE.Vector3; until: number } | null }
+interface Aura { obj: THREE.Group; bubble: THREE.Mesh; glyphs: THREE.Group; funnels: Funnel[]; r: number; start: number; age: number; life: number; follow: () => V3 | null }
 const MAX_EXTRA_PIXELS = 30;
 const SLASH_FADE = 0.35; // 斬擊掃過的光面
 const PILLAR_SECONDS = 1.6; // 治療光柱
@@ -326,6 +339,9 @@ export class SpellFx {
   private pillars: Pillar[] = [];
   private wards: Ward[] = [];
   private auras: Aura[] = [];
+  private tmp = new THREE.Vector3();
+  private tmp2 = new THREE.Vector3();
+  private tmpQ = new THREE.Quaternion();
   private pixels: Pixel[] = [];
   private slashes: Pillar[] = [];
   private pixelMats = new Map<PixelName, THREE.SpriteMaterial>();
@@ -681,24 +697,26 @@ export class SpellFx {
     }
   }
 
-  /** 絕對防禦的護盾泡泡（S229）：半透明藍球加三面繞著轉的小盾，跟著 follow（腳的位置）life 秒。 */
+  /** 絕對防禦（S229）：FUNNELS 片浮游盾在身邊亂飄，跟著 follow（腳的位置）life 秒；泡泡只在開關時淡淡閃一下。擋下的那一發由 ward 叫最近的一片飛過去。 */
   aura(follow: () => V3 | null, life: number, r: number) {
     const color = SPELLS.shield.color;
     const bubble = new THREE.Mesh(this.bubbleGeo, new THREE.MeshBasicMaterial({ color, transparent: true, opacity: 0, depthWrite: false, blending: THREE.AdditiveBlending }));
     bubble.scale.setScalar(r);
     bubble.renderOrder = 2;
     const glyphs = new THREE.Group();
-    for (let i = 0; i < 3; i++) {
-      const g = this.shape('shield', SHIELD_SHAPE, Math.round(r * 12) / 100, true, undefined, true); // 取到 0.01：光點材質照大小快取，不取整每次開盾都多兩個材質
-      const a = (i / 3) * Math.PI * 2;
-      g.position.set(Math.sin(a) * r, 0, Math.cos(a) * r);
-      g.rotation.y = a; // 盾面朝外
+    const funnels: Funnel[] = [];
+    const size = Math.round(Math.max(0.09, r * 0.16) * 100) / 100; // 取到 0.01：光點材質照大小快取，不取整每次開盾都多兩個材質
+    for (let i = 0; i < FUNNELS; i++) {
+      const g = this.shape('shield', SHIELD_SHAPE, size, true, undefined, true);
+      const seed = i / FUNNELS;
+      funnelDrift(seed, 0, r, g.position);
       glyphs.add(g);
+      funnels.push({ g, seed, guard: null });
     }
     const obj = new THREE.Group();
     obj.add(bubble, glyphs);
     this.scene.add(obj);
-    this.auras.push({ obj, bubble, glyphs, start: performance.now() / 1000, age: 0, life, follow });
+    this.auras.push({ obj, bubble, glyphs, funnels, r, start: performance.now() / 1000, age: 0, life, follow });
     const at = follow();
     if (at) obj.position.set(at.x, at.y + SHIELD_CENTER_Y, at.z);
   }
@@ -708,15 +726,36 @@ export class SpellFx {
     for (const a of this.auras) if (a.follow === follow) a.life = Math.min(a.life, a.age + AURA_FADE);
   }
 
-  /** 擋下一發：在 at 彈出一面小盾、盾面朝攻擊來的方向（dir 是子彈飛的方向），噴一點火花。 */
+  /** 擋下一發：at 旁有浮游盾的話，那人最近的一片飛到 at、盾面朝攻擊來的方向（dir 是子彈飛的方向）；沒有才在 at 彈出一面小盾。都噴一點火花。 */
   ward(at: V3, dir: V3, size = 0.09) {
+    this.spark(at, SPELLS.shield.color, 8, 1.2, { life: 0.35, gravity: 2, size: 0.07 });
+    if (this.guardAt(at, dir)) return;
     const obj = this.shape('shield', SHIELD_SHAPE, size, true, undefined, true);
     obj.position.set(at.x, at.y, at.z);
     obj.lookAt(at.x - dir.x, at.y - dir.y, at.z - dir.z);
     obj.scale.setScalar(0.01);
     this.scene.add(obj);
     this.wards.push({ obj, age: 0, size });
-    this.spark(at, SPELLS.shield.color, 8, 1.2, { life: 0.35, gravity: 2, size: 0.07 });
+  }
+
+  // 攔截點離哪個浮游盾的中心夠近（泡泡上、或差一點）：叫那人離 at 最近的一片過去擋；沒有回 false
+  private guardAt(at: V3, dir: V3) {
+    let best: Aura | undefined, bestD = Infinity;
+    for (const a of this.auras) {
+      if (a.age >= a.life) continue;
+      const d = a.obj.position.distanceTo(at as THREE.Vector3Like);
+      if (d < a.r * 1.5 + 0.3 && d < bestD) [best, bestD] = [a, d];
+    }
+    if (!best) return false;
+    const local = new THREE.Vector3(at.x, at.y, at.z).sub(best.obj.position);
+    let f = best.funnels[0]!, fd = Infinity;
+    for (const q of best.funnels) {
+      const d = q.g.position.distanceTo(local);
+      if (d < fd) [f, fd] = [q, d];
+    }
+    const out = new THREE.Vector3(-dir.x, -dir.y, -dir.z);
+    f.guard = { at: local, out: out.lengthSq() ? out.normalize() : local.clone().normalize(), until: best.age + FUNNEL_HOLD };
+    return true;
   }
 
   /** 命中的像素特效：面向鏡頭播一輪，r 是招式範圍半徑；材質共用，每個只有自己的 UV。 */
@@ -892,9 +931,15 @@ export class SpellFx {
       a.age = performance.now() / 1000 - a.start; // 照真實時間：畫面慢時泡泡也跟護盾真的結束同時消失
       const at = a.follow();
       if (at) a.obj.position.set(at.x, at.y + SHIELD_CENTER_Y, at.z);
-      a.glyphs.rotation.y += 2.5 * dt;
       const fade = Math.min(1, a.age / AURA_FADE, Math.max(0, (a.life - a.age) / AURA_FADE));
-      (a.bubble.material as THREE.MeshBasicMaterial).opacity = 0.16 * fade + 0.05 * Math.sin(a.age * 6) * fade;
+      for (const f of a.funnels) { // 亂飄，或飛去擋：位置指數趨近目標、盾面朝外（擋的時候朝攻擊來的方向）
+        if (f.guard && a.age >= f.guard.until) f.guard = null;
+        const goal = f.guard ? f.guard.at : funnelDrift(f.seed, a.age, a.r, this.tmp);
+        f.g.position.lerp(goal, 1 - Math.exp(-(f.guard ? FUNNEL_SNAP : FUNNEL_DRIFT) * dt));
+        const out = f.guard ? f.guard.out : this.tmp2.copy(f.g.position).normalize();
+        f.g.quaternion.slerp(this.tmpQ.setFromUnitVectors(Z_AXIS, out), 1 - Math.exp(-FUNNEL_SNAP * dt));
+      }
+      (a.bubble.material as THREE.MeshBasicMaterial).opacity = 0.12 * (1 - Math.min(1, a.age / AURA_FADE, (a.life - a.age) / AURA_FADE)); // 開關那一下閃一下，平常看不到泡泡
       a.glyphs.scale.setScalar(Math.max(0.01, fade));
       if (a.age < a.life) return true;
       this.dropAura(a);
