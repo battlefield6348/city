@@ -1583,6 +1583,7 @@ const WALK_CULL_MARGIN = 1.5;
  * InstancedMesh 的材質整組共用，沒辦法單棟改透明度，所以篩選掉的建築改成「顏色往天空色混」退到背景。
  */
 // 有範圍傷害的魔法（照蓄力 spellDamage，打範圍內的人、居民、警察），直擊不另外扣（2026-12-18 使用者：好多魔法無法傷人）
+const SPELL_BODY = 0.15; // 魔法範圍傷害多算的身體半徑（身體 0.12，留一點誤差）
 const BARRAGE_AIM = 0.09; // 星光轟炸施放時準心離目標多少弧度內（約 5°）就鎖定他（2026-12-18 使用者：轟炸打不到人）
 const BARRAGE_AIM_MIN = 1; // 近距離至少容許離準心線多遠
 const BARRAGE_AIM_RANGE = 120; // 多遠以內鎖得到
@@ -13399,12 +13400,13 @@ export class CityScene {
     const people = this.fighters().map(([id, p]) => ({
       id, ...p.shown, y: this.world.groundAt(p.shown, p.state.level ?? undefined) + p.lift
     }));
-    for (const id of spell ? people.filter((p) => inReach(at, p, r)).map((p) => p.id) : blastTargets(at, people, r)) hit(id);
+    const body = spell ? r + SPELL_BODY : r; // 魔法範圍量到身體邊緣：範圍 0.1 時正中身上（離中心約 0.12）也要算（2026-12-18 使用者把風雷火水光縮到 0.1～0.8）
+    for (const id of spell ? people.filter((p) => inReach(at, p, body)).map((p) => p.id) : blastTargets(at, people, r)) hit(id);
     // 別人變的怪獸（S126）：爆炸碰到身體就算；警察、軍隊的火箭不算（打不痛）
     if (!police) for (const [id, p] of this.peers) if (p.kaiju && kaijuDistance(at, { ...p.shown, y: this.world.groundAt(p.shown, 0) }) < r + 0.5) id === this.npc?.id ? this.hitNpcKaiju(w) : hit(id);
-    for (const id of blastTargets(at, this.residentTargets(), r)) this.hitResident(id, !police);
+    for (const id of blastTargets(at, this.residentTargets(), body)) this.hitResident(id, !police);
     if (!police) for (const t of this.lockTargets(true)) if (Math.hypot(t.at.x - at.x, t.at.y - at.y, t.at.z - at.z) < r + MISSILE_HIT) this.hitJet(t.key!, w); // 天上的戰鬥機（2026-11-12）
-    this.blastPolice(at, w, police, r);
+    this.blastPolice(at, w, police, body);
     // 警用直升機（S56-3）：火箭、手榴彈炸到機身就擊落（同擊落直升機的範圍）
     const cp = this.copter;
     const inBlast = (c: { x: number; y: number; z: number }) => Math.hypot(c.x - at.x, c.y + HELI_TOP / 2 - at.y, c.z - at.z) < r + HELI_HIT;
