@@ -3528,6 +3528,7 @@ export class CityScene {
   }
 
   private updatePeers(dt: number) {
+    const seen = cityRuntime.theme.castle && this.peers.size ? this.flyerSeen() : undefined;
     const tNow = performance.now() / 1000;
     for (const [id, p] of this.peers) {
       const peerVoid = p.state.mode === 'walk' && !!p.state.voidPos;
@@ -3566,7 +3567,7 @@ export class CityScene {
       }
       p.tag.visible = true;
       const helm = this.peerAtHelm(id) || this.peerInCombiner(p.state); // 合體出擊中（S207）跟掌舵一樣不畫人與名牌
-      const target = predict(p.state, p.motion, performance.now() / 1000 - p.at);
+      const target = predict(p.state, p.motion, tNow - p.at);
       p.shown = approach(p.shown, target, dt);
       const { x, z, heading } = p.shown;
       // 開車的高度是他送的路面高度（lift），其他照他腳下那層（S39）
@@ -3575,8 +3576,7 @@ export class CityScene {
       const gap = target.jump - p.lift;
       p.lift = Math.abs(gap) > PEER_LIFT_SNAP ? target.jump : p.lift + gap * Math.min(1, dt * 10);
       if (p.rig) {
-        const nowPeerSec = performance.now() / 1000;
-        if ((this.pilotAbductedPeerUntil.get(id) ?? 0) > nowPeerSec) {
+        if ((this.pilotAbductedPeerUntil.get(id) ?? 0) > tNow) {
           p.rig.root.visible = false;
           continue;
         }
@@ -3596,8 +3596,9 @@ export class CityScene {
         // 騎摩托車、坐後座（S43）的動作照模式給：carride 的封包不帶動作，照 p.state.pose 會每格 idle／pillion 來回重設（審查抓到）
         clearSwimPose(p.rig.root);
         clearLeviSpin(p.rig.root);
+        const previousPose = p.rig.pose;
         setPose(p.rig, p.state.mode === 'drive' ? (isScooter(p.car?.variant ?? p.state.variant) ? 'idle' : isChair(p.car?.variant ?? p.state.variant) ? 'pillion' : 'ride') : p.state.mode === 'carride' ? 'pillion' : p.state.mode === 'heli' && cityRuntime.theme.broom ? 'ride' : p.state.pose); // 滑板車（S158）站著騎、辦公椅（S163）坐著
-        p.rig.mixer.update(this.animDt(p.rig, p.rig.root.position, dt));
+        this.stepActorMixer(p.rig, dt, previousPose !== p.rig.pose, id, seen?.(x, ground + p.lift, z));
         if (p.state.mode === 'walk' && p.state.pose !== 'die' && this.world.floatingAt(p.shown, ground + p.lift)) applySwimPose(p.rig.root, Math.hypot(p.motion.x, p.motion.z) > 0.05, (p.state.swim?.drowning ?? 0) > 0, Date.now()/1000);
         poseRite(p.rig.root, p.state.rite, Date.now() / 1000);
         p.leviT = p.state.levi ? (p.leviT ?? 0) + dt : 0;
@@ -3725,7 +3726,7 @@ export class CityScene {
         ? 'pistol'
         : p.rig && p.state.mode === 'walk' && p.state.pose !== 'die' && !helm && !peerPig ? p.state.gun : null;
       p.held = swapHeld(this.scene, p.held, gun, cityRuntime.theme.neon, this.gunKit, cityRuntime.theme.wand ? { kit: this.wandKit } : undefined);
-      if (p.held && p.rig) placeHeld(p.held.obj, p.rig.root);
+      if (p.held && p.rig && !(p.heli && cityRuntime.theme.broom)) placeHeld(p.held.obj, p.rig.root);
       if (p.car) {
         const moto = isMotorcycle(p.car.variant);
         if (moto && dt > 0 && p.car.heading !== null && !isHorse(p.car.variant)) p.car.lean = followLean(p.car.lean, p.car.heading, heading, p.state.speed, dt);
@@ -23116,14 +23117,15 @@ export class CityScene {
       }
       rig.root.visible = true;
       const pose: CopClip = cop.state === 'down' ? 'down' : cityRuntime.theme.guards && cop.drop ? 'ride' : cop.state === 'aim' ? 'aim' : 'run';
-      if (pose !== rig.pose) {
+      const changed = pose !== rig.pose;
+      if (changed) {
         rig.actions[pose].reset().play().crossFadeFrom(rig.actions[rig.pose], 0.15, false);
         rig.pose = pose;
       }
       rig.root.position.set(cop.x, this.world.groundAt(cop, 0) + (cop.drop ?? 0), cop.z);
       rig.root.rotation.y = cop.heading;
       if (cop.elite) rig.root.scale.setScalar(kit[cop.id % kit.length]!.scale * ELITE_SCALE); // 高級武裝警察高一個頭
-      rig.mixer.update(this.animDt(rig, cop, dt));
+      this.stepActorMixer(rig, dt, changed, cop.id);
       this.drawGuardBroom(rig, pose === 'ride');
     }
   }
@@ -23620,12 +23622,13 @@ export class CityScene {
       p.cops.forEach((r, i) => {
         const c = v.cops[i]!;
         const pose: CopClip = c.pose === 'down' ? 'down' : cityRuntime.theme.guards && c.drop ? 'ride' : c.pose === 'aim' ? 'aim' : 'run';
-        if (pose !== r.pose) {
+        const changed = pose !== r.pose;
+        if (changed) {
           r.actions[pose].reset().play().crossFadeFrom(r.actions[r.pose], 0.15, false);
           r.pose = pose;
         }
         near(r.root, c.x, this.world.groundAt(c, 0) + (c.drop ?? 0), c.z, c.heading);
-        r.mixer.update(this.animDt(r, c, dt));
+        this.stepActorMixer(r, dt, changed, i);
         this.drawGuardBroom(r, pose === 'ride');
       });
       if (v.heli && !p.heli) {
@@ -28287,17 +28290,41 @@ export class CityScene {
     return hidden;
   }
 
+  private stepActorMixer(rig: Rig | CopRig, dt: number, changed: boolean, id: number, seen = true) {
+    const at = rig.root.position;
+    if (!cityRuntime.theme.castle) {
+      rig.mixer.update(this.animDt(rig, at, dt));
+      return;
+    }
+    // 換動作時不能把上一個動作累積的時間套到新動作。
+    if (changed) {
+      this.animLod.delete(rig);
+      rig.mixer.update(dt);
+      return;
+    }
+    // Three.js 即使 update(0) 仍會遍歷所有動畫軌道。
+    const elapsed = this.animDt(rig, at, dt, id, seen);
+    if (elapsed > 0) rig.mixer.update(elapsed);
+  }
+
   /**
    * 骨架動畫照離鏡頭多遠降頻（S135-4）：ANIM_NEAR 內每格更新；再遠每 ANIM_MID／ANIM_FAR 格更新一次、把累積的時間一次補上（動作速度不變）；
    * 走路時在霧外面完全不更新（看不到）。回傳這格要給 mixer.update 的秒數（0 是這格跳過）。
    */
-  private animDt(owner: object, at: { x: number; z: number }, dt: number): number {
-    const st = this.animLod.get(owner) ?? { acc: 0, n: 0 };
-    this.animLod.set(owner, st);
+  private animDt(owner: object, at: { x: number; z: number }, dt: number, id = 0, seen = true): number {
+    let st = this.animLod.get(owner);
+    if (!st) {
+      st = { acc: 0, n: Math.abs(id) % ANIM_FAR };
+      this.animLod.set(owner, st);
+    }
+    st.acc = Math.min(1, st.acc + dt);
+    if (!seen) {
+      st.n = ANIM_FAR; // 轉回鏡頭內時立即補上
+      return 0;
+    }
     const cam = this.camera.position;
     const d = Math.hypot(at.x - cam.x, at.z - cam.z);
     const fog = this.scene.fog;
-    st.acc = Math.min(1, st.acc + dt);
     if (this.mode === 'walk' && fog instanceof THREE.Fog && d > fog.far) return 0;
     const every = d < ANIM_NEAR ? 1 : d < ANIM_MID_D ? ANIM_MID : ANIM_FAR;
     if (++st.n < every) return 0;

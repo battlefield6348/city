@@ -832,3 +832,5 @@
 - S250 火球與水球用 element 傳送，收到 launch 才畫球。命中由 impact 或對波結果觸發，只有施法者送傷害、破壞。對波時 aimButton 左鍵只送按下事件，SpellFx 讓交會點隨比分移動，平手或中止時消散。
 
 - S251 保留 broom-seat 和三組掃帚材質。SparkCloud 依混色分批，各最多 8192 顆，升級 Three.js 時確認 points 頂點著色器仍套用 sparkSize，並實測淡出與黑洞吸入。
+
+- S251 stepActorMixer 在魔法城跳過零秒動畫取樣，換動作清除累積時間。flyerSeen 使用前幀鏡頭並留邊界，2D 與 Retro 不用它剔除角色動畫。
