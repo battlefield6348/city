@@ -1,4 +1,4 @@
-import { expect, it } from 'vitest';
+import { expect, it, vi } from 'vitest';
 import { CityScene } from '../CityScene';
 import { cityRuntime, setCityTheme } from '../cityRuntime';
 import { CITY_THEMES } from '../cityThemes';
@@ -27,4 +27,17 @@ it('魔法城星光轟炸的目標包含騎掃帚（heli 模式）的人，不�
     expect(city.barragePlayers().map((p: { id: number }) => p.id)).toEqual([1, 2]);
     expect(city.barragePlayers()[1]).toMatchObject({ x: 1, z: 2, y: 3 });
   } finally { setCityTheme(prev); }
+});
+
+// 2026-12-18 使用者：護盾被打像無敵、不扣魔力——自己護盾擋下的警察、衛兵子彈原本把扣血（copHurt → absorb）整個丟掉
+it('自己護盾擋下的子彈照跑原本的打擊，護盾才會扣魔力', async () => {
+  const THREE = await import('three');
+  const ward = vi.fn(), land = vi.fn();
+  const at = new THREE.Vector3(0, 1, 0);
+  const city = Object.assign(Object.create(CityScene.prototype), {
+    spellFx: { ward }, shieldHit: () => ({ at, dir: new THREE.Vector3(1, 0, 0), owner: -1 }),
+  });
+  city.addTracer(at.clone(), new THREE.Vector3(5, 1, 0), land); // 截在起點（長度 0）：當場落地
+  expect(ward).toHaveBeenCalled();
+  expect(land).toHaveBeenCalledOnce();
 });

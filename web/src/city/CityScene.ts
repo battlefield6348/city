@@ -12513,8 +12513,14 @@ export class CityScene {
     if (block) return fx.cast(spell.kind, spell.stroke, from, block.at, () => {
       fx.ward(block.at, block.dir, 0.16);
       if (block.owner < 0) return;
+      const sent = this.hits.length;
       land();
       this.spellEffect(spell.kind, block.at, block.dir, spell.power, spellDamage(spell.power));
+      // 擋在護盾上一定要打給護盾的主人（他那邊照傷害扣魔力）：範圍小的招在泡泡表面炸，人在泡泡中心可能不在範圍裡（2026-12-18 使用者：護盾被打不扣魔力、像無敵）
+      if (spell.kind !== 'cee' && !this.hits.slice(sent).some((h) => h.to === block.owner)) { // 變身不傷人
+        const area = SPELL_AREA[spell.kind];
+        this.hits.push(area ? { to: block.owner, w: 'grenade', k: area, d: spellDamage(spell.power) } : { to: block.owner, w: 'pistol', k: 'spell-direct', d: spellDamage(spell.power) });
+      }
     }, SPELLS[spell.kind].color, spell.kind === 'tap' ? SPELLS.tap.size : spellSize(spell.kind, spell.power) / 2, this.growOf(spell.kind, spell.power, end));
     fx.cast(spell.kind, spell.stroke, from, end, () => {
       land();
@@ -13493,8 +13499,8 @@ export class CityScene {
     const block = this.shieldHit(from, to); // 絕對防禦（S229）：每一發都在護盾上被一面小盾擋下
     if (block) {
       to = block.at;
-      // 別人的護盾：原本的打擊照送（他那邊擋下、扣魔力）；自己的或沒打到人的只畫小盾
-      const hit = block.owner >= 0 ? land : null;
+      // 原本的打擊照跑：別人的護盾由他那邊擋下扣魔力；自己的護盾擋警察、衛兵的子彈也要經 copHurt → absorb 扣魔力（2026-12-18 使用者：原本丟掉，被打像無敵）
+      const hit = land;
       land = () => (this.spellFx?.ward(block.at, block.dir), hit?.());
     }
     const len = from.distanceTo(to);
