@@ -12208,9 +12208,7 @@ export class CityScene {
       this.barrage.next += (1 + Math.floor((now - this.barrage.next) / BARRAGE_TICK)) * BARRAGE_TICK;
       this.barrageSeq = (this.barrageSeq + 1) % 1000;
       const from = this.spellFx!.barrageOrigin(-1, this.barrageSeq);
-      const players = this.fighters().map(([id, p]) => ({
-        id, x: p.shown.x, z: p.shown.z, y: this.world.groundAt(p.shown, p.state.level ?? undefined) + p.lift,
-      }));
+      const players = this.barragePlayers();
       const residents = this.residentTargets(), cops = this.copTargets(), guards = this.peerCopTargets();
       const at = this.barrageImpact(from, this.barrage.at, [...players, ...residents, ...cops, ...guards]);
       this.barrage.hit = at;
@@ -12272,10 +12270,15 @@ export class CityScene {
     this.shake = Math.max(this.shake, SHAKE * 0.42 * gain * gain);
   }
 
+  // 星光轟炸打得到的玩家：走路的加上騎掃帚的（魔法城的掃帚送 heli 模式，fighters 不收；2026-12-18 使用者：轟炸打不到人）
+  private barragePlayers() {
+    const brooms = cityRuntime.theme.broom ? [...this.peers].filter(([id, p]) => id >= 0 && p.state.mode === 'heli' && p.state.pose !== 'die') : [];
+    return [...this.fighters(), ...brooms].map(([id, p]) => ({ id, x: p.shown.x, z: p.shown.z, y: this.world.groundAt(p.shown, p.state.level ?? undefined) + p.lift }));
+  }
   // 星光轟炸打得到、會動的目標（玩家、居民、警察與衛兵、別人的魔法兵），key 照種類與編號
   private barrageBodies() {
     return [
-      ...this.fighters().map(([id, p]) => ({ key: `p${id}`, x: p.shown.x, y: this.world.groundAt(p.shown, p.state.level ?? undefined) + p.lift, z: p.shown.z })),
+      ...this.barragePlayers().map((p) => ({ ...p, key: `p${p.id}` })),
       ...this.residentTargets().map((t) => ({ ...t, key: `r${t.id}` })),
       ...this.copTargets().map((t) => ({ ...t, key: `c${t.id}` })),
       ...this.peerCopTargets().map((t) => ({ ...t, key: `g${t.owner}:${t.cop}` }))
@@ -12409,6 +12412,10 @@ export class CityScene {
   private reachOf(kind: SpellKind, power: number, at: { x: number; z: number }) {
     return spellRadius(kind, power, this.layout ? cityReach(this.layout, at, kind === 'repulse' ? 1 : power) : 0);
   }
+  // 打人（扣血、推飛、定身、捲人）的範圍：只有神羅天征照 reachOf 到整座城，其他招照 RADIUS 的上限（2026-12-18 使用者：不然每招都能全圖殺）；破壞建築照舊用 reachOf
+  private hurtOf(kind: SpellKind, power: number, at: { x: number; z: number }) {
+    return kind === 'repulse' ? this.reachOf(kind, power, at) : spellRadius(kind, power);
+  }
   // 飛到終點時變幾倍大：跟著範圍長大，最大 10 單位
   private growOf(kind: SpellKind, power: number, at: { x: number; z: number }) {
     return THREE.MathUtils.clamp(Math.min(10, this.reachOf(kind, power, at) / 2) / spellSize(kind, power), 1, 20);
@@ -12524,6 +12531,7 @@ export class CityScene {
     const forward = new THREE.Vector3(dir.x, 0, dir.z).normalize();
     const end = at.clone().addScaledVector(forward, hole ? 0 : TORNADO_RANGE);
     const center = at.clone();
+    const hurt = this.hurtOf(kind, power, at); // 捲人、扣血的範圍；建築碎片照 r
     if (hole) {
       // 同色碎片合併成一批，避免全城施法時每棵樹各畫一次。
       const debris = (origins: THREE.Vector3[], color: string) => {
@@ -12546,8 +12554,8 @@ export class CityScene {
       if (!bounds || !cityRuntime.theme.wand) return;
       const next = center.clone().lerp(end, dt / remaining);
       const pull = (p: Point, y?: number) => {
-        if (Math.abs(p.x - center.x) > r || Math.abs(p.z - center.z) > r) return;
-        if (!inReach(center, { x: p.x, y: y ?? this.world.groundAt(p, 0), z: p.z }, r)) return;
+        if (Math.abs(p.x - center.x) > hurt || Math.abs(p.z - center.z) > hurt) return;
+        if (!inReach(center, { x: p.x, y: y ?? this.world.groundAt(p, 0), z: p.z }, hurt)) return;
         const v = vortexStep(center, p, dt, remaining);
         // 黑洞會捲走沿路的樓，最後落在中心附近可站立的位置。
         const q = moveWithin(p, v.x + next.x - center.x, v.z + next.z - center.z, hole ? [] : this.worldGeometry.buildingBoxes, bounds);
@@ -12556,7 +12564,7 @@ export class CityScene {
         p.z = q.z;
         if (!hole && p === this.eye && !this.jumpY) this.jumpV = JUMP_SPEED;
       };
-      if (mine && dt >= remaining) this.explode(center, 'grenade', false, r, hole ? 'spell-void' : 'spell-wind', spellDamage(power)); // 捲完、吸完才扣血（範圍跟拉人一樣）
+      if (mine && dt >= remaining) this.explode(center, 'grenade', false, hurt, hole ? 'spell-void' : 'spell-wind', spellDamage(power)); // 捲完、吸完才扣血（範圍跟拉人一樣）
       if ((hole || !mine) && this.canFight(hole) && !this.shielded() && !this.tower) {
         if (this.onBroom && this.heli) pull(this.heli.state, this.heli.state.y);
         else pull(this.eye, this.feet());
@@ -12611,14 +12619,14 @@ export class CityScene {
   private spellEffect(kind: SpellKind, at: THREE.Vector3, dir: THREE.Vector3, power: number, damage = WEAPONS.grenade.damage) {
     if (kind === 'cee') return this.disguiseAt(at);
     this.spellVisual(kind, at, power, dir, true);
-    const r = this.reachOf(kind, power, at);
-    this.spellMotion(kind, at, dir, power, r, true);
+    const r = this.reachOf(kind, power, at), hurt = this.hurtOf(kind, power, at);
+    this.spellMotion(kind, at, dir, power, hurt, true);
     if (kind === 'zigzag' || kind === 'triangle' || kind === 'water') {
-      this.explode(at, 'grenade', false, r, kind === 'zigzag' ? 'spell-lightning' : kind === 'water' ? 'spell-water' : 'spell-fire', damage);
+      this.explode(at, 'grenade', false, hurt, kind === 'zigzag' ? 'spell-lightning' : kind === 'water' ? 'spell-water' : 'spell-fire', damage);
     }
     // 推飛、光明、冰霜、神羅天征打中就照蓄力打範圍內的人（2026-12-18 使用者）；旋風、黑洞在 vortex 結束時才打
     const area = SPELL_AREA[kind];
-    if (area && kind !== 'spiral' && kind !== 'blackHole') this.explode(at, 'grenade', false, r, area, damage);
+    if (area && kind !== 'spiral' && kind !== 'blackHole') this.explode(at, 'grenade', false, hurt, area, damage);
     this.ruinAt(kind, at, dir, r, power);
   }
 
@@ -12966,9 +12974,11 @@ export class CityScene {
     const far = Math.max(1.8, Math.min(floor, range));
     const from = eye.clone().addScaledVector(mid, 1.6), end = eye.clone().addScaledVector(mid, far);
     const swept = (p: { x: number; y: number; z: number }, high: number) => slashHits(s, p, high) !== null; // 樓被切斷，擋不住後面的人
-    const people = this.fighters().filter(([, p]) => swept({ x: p.shown.x, y: this.world.groundAt(p.shown, p.state.level ?? undefined) + p.lift, z: p.shown.z }, 0.45)).map(([id]) => id);
-    const residents = this.residentTargets().filter((t) => swept(t, 0.45)).map((t) => t.id);
-    const cops = this.copTargets().filter((t) => swept(t, 0.45)).map((t) => t.id);
+    const reach = slashRange(power, 0); // 砍人只到沒放大的刀長，樓照 range 切（2026-12-18 使用者：只有神羅天征能全圖）
+    const cut = (p: { x: number; y: number; z: number }) => Math.hypot(p.x - eye.x, p.z - eye.z) <= reach && swept(p, 0.45);
+    const people = this.fighters().filter(([, p]) => cut({ x: p.shown.x, y: this.world.groundAt(p.shown, p.state.level ?? undefined) + p.lift, z: p.shown.z })).map(([id]) => id);
+    const residents = this.residentTargets().filter(cut).map((t) => t.id);
+    const cops = this.copTargets().filter(cut).map((t) => t.id);
     const dir = Math.atan2(d1.x - d0.x, d1.z - d0.z); // 樹、切得很平的樓往刀劃的方向倒
     const trees = this.layout ? this.streetDecor.filter((t) => t.kind !== 'planter' && swept({ x: t.x, y: PLATE_TOP + 0.15, z: t.z }, 1.6)).slice(0, 60) : [];
     const damage = Math.round(45 + 45 * power);
@@ -13005,7 +13015,7 @@ export class CityScene {
   ghostSpell(s: SpellShot, from = -1) {
     const fx = (this.spellFx ??= new SpellFx(this.scene, this.glowMap));
     const at = new THREE.Vector3(s.to.x, s.to.y, s.to.z);
-    const r = this.reachOf(s.kind, s.power, at);
+    const r = this.reachOf(s.kind, s.power, at), hurt = this.hurtOf(s.kind, s.power, at);
     const me = () => ({ x: this.eye.x, y: this.feet(), z: this.eye.z });
     if (s.kind === 'repulse') {
       this.spellVisual(s.kind, at, s.power);
@@ -13042,10 +13052,10 @@ export class CityScene {
       if (s.block) fx.ward(at, dir, 0.16);
       if (s.block === 1) return;
       this.spellVisual(s.kind, at, s.power, dir);
-      this.spellMotion(s.kind, at, dir, s.power, r, false);
+      this.spellMotion(s.kind, at, dir, s.power, hurt, false);
       if (!this.canFight() || this.shielded() || this.tower || !this.worldGeometry.walkArea) return;
-      if (s.kind === 'line' && inReach(at, me(), r)) this.pushPlayer(dir, at, s.power, false);
-      if (s.kind === 'diamond' && inReach(at, me(), r)) {
+      if (s.kind === 'line' && inReach(at, me(), hurt)) this.pushPlayer(dir, at, s.power, false);
+      if (s.kind === 'diamond' && inReach(at, me(), hurt)) {
         this.stunnedUntil = performance.now() / 1000 + SPELL_STUN;
         fx.ring(me(), SPELL_STUN, 0.35, me);
       }

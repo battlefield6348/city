@@ -34,15 +34,15 @@ it('同步後樓和樹的中心都往黑洞靠近，復原時樹回到原位', (
   } finally { now.mockRestore(); }
 });
 
-it('施法者、居民和魔法兵會被拉近，護盾及範圍外的角色不受力', () => {
+it('施法者、居民和魔法兵會被拉近，護盾及範圍外（含建築範圍內但超出傷害範圍）的角色不受力', () => {
   const prev = cityRuntime.theme;
   setCityTheme(CITY_THEMES.magic);
   try {
     const person = () => ({ x: 5, z: 2 });
-    const eye = person(), npc = person(), cop = person(), far = { x: 30, z: 2 };
+    const eye = person(), npc = person(), cop = person(), far = { x: 30, z: 2 }, edge = { x: 7, z: 2 };
     const pixel = vi.fn(), spark = vi.fn();
     const city = Object.assign(Object.create(CityScene.prototype), {
-      eye, residents: { list: [npc, far] }, police: { cops: [cop] }, spellFx: { pixel, spark },
+      eye, residents: { list: [npc, far, edge] }, police: { cops: [cop] }, spellFx: { pixel, spark },
       world: { groundAt: () => 1, walkBoxes: [] },
       layout: { buildings: [
         { ...person(), key: 'house', builtFloors: 2 }, { ...person(), key: 'gone', builtFloors: 2 },
@@ -53,12 +53,13 @@ it('施法者、居民和魔法兵會被拉近，護盾及範圍外的角色不�
       worldGeometry: { walkArea: { minX: -50, maxX: 50, minZ: -50, maxZ: 50 } },
       canFight: () => true, shielded: () => false, feet: () => 1,
     });
-    city.vortex('blackHole', center, new THREE.Vector3(), 8, true);
+    city.vortex('blackHole', center, new THREE.Vector3(), 8, true, 1); // 碎片照全城範圍 8，捲人只到蓄滿的 RADIUS 上限 5
     expect(spark.mock.calls.map(call => call[2])).toEqual([16, 8]); // 房屋和塔各八顆，近處街景八顆
     const step = pixel.mock.calls[0]![4];
     step(new THREE.Vector3(), 0.25, 4);
     for (const p of [eye, npc, cop]) expect(Math.hypot(p.x - 1, p.z - 2)).toBeLessThan(4);
     expect(far).toEqual({ x: 30, z: 2 });
+    expect(edge).toEqual({ x: 7, z: 2 }); // 6 遠：在建築範圍裡、超出捲人範圍（2026-12-18 使用者：只有神羅天征能全圖）
     const protectedPos = { ...eye };
     city.shielded = () => true;
     step(new THREE.Vector3(), 0.25, 3.75);
