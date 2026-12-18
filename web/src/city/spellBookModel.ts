@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { astrolabe } from './magicArt';
 import { spellBook } from './spells/spellBook';
 import { SPELLS } from './spells/wandSpell';
 
@@ -15,6 +16,24 @@ function drawPage(canvas: HTMLCanvasElement, index: number, side: number) {
   ctx.strokeStyle = '#b18a4b';
   ctx.lineWidth = 4;
   ctx.strokeRect(14, 14, 332, 472);
+  ctx.save();
+  ctx.lineWidth = 1.5;
+  ctx.strokeRect(21, 21, 318, 458);
+  ctx.strokeStyle = '#714175';
+  ctx.globalAlpha = 0.17;
+  astrolabe(ctx, 180, 237, 135);
+  ctx.globalAlpha = 1;
+  for (const x of [22, 338]) for (const y of [22, 478]) {
+    ctx.save();
+    ctx.translate(x, y);
+    ctx.rotate(Math.PI / 4);
+    ctx.fillStyle = '#603961';
+    ctx.fillRect(-10, -10, 20, 20);
+    ctx.fillStyle = SPELLS[kind].color;
+    ctx.fillRect(-5, -5, 10, 10);
+    ctx.restore();
+  }
+  ctx.restore();
   ctx.textAlign = 'center';
   ctx.textBaseline = 'middle';
   const text = (value: string, y: number, size: number) => {
@@ -35,7 +54,10 @@ function drawPage(canvas: HTMLCanvasElement, index: number, side: number) {
       for (const p of points) ctx.lineTo(50 + p.x * 1.3, 102 + p.y * 1.25);
       ctx.lineJoin = ctx.lineCap = 'round';
       ctx.strokeStyle = '#56336b';
-      ctx.lineWidth = 11;
+      ctx.lineWidth = 15;
+      ctx.stroke();
+      ctx.strokeStyle = SPELLS[kind].color;
+      ctx.lineWidth = 6;
       ctx.stroke();
       ctx.fillStyle = '#ce3325';
       ctx.beginPath();

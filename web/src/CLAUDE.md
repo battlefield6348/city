@@ -92,3 +92,5 @@
 - S251 城市建築倒塌和斬擊共用 CityScene 的建築零件索引。
 
 - S251 魔法城暫時降低畫布解析度由 CityScene.watchSlow 控制，沿用手動畫質優先規則。
+
+- S251 3D 魔法城由 CityScene 按 castle 主題啟用學院天空，其他主題沿用原日月。

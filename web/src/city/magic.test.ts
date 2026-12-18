@@ -77,3 +77,30 @@ it('掃帚保留騎乘定位，每把只畫木柄、枝條和金環三件', asyn
   obj.traverse(part => { if (part.type === 'Mesh') meshes++; });
   expect(meshes).toBe(3);
 });
+
+it('路口浮空書合用一批且最多 24 本，黑洞收走後能復原並釋放', async () => {
+  const THREE = await import('three');
+  const { makeMagicCity } = await import('./magicModel');
+  const layout = layoutCity([]);
+  layout.intersections = Array.from({ length: 40 }, (_, i) => ({ x: i * 5, z: 0, arms: 4 }));
+  const city = makeMagicCity(layout, { parts: new Map(), owl: null }, 0);
+  const books = city.root.children.filter(o => o instanceof THREE.InstancedMesh);
+  expect(books).toHaveLength(1);
+  const batch = books[0]!;
+  expect(batch.count).toBe(24);
+  const m = new THREE.Matrix4();
+  batch.getMatrixAt(0, m);
+  const original = m.clone();
+  city.applyMarks([{ kind: 'blackHole', x: 0, y: 0, z: 0, r: 2, at: 1, dir: 0 }]);
+  city.update(1);
+  batch.getMatrixAt(0, m);
+  expect(m.determinant()).toBe(0);
+  city.applyMarks([]);
+  city.update(0);
+  batch.getMatrixAt(0, m);
+  expect(m).toEqual(original);
+  let disposed = false;
+  batch.geometry.addEventListener('dispose', () => { disposed = true; });
+  city.dispose();
+  expect(disposed).toBe(true);
+});

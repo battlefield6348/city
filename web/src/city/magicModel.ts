@@ -1,7 +1,7 @@
 // 魔法學院城的畫法（S229 第 3 項）：零件是 Kenney Castle Kit 與 Graveyard Kit（CC0，web/public/models/castle-kit、graveyard-kit）。
 // 位置在 magic.ts 算；這裡載模型、每種零件一組 InstancedMesh、浮空燈籠每格上下飄，市政廣場的學院城堡也用同一包零件組起來。
 // 場景照 S225 賽博龐克的做法掛在 scene（不在 city 群組）：buildCityBuildings 重建、loop 每格 update、dispose 釋放。
-// shortcut：屋頂零件不跟著倒塌、點不到、打不到、篩選不變淡、2D 不畫（同賽博龐克的裝飾）。
+// 屋頂零件跟著原建築倒塌，裝飾不另建碰撞體。
 import * as THREE from 'three';
 import type { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
 import type { CityLayout } from './layout';
@@ -10,6 +10,7 @@ import { breaksLantern, ruinSeconds, type RuinMark } from './spells/ruin';
 import { suctionMatrix } from './ruinModel';
 import { candleBob, candlesAt, lanternBob, lanternsAt, magicDecor, owlAt, OWL_COUNT, type Lantern, type MagicItem, type MagicPiece, type RoofPiece } from './magic';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
+import { academyPalette, starSeal } from './magicArt';
 import { lampPosts } from './layout';
 
 const BASE = `${import.meta.env.BASE_URL}models/`;
@@ -47,12 +48,11 @@ const CANDLE_SCALE = 1.3; // 蠟燭原始高 0.2
 
 export interface MagicPartMesh { geo: THREE.BufferGeometry; map: THREE.Texture | null }
 /** parts：Kenney 零件（每個 glb 一個網格）；owl：貓頭鷹原件與拍翅動畫（載入失敗是 null，只是沒有貓頭鷹） */
-export interface MagicKit { parts: Map<MagicPart, MagicPartMesh>; owl: { scene: THREE.Object3D; clip: THREE.AnimationClip | null } | null }
+export interface MagicKit { glass?: THREE.Texture; parts: Map<MagicPart, MagicPartMesh>; owl: { scene: THREE.Object3D; clip: THREE.AnimationClip | null } | null }
 
-/** 載整組零件：每個 glb 只有一個網格，節點位移烘進幾何；同一包的色票只留一張 */
+/** 載整組零件：每個 glb 只有一個網格，節點位移烘進幾何；兩包模型共用學院色票 */
 export async function loadMagicKit(loader: GLTFLoader): Promise<MagicKit> {
   const kit: MagicKit = { parts: new Map(), owl: null };
-  const maps = new Map<string, THREE.Texture>();
   const parts = Object.entries(MAGIC_FILES) as [MagicPart, string][];
   const owlLoad = loader.loadAsync(`${BASE}${OWL_FILE}.glb`).catch((err) => (console.error('貓頭鷹模型載入失敗', err), null));
   const loaded = await Promise.all(parts.map(([, file]) => loader.loadAsync(`${BASE}${file}.glb`)));
@@ -64,33 +64,45 @@ export async function loadMagicKit(loader: GLTFLoader): Promise<MagicKit> {
     });
     kit.owl = { scene: owl.scene, clip: owl.animations[0] ?? null };
   }
+  const palette = academyPalette();
+  kit.glass = palette.emissiveMap;
   loaded.forEach((gltf, i) => {
-    const [part, file] = parts[i]!;
-    const pack = file.slice(0, file.indexOf('/'));
+    const [part] = parts[i]!;
     gltf.scene.updateMatrixWorld(true);
     const geos: THREE.BufferGeometry[] = [];
-    let map: THREE.Texture | null = null;
     gltf.scene.traverse((o) => {
       if (!(o instanceof THREE.Mesh)) return;
       const src = o.material as THREE.MeshStandardMaterial;
       geos.push(o.geometry.clone().applyMatrix4(o.matrixWorld));
       o.geometry.dispose();
-      if (src.map) {
-        if (!maps.has(pack)) maps.set(pack, src.map);
-        else if (maps.get(pack) !== src.map) src.map.dispose();
-      }
-      map = maps.get(pack) ?? null;
+      src.map?.dispose();
       src.dispose();
     });
     const geo = geos[0];
     if (!geo) return;
     for (const g of geos.slice(1)) g.dispose(); // Kenney 這兩包每個檔都只有一個網格
-    kit.parts.set(part, { geo, map });
+    kit.parts.set(part, { geo, map: palette.map });
+    if (part === 'lantern' || part === 'candle') return;
+    // 原本窗戶的 U 固定在色格中心，改依窗面位置分配玻璃窗格。
+    const uv = geo.getAttribute('uv'), pos = geo.getAttribute('position');
+    for (let i = 0; i < uv.count; i++) {
+      const x = pos.getX(i), z = pos.getZ(i);
+      // 方尖塔的淺石牆範圍為 y=0.45～1.01，依各面法向對齊三聯窗。
+      if (part === 'spire' && uv.getX(i) > 0.875) {
+        const horizontal = Math.abs(geo.getAttribute('normal').getX(i)) > 0.5 ? z : x;
+        uv.setXY(i, 0.5 + horizontal, 0.25 - (pos.getY(i) - 0.73) * 0.86);
+        continue;
+      }
+      if (uv.getX(i) >= 0.125 || uv.getY(i) < 0.75) continue;
+      const across = Math.abs(x) < Math.abs(z) ? x : z;
+      uv.setX(i, 0.0625 + THREE.MathUtils.clamp(across * 0.68, -0.055, 0.055));
+    }
   });
   return kit;
 }
 
 export function disposeMagicKit(kit: MagicKit) {
+  kit.glass?.dispose();
   const maps = new Set<THREE.Texture>();
   for (const p of kit.parts.values()) {
     p.geo.dispose();
@@ -135,15 +147,46 @@ function haloTexture(): THREE.Texture | null {
   return new THREE.CanvasTexture(c);
 }
 
+// 每本書、書上晶石與環繞的光點合成一個模型，全城只送出一批。
+function floatingGrimoire() {
+  const pieces: THREE.BufferGeometry[] = [];
+  const add = (geo: THREE.BufferGeometry, tint: string) => {
+    const g = geo.index ? geo.toNonIndexed() : geo;
+    const color = new THREE.Color(tint);
+    const normals = g.getAttribute('normal');
+    const colors = new Float32Array(normals.count * 3);
+    for (let i = 0; i < normals.count; i++) {
+      const shade = 0.76 + 0.22 * normals.getY(i) + 0.18 * normals.getX(i);
+      colors.set([color.r * shade, color.g * shade, color.b * shade], i * 3);
+    }
+    g.setAttribute('color', new THREE.BufferAttribute(colors, 3));
+    pieces.push(g);
+  };
+  for (const side of [-1, 1]) {
+    const leaf = (y: number, w: number, d: number, tint: string) =>
+      add(new THREE.BoxGeometry(w, 0.022, d).translate(side * 0.113, y, 0).rotateZ(side * 0.32), tint);
+    leaf(-0.022, 0.24, 0.33, '#603695');
+    leaf(0, 0.23, 0.32, '#ffa94c');
+    leaf(0.022, 0.216, 0.3, '#fff0bb');
+  }
+  add(new THREE.OctahedronGeometry(0.075).scale(1, 1.9, 1).translate(0, 0.29, 0), '#81fff2');
+  for (let i = 0; i < 12; i++) {
+    const a = i * 2.4;
+    add(new THREE.OctahedronGeometry(0.009 + (i % 3) * 0.004)
+      .translate(0.36 * Math.cos(a), i * 0.067 - 0.16, 0.36 * Math.sin(a)), i % 2 ? '#fff398' : '#96faff');
+  }
+  return mergeGeometries(pieces);
+}
+
 /** 整座城的屋頂零件與浮空燈籠。plate 是街區面高度（PLATE_TOP）。 */
 export function makeMagicCity(layout: CityLayout, kit: MagicKit, plate: number): MagicCity {
   const root = new THREE.Group();
   root.name = 'magic';
   const owned: { dispose(): void }[] = [];
-  const instanced = (part: MagicPart, items: MagicItem[], material?: THREE.Material) => {
+  const instanced = (part: MagicPart, items: MagicItem[]) => {
     const src = kit.parts.get(part);
     if (!src || !items.length) return null;
-    const mat = material ?? new THREE.MeshLambertMaterial({ map: src.map });
+    const mat = new THREE.MeshLambertMaterial({ map: src.map, emissiveMap: kit.glass ?? null, emissive: kit.glass ? 0xffffff : 0 });
     const mesh = new THREE.InstancedMesh(src.geo, mat, items.length);
     owned.push(mat, mesh);
     items.forEach((it, i) => mesh.setMatrixAt(i, m4.compose(pos.set(it.x, it.y + plate, it.z), q.setFromAxisAngle(up, it.ry), scl.set(it.sx, it.sy, it.sz))));
@@ -153,6 +196,26 @@ export function makeMagicCity(layout: CityLayout, kit: MagicKit, plate: number):
     root.add(mesh);
     return mesh;
   };
+  const crossings = layout.intersections.filter(p => p.arms >= 3);
+  const books: Lantern[] = crossings.slice(0, 24).map(({ x, z }, i) => ({ x: x + (i % 2 ? 0.82 : -0.82), z, y: 2.05, phase: i * 2.4 }));
+  let volumes: THREE.InstancedMesh | undefined;
+  if (books.length) {
+    const geo = floatingGrimoire();
+    const mat = new THREE.MeshBasicMaterial({ vertexColors: true });
+    volumes = new THREE.InstancedMesh(geo, mat, books.length);
+    volumes.frustumCulled = false;
+    root.add(volumes);
+    owned.push(geo, mat, volumes);
+  }
+  if (crossings.length && typeof document !== 'undefined') {
+    const seal = starSeal(false);
+    const geo = new THREE.PlaneGeometry(2.45, 2.45).rotateX(-Math.PI / 2);
+    const mat = new THREE.MeshBasicMaterial({ map: seal, transparent: true, opacity: 0.72, depthWrite: false, blending: THREE.AdditiveBlending });
+    const runes = new THREE.InstancedMesh(geo, mat, crossings.length);
+    crossings.forEach(({ x, z }, i) => runes.setMatrixAt(i, m4.makeTranslation(x, 0.008, z)));
+    root.add(runes);
+    owned.push(seal, geo, mat, runes);
+  }
   const decor = magicDecor(layout);
   const roofs = new Map<string, { mesh: THREE.InstancedMesh; index: number; base: THREE.Matrix4 }[]>();
   for (const part of Object.keys(decor) as RoofPiece[]) {
@@ -170,16 +233,13 @@ export function makeMagicCity(layout: CityLayout, kit: MagicKit, plate: number):
 
   // 浮空燈籠：燈籠本身照色票、自己發暖光（emissiveMap 用同一張色票，玻璃與燭火最亮），外面一圈疊加的光暈
   const lanterns: Lantern[] = lanternsAt(lampPosts(layout));
-  const lanternSrc = kit.parts.get('lantern');
   const LANTERN_SCALE = 1.8;
-  // 色票的燈籠框是綠的，拿色票當發光貼圖會發綠光；整顆照燭火色自己發光（像點著的魔法燈）
-  const lanternMat = new THREE.MeshLambertMaterial({ map: lanternSrc?.map ?? null, emissive: new THREE.Color('#ff9a3c'), emissiveIntensity: 0.85 });
   const items = lanterns.map((l) => ({ x: l.x, y: l.y, z: l.z, ry: l.phase, sx: LANTERN_SCALE, sy: LANTERN_SCALE, sz: LANTERN_SCALE }));
-  const lanternMesh = instanced('lantern', items, lanternMat);
+  const lanternMesh = instanced('lantern', items);
   if (lanternMesh) {
     lanternMesh.castShadow = false;
     lanternMesh.frustumCulled = false; // 每格改矩陣，包圍球只算第一次
-  } else lanternMat.dispose();
+  }
   const halo = haloTexture();
   let haloPos: THREE.BufferAttribute | null = null;
   if (halo && lanterns.length) {
@@ -193,16 +253,15 @@ export function makeMagicCity(layout: CityLayout, kit: MagicKit, plate: number):
     root.add(points);
   }
   if (halo) owned.push(halo); // 燈籠與蠟燭共用
-  const LANTERN_MID = 0.39 * LANTERN_SCALE * 0.5; // 燈籠原始高 0.39，光暈在中間
+  const LANTERN_MID = 0.135 * LANTERN_SCALE; // 玻璃在模型 y=0.05～0.22
 
-  // 浮空蠟燭（外觀第二輪）：城堡四周與街道上空，整根照燭光色自己發光、頂上一團暖光暈，上下浮、光暈微微閃
+  // 浮空蠟燭（外觀第二輪）：城堡四周與街道上空，燭芯自行發光、頂上一團暖光暈，上下浮、光暈微微閃
   const candles = candlesAt(layout);
-  const candleMat = new THREE.MeshLambertMaterial({ map: kit.parts.get('candle')?.map ?? null, emissive: new THREE.Color('#ffc477'), emissiveIntensity: 0.6 });
-  const candleMesh = instanced('candle', candles.map((c) => ({ x: c.x, y: c.y, z: c.z, ry: c.phase, sx: CANDLE_SCALE, sy: CANDLE_SCALE, sz: CANDLE_SCALE })), candleMat);
+  const candleMesh = instanced('candle', candles.map((c) => ({ x: c.x, y: c.y, z: c.z, ry: c.phase, sx: CANDLE_SCALE, sy: CANDLE_SCALE, sz: CANDLE_SCALE })));
   if (candleMesh) {
     candleMesh.castShadow = false;
     candleMesh.frustumCulled = false;
-  } else candleMat.dispose();
+  }
   let candleHalo: { pos: THREE.BufferAttribute; mat: THREE.PointsMaterial } | null = null;
   if (halo && candles.length) {
     const geo = new THREE.BufferGeometry();
@@ -257,6 +316,14 @@ export function makeMagicCity(layout: CityLayout, kit: MagicKit, plate: number):
       pos.applyMatrix4(matrix);
       return scale * matrix.elements[0];
     };
+    if (volumes) {
+      for (let i = 0; i < books.length; i++) {
+        const book = books[i]!;
+        const size = float(book, book.y + 0.11 * Math.sin(t + book.phase), 1);
+        volumes.setMatrixAt(i, m4.compose(pos, q.setFromAxisAngle(up, book.phase + t * 0.42), scl.setScalar(size)));
+      }
+      volumes.instanceMatrix.needsUpdate = true;
+    }
     lanterns.forEach((l, i) => {
       const size = float(l, lanternBob(l, t) + plate, LANTERN_SCALE);
       if (lanternMesh) lanternMesh.setMatrixAt(i, m4.compose(pos, q.setFromAxisAngle(up, l.phase + t * 0.15), scl.setScalar(size)));
@@ -313,7 +380,7 @@ export function makeMagicCity(layout: CityLayout, kit: MagicKit, plate: number):
         const hit = marks.find(m => breaksLantern(m, l.x, l.z));
         if (hit) affected.set(l, hit);
       }
-      for (const c of candles) {
+      for (const c of [...candles, ...books]) {
         const hole = holes.find(m => breaksLantern(m, c.x, c.z));
         if (hole) affected.set(c, hole);
       }
@@ -392,7 +459,7 @@ export function makeMagicCastle(kit: MagicKit, bodies: Box[]): THREE.Group {
   const g = new THREE.Group();
   g.name = 'magic-castle';
   const any = kit.parts.values().next().value as MagicPartMesh | undefined;
-  const mat = new THREE.MeshLambertMaterial({ map: any?.map ?? null });
+  const mat = new THREE.MeshLambertMaterial({ map: any?.map ?? null, emissiveMap: kit.glass ?? null, emissive: kit.glass ? 0xffffff : 0 });
   let into = g;
   const tower = (key: string, x: number, z: number, size: number) => {
     into = new THREE.Group();
@@ -567,7 +634,7 @@ export function makeFlyingBroom() {
   seat.name = 'broom-seat';
   seat.position.set(0, 0.32, -0.15);
   frame.add(seat);
-  const wood = new THREE.MeshStandardMaterial({ color: '#603923', roughness: 0.48 });
+  const wood = new THREE.MeshStandardMaterial({ color: '#412341', roughness: 0.48 });
   const brass = new THREE.MeshStandardMaterial({ color: '#ffca70', emissive: '#713608', metalness: 0.65, roughness: 0.3 });
   const twigs = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.88 });
   const handle = new THREE.Mesh(new THREE.TubeGeometry(new THREE.CatmullRomCurve3([
@@ -576,7 +643,7 @@ export function makeFlyingBroom() {
   ]), 20, 0.045, 8), wood);
   frame.add(handle);
   const branches: THREE.BufferGeometry[] = [];
-  const base = new THREE.Color('#562c21'), tip = new THREE.Color('#dfa253');
+  const base = new THREE.Color('#562c21'), tip = new THREE.Color('#ffd27e');
   for (let i = 0; i < 19; i++) {
     const angle = i * 2.39996;
     const radius = 0.045 * Math.sqrt(i);

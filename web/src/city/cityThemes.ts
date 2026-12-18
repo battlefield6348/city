@@ -60,9 +60,9 @@ export const CITY_THEMES: Record<TeamTheme, CityTheme> = {
   titan: { ...BASE, wall: 1, windowHomes: 0.75, windowLit: 0.55, windowGain: 1.1, lamps: [[1, 0.72, 0.38], [0.85, 0.9, 1]], night: false, clock: 840, rain: 0, clear: true, sky: null, green: 1, attractions: false, accentTint: 1, accentGlow: 0, walled: true, neon: false },
   // S229 魔法學院城（2026-12-08 使用者）：市區以傳送門連到其他城市、沒有車流；固定 20:00（我定的）、不下雨雪；牆染成暖米色石頭、窗光燭火橘，天空往深靛藍混
   // 通緝先關掉（2026-12-16 使用者）：police 改回 true 就恢復魔法衛兵、守護靈、噬光幽影
-  magic: { ...BASE, clear: false, walled: false, wall: 0.78, wallTint: [1, 0.88, 0.7], windowHomes: 0.95, windowLit: 0.7, windowGain: 1.7, lamps: [[1, 0.66, 0.3], [1, 0.84, 0.52]], night: true, clock: 20 * 60, rain: 0, noWeather: true, sky: '#1c1a3c', green: 0.9, attractions: false, base: false, home: false, club: false, traffic: false, accentTint: 1, accentGlow: 0, neon: false, castle: true, wand: true, extras: false, police: false, guards: true, helicopters: false, broom: true, portal: true,
+  magic: { ...BASE, clear: false, walled: false, wall: 0.78, wallTint: [1, 0.88, 0.7], windowHomes: 0.95, windowLit: 0.7, windowGain: 1.7, lamps: [[1, 0.66, 0.3], [1, 0.84, 0.52]], night: true, clock: 20 * 60, rain: 0, noWeather: true, sky: '#393367', green: 0.9, attractions: false, base: false, home: false, club: false, traffic: false, accentTint: 1, accentGlow: 0, neon: false, castle: true, wand: true, extras: false, police: false, guards: true, helicopters: false, broom: true, portal: true,
     // 外觀第二輪（2026-12-08 使用者）：石板路（ambientCG CC0）、魔法樹（Quaternius CC0）；天上的蠟燭與貓頭鷹跟著 castle
-    paving: { road: 'textures/stone-paving/cobblestone.jpg', walk: 'textures/stone-paving/flagstone.jpg', roadTile: 0.9, walkTile: 1.4, stone: '#6e6862', tint: '#d8cfc2' },
+    paving: { road: 'textures/stone-paving/cobblestone.jpg', walk: 'textures/stone-paving/flagstone.jpg', roadTile: 0.9, walkTile: 1.4, stone: '#646181', tint: '#a29ec8' },
     decor: MAGIC_DECOR }
 };
 

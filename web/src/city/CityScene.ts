@@ -2071,7 +2071,7 @@ export class CityScene {
   private bakedSeason: SeasonWeights | null = PLAY ? onlySeason(dominantSeason(seasonWeights(new Date()))) : null;
   private weather: Weather = NO_WEATHER;
   private weatherFx = new WeatherFx();
-  private skyBodies = new SkyBodies();
+  private skyBodies = new SkyBodies(cityRuntime.theme.castle);
   private fireworks = new FireworksView(); // 海上煙火（S137）
   private fwAt: FireworksAt | null = null; // 外海發射區（有海才有，placeSuburbs 算）
   private fwMinute: number | null = null; // 上一格的遊戲分鐘（聲音事件照兩格之間跨過的算）

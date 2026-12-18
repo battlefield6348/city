@@ -116,7 +116,7 @@ interface Flight {
 interface Star { obj: THREE.Group; pos: V3; vel: V3; age: number; target: (() => V3 | null) | null; hit: (() => void) | null }
 interface Ring { obj: THREE.Group; age: number; life: number; follow: (() => V3 | null) | null }
 interface Flash { obj: THREE.Sprite; age: number; scale: number }
-interface Shock { obj: THREE.Mesh; age: number; r: number }
+interface Shock { obj: THREE.Mesh; age: number; r: number; tint: THREE.Color }
 interface Sparks { absorb?: V3; pos: Float32Array; color: THREE.Color; vel: Float32Array; age: number; life: number; gravity: number; size: number; grow: number; alpha: number }
 
 // 煙霧和發光粒子混色方式不同，各用一個固定容量的點雲。
@@ -335,7 +335,13 @@ export class SpellFx {
     for (let i = 0; i < TRAIL; i++) f.toArray(hist, i * 3);
     const col = new Float32Array(TRAIL * 3);
     const c = new THREE.Color(color);
-    for (let i = 0; i < TRAIL; i++) c.clone().lerp(new THREE.Color('#ffffff'), i < 6 ? 0.5 : 0).multiplyScalar(Math.pow(1 - i / TRAIL, 1.5)).toArray(col, i * 3);
+    const core = new THREE.Color(kind === 'triangle' ? '#fff186' : kind === 'water' ? '#86fffb' : '#ffffff');
+    const tail = new THREE.Color(kind === 'triangle' ? '#d52250' : kind === 'water' ? '#4942dc' : color);
+    const shade = new THREE.Color();
+    for (let i = 0; i < TRAIL; i++) {
+      const t = i / TRAIL;
+      shade.copy(c).lerp(tail, t).lerp(core, Math.max(0, 1 - i / 9)).multiplyScalar((1 - t) ** 1.5).toArray(col, i * 3);
+    }
     const tg = new THREE.BufferGeometry().setAttribute('position', new THREE.BufferAttribute(hist, 3)).setAttribute('color', new THREE.BufferAttribute(col, 3));
     const trail = new THREE.Points(tg, this.trailMat);
     trail.frustumCulled = false;
@@ -460,7 +466,7 @@ export class SpellFx {
     obj.scale.setScalar(0.1);
     obj.renderOrder = 2;
     this.scene.add(obj);
-    this.shocks.push({ obj, age: 0, r: Math.max(0.3, r) });
+    this.shocks.push({ obj, age: 0, r: Math.max(0.3, r), tint: new THREE.Color(color) });
   }
 
   /** 命中粒子：n 顆往四周噴、受重力、淡掉。 */
@@ -818,7 +824,9 @@ export class SpellFx {
         s.obj.material.uniforms.progress!.value = t;
       } else {
         s.obj.scale.setScalar(s.r * (1 - Math.pow(1 - Math.min(1, t), 3)));
-        (s.obj.material as THREE.MeshBasicMaterial).opacity = Math.max(0, 1 - t);
+        const mat = s.obj.material as THREE.MeshBasicMaterial;
+        mat.color.setRGB(1, 0.94, 0.8).lerp(s.tint, Math.min(1, t * 6));
+        mat.opacity = Math.max(0, 1 - t);
       }
       if (t < 1) return true;
       s.obj.removeFromParent();

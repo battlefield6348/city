@@ -158,7 +158,7 @@ function wandModel(g: THREE.Group, kit: KitMesh[] | null) {
   g.userData.book = book;
   g.add(book);
   for (const p of kit ?? []) {
-    const m = new THREE.Mesh(p.geo.clone(), new THREE.MeshLambertMaterial({ map: p.map, color: p.color }));
+    const m = new THREE.Mesh(p.geo.clone(), new THREE.MeshLambertMaterial({ map: p.map, color: p.color, emissive: 0x463466, emissiveMap: p.map }));
     m.castShadow = true;
     g.add(m);
   }
