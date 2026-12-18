@@ -88,3 +88,5 @@
 - S251 魔法城掃帚模型在 city/magicModel.ts，粒子批次在 city/spellView.ts，共用於玩家與 NPC。
 
 - S251 魔法城的遠端骨架降頻在 CityScene 內處理，連線更新與動畫取樣分開。
+
+- S251 城市建築倒塌和斬擊共用 CityScene 的建築零件索引。

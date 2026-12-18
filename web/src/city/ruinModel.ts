@@ -94,6 +94,20 @@ function oneOf(geo: THREE.BufferGeometry, index: number) {
 interface Cut { root: THREE.Group; stump: THREE.Object3D[]; base: THREE.Group; piece: THREE.Group; lower: THREE.Plane; upper: THREE.Plane; crumbleAt: number | null; ruin: Ruin; at: Spot; h: number; mats: THREE.Material[] }
 const MARK_COLOR: Partial<Record<SpellKind, string>> = { circle: '#6b5416', zigzag: '#17161f', triangle: '#1c100a', water: '#258ec6', diamond: '#c8f3ff', spiral: '#6a5c48' };
 
+export interface RuinPart {
+  mesh: THREE.InstancedMesh;
+  index: number;
+  base?: THREE.Matrix4;
+}
+
+export function originalMatrix(part: RuinPart) {
+  if (!part.base) {
+    part.base = new THREE.Matrix4();
+    part.mesh.getMatrixAt(part.index, part.base);
+  }
+  return part.base;
+}
+
 export class RuinView {
   private shells = new Map<string, THREE.Mesh>();
   private cuts = new Map<string, Cut>();
@@ -136,7 +150,7 @@ export class RuinView {
   }
 
   /** 把一棟切成兩半：parts 是那棟在各個 InstancedMesh 裡的位置與原本的矩陣（原本那份由場景縮成 0 藏起來）。 */
-  cut(key: string, ruin: Ruin, at: Spot, size: number, h: number, parts: { mesh: THREE.InstancedMesh; index: number; base: THREE.Matrix4 }[]) {
+  cut(key: string, ruin: Ruin, at: Spot, size: number, h: number, parts: RuinPart[]) {
     const had = this.cuts.get(key);
     if (had && ruin.style === 'crumble') had.crumbleAt = ruin.at; // 上半截還在掉的話讓它掉完
     if (had || !ruin.cut) return;
@@ -146,25 +160,29 @@ export class RuinView {
     const root = new THREE.Group(), base = new THREE.Group(), piece = new THREE.Group();
     const stump: THREE.Object3D[] = [], mats: THREE.Material[] = [];
     piece.matrixAutoUpdate = base.matrixAutoUpdate = false;
-    for (const { mesh, index, base: at0 } of parts) for (const plane of [lower, upper]) {
-      const mat = Array.isArray(mesh.material) ? mesh.material.map((m) => clipped(m, plane)) : clipped(mesh.material, plane);
-      mats.push(...[mat].flat());
-      const copy = new THREE.InstancedMesh(oneOf(mesh.geometry, index), mat, 1);
-      copy.setMatrixAt(0, at0);
-      if (mesh.instanceColor) copy.instanceColor = pick(mesh.instanceColor, index);
-      copy.frustumCulled = false;
-      copy.castShadow = mesh.castShadow;
-      copy.receiveShadow = true;
-      if (plane === lower) {
-        const cast = copy.raycast.bind(copy);
-        copy.raycast = (rc, out) => { // 切掉的那半看不到，也打不到
-          const from = out.length;
-          cast(rc, out);
-          for (let i = out.length - 1; i >= from; i--) if (lower.distanceToPoint(out[i]!.point) < 0) out.splice(i, 1);
-        };
-        stump.push(copy);
+    for (const part of parts) {
+      const { mesh, index } = part;
+      const geometry = oneOf(mesh.geometry, index);
+      for (const plane of [lower, upper]) {
+        const mat = Array.isArray(mesh.material) ? mesh.material.map((m) => clipped(m, plane)) : clipped(mesh.material, plane);
+        mats.push(...[mat].flat());
+        const copy = new THREE.InstancedMesh(geometry, mat, 1);
+        copy.setMatrixAt(0, originalMatrix(part));
+        if (mesh.instanceColor) copy.instanceColor = pick(mesh.instanceColor, index);
+        copy.frustumCulled = false;
+        copy.castShadow = mesh.castShadow;
+        copy.receiveShadow = true;
+        if (plane === lower) {
+          const cast = copy.raycast.bind(copy);
+          copy.raycast = (rc, out) => { // 切掉的那半看不到，也打不到
+            const from = out.length;
+            cast(rc, out);
+            for (let i = out.length - 1; i >= from; i--) if (lower.distanceToPoint(out[i]!.point) < 0) out.splice(i, 1);
+          };
+          stump.push(copy);
+        }
+        (plane === lower ? base : piece).add(copy);
       }
-      (plane === lower ? base : piece).add(copy);
     }
     const cap = capGeometry(ruin.cut, at, size * 0.88, h);
     if (cap) (base.add(new THREE.Mesh(cap, this.capMat)), piece.add(new THREE.Mesh(cap, this.capMat)));
@@ -201,7 +219,8 @@ export class RuinView {
     c.root.removeFromParent();
     c.mats.forEach((m) => m.dispose());
     c.root.traverse((o) => {
-      if (o instanceof THREE.Mesh) o.geometry.dispose();
+      // 上下兩半共用幾何與切面，各自保留材質和實例矩陣。
+      if (o instanceof THREE.Mesh && o.parent === c.base) o.geometry.dispose();
       if (o instanceof THREE.InstancedMesh) o.dispose();
     });
     this.cuts.delete(key);

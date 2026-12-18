@@ -3,7 +3,7 @@ import { HEAT_COOL, OVERHEAT_SECONDS, PLASMA_BLAST, heatUp, seekStep, smartAim }
 import type { Clash, ElementEvent, ElementShot } from './spells/elements';
 import type { SpellBookModel } from './spellBookModel';
 import { SpellFx, SpellInk, type PixelName } from './spellView';
-import { applyTreeRuin, pieceMatrix, ruinMatrix, RuinView } from './ruinModel';
+import { applyTreeRuin, pieceMatrix, ruinMatrix, RuinView, type RuinPart, originalMatrix } from './ruinModel';
 import { BURN_SECONDS, CHIP_HP, cutHeight, MAX_CUTS, waveSpeed, fells, markKey, MARK_KINDS, MAX_MARKS, MAX_RUINS, nextRuin, overrides, packRuins, parseRuins, planeOf, ruinEpoch, ruinSeconds, slashHits, slashOf, standing, type CutPlane, type Ruin, type RuinMark, type RuinStyle } from './spells/ruin'; // S229 魔杖
 import { GuardianCharge } from './guardianCharge'; // 召喚守護靈的衝鋒
 import { isWraith, RED_STARS, WRAITH_DRAIN, WRAITH_DRAIN_R, WRAITH_HURT, WRAITH_KILLS, WRAITH_SOFT, WraithSwarm } from './shadowWraith'; // 擊破 50 名後的噬光幽影
@@ -2561,7 +2561,7 @@ export class CityScene {
   private landmarks = new Map<string, { obj: THREE.Object3D; x: number; y: number; z: number; r: number; box: Box; top: number }>();
   private landmarkBase = new WeakMap<THREE.Object3D, THREE.Matrix4>(); // 倒之前的矩陣
   private myCollapses: string[] = [];
-  private collapseBase = new WeakMap<THREE.InstancedMesh, Map<number, THREE.Matrix4>>(); // 倒之前的 instance 矩陣
+  private ruinIndex?: Map<string, { b: Building; parts: RuinPart[] }>;
   private planeHit: Building | null = null; // 這一步飛機撞到的建築
   private holes = new THREE.InstancedMesh(
     new THREE.PlaneGeometry(HOLE_SIZE, HOLE_SIZE),
@@ -8144,9 +8144,9 @@ export class CityScene {
     const now = performance.now() / 1000;
     const shapes = new Map<string, THREE.Matrix4 | null>();
     const roofs = new Map<string, THREE.Matrix4>(); // 被斬斷的：本體藏起來（ruinModel 另外畫兩半），屋頂裝飾跟著上半截
-    for (const [key, c] of [...this.collapses, ...this.leans]) {
+    for (const group of [this.collapses, this.leans]) for (const [key, c] of group) {
       if (c.settled) continue;
-      const b = this.ruinTarget(key);
+      const b = this.ruinEntry(key)?.b;
       if (c.hold !== undefined) {
         // 怪獸還在：停在瓦礫；變回人（或離開）了就從瓦礫開始長回來
         const alive = c.hold === -1 ? !!this.kaiju || !!this.npc : (this.peers.get(c.hold)?.state.kaiju ?? 0) > 0;
@@ -8178,32 +8178,26 @@ export class CityScene {
         .multiply(new THREE.Matrix4().makeScale(1, s.squash, 1))
         .multiply(new THREE.Matrix4().makeTranslation(-pivot.x, -pivot.y, -pivot.z)));
     }
+    if (!shapes.size) return;
     const m = new THREE.Matrix4();
-    for (const { mesh, owners } of [...this.layers, ...this.castle.map((t) => ({ mesh: t.mesh, owners: [t.b] }))]) {
-      let base = this.collapseBase.get(mesh);
-      let changed = false;
-      owners.forEach((b, i) => {
-        if (!shapes.has(b.key)) return;
-        const shape = shapes.get(b.key)!;
-        if (!base) this.collapseBase.set(mesh, (base = new Map()));
-        let orig = base.get(i);
-        if (!orig) {
-          if (!shape) return; // 這個 mesh 是重建城市後新建的，沒壓過
-          mesh.getMatrixAt(i, (orig = new THREE.Matrix4()));
-          base.set(i, orig);
-        }
-        mesh.setMatrixAt(i, shape ? m.multiplyMatrices(shape, orig) : orig);
-        if (!shape) base.delete(i);
-        changed = true;
-      });
-      if (changed) {
-        mesh.instanceMatrix.needsUpdate = true;
-        mesh.computeBoundingSphere();
+    const changed = new Set<THREE.InstancedMesh>();
+    for (const [key, shape] of shapes) {
+      for (const part of this.ruinEntry(key)?.parts ?? []) {
+        const { mesh, index } = part;
+        if (!shape && !part.base) continue;
+        const base = originalMatrix(part);
+        mesh.setMatrixAt(index, shape ? m.multiplyMatrices(shape, base) : base);
+        if (!shape) part.base = undefined;
+        changed.add(mesh);
       }
     }
+    for (const mesh of changed) {
+      mesh.instanceMatrix.needsUpdate = true;
+      mesh.computeBoundingSphere();
+    }
     this.magic?.collapse(roofs.size ? new Map([...shapes, ...roofs]) : shapes);
-    this.collapseMoving = shapes.size > 0;
-    for (const p of this.props) p.visible = !this.dimmed.has(p.userData.owner) && !this.collapses.has(p.userData.owner); // 起重機、旗子跟著倒
+    this.collapseMoving = true;
+    this.updatePropVisibility(); // 起重機、旗子跟著倒
     // 城外地標：整組照倒塌形狀壓扁（群組的父層是單位矩陣，形狀是世界座標），長回來就放回原本的矩陣
     for (const [key, shape] of shapes) {
       const o = this.landmarks.get(key)?.obj;
@@ -12613,8 +12607,18 @@ export class CityScene {
       ...this.castle.map((t) => ({ b: t.b, solids: t.solids.map((s) => s.solid) }))
     ];
   }
-  private ruinTarget(key: string): Building | undefined {
-    return this.layout?.buildings.find((b) => b.key === key) ?? this.castle.find((t) => t.b.key === key)?.b;
+  // 同一棟可能跨多個樓層和材質，第一次破壞時才建立反查表，重建城市時一起清掉。
+  private ruinEntry(key: string) {
+    if (!this.ruinIndex) {
+      const entries = new Map<string, { b: Building; parts: RuinPart[] }>();
+      for (const b of this.layout?.buildings ?? []) entries.set(b.key, { b, parts: [] });
+      for (const { mesh, owners } of this.layers) {
+        owners.forEach((b, index) => entries.get(b.key)?.parts.push({ mesh, index }));
+      }
+      for (const { mesh, b } of this.castle) entries.set(b.key, { b, parts: [{ mesh, index: 0 }] });
+      this.ruinIndex = entries;
+    }
+    return this.ruinIndex.get(key);
   }
 
   // 城堡每座塔合成一個世界座標的 InstancedMesh（只有一個 instance），倒塌、切斷就跟建築走同一條路
@@ -12679,7 +12683,7 @@ export class CityScene {
 
   // 一棟變成某種樣子（自己打的、別人送的）；by 是誰打的（自己是 null），剛發生的才有揚灰、砸人
   private setRuin(key: string, ruin: Ruin, by: number | null, send: boolean) {
-    const b = this.ruinTarget(key);
+    const b = this.ruinEntry(key)?.b;
     const prev = this.ruins.get(key);
     if (!b || b.builtFloors <= 0 || !overrides(ruin, prev)) return;
     if (ruin.style === 'crumble') ruin.cut ??= prev?.cut;
@@ -12731,7 +12735,7 @@ export class CityScene {
     if (flare) this.burnFx = 0.45;
     for (const [key, c] of this.leans) {
       if (c.style !== 'burn') continue;
-      const b = this.ruinTarget(key);
+      const b = this.ruinEntry(key)?.b;
       if (!b) { this.leans.delete(key); continue; }
       const age = performance.now() / 1000 - c.at;
       if (age >= BURN_SECONDS) {
@@ -12759,17 +12763,13 @@ export class CityScene {
     const view = (this.ruinView ??= new RuinView(this.scene));
     for (const [key, r] of this.ruins) {
       if (r.style !== 'ice' && !r.cut) continue;
-      const b = this.ruinTarget(key);
-      if (!b) continue;
+      const entry = this.ruinEntry(key);
+      if (!entry) continue;
+      const { b, parts } = entry;
       const at = { x: b.x, y: PLATE_TOP, z: b.z }, h = b.builtFloors * FLOOR_HEIGHT;
       if (r.style === 'ice') { view.shell(key, at, b.size, h); continue; }
       this.renderer.localClippingEnabled = true;
-      view.cut(key, r, at, b.size, h, [...this.layers, ...this.castle.map((t) => ({ mesh: t.mesh, owners: [t.b] }))].flatMap(({ mesh, owners }) => owners.flatMap((o, index) => {
-        if (o.key !== key) return [];
-        const base = this.collapseBase.get(mesh)?.get(index) ?? new THREE.Matrix4();
-        if (!this.collapseBase.get(mesh)?.has(index)) mesh.getMatrixAt(index, base);
-        return [{ mesh, index, base: base.clone() }];
-      })));
+      view.cut(key, r, at, b.size, h, parts);
     }
     for (const t of this.castle) for (const { solid, full } of t.solids) solid.top = this.ruins.has(t.b.key) && this.collapses.has(t.b.key) ? Math.min(full, this.world.roofTop(t.b)) : full;
     if (!this.marksStale) { this.shadowDirty = true; return; }
@@ -12830,7 +12830,7 @@ export class CityScene {
   /** 別人送的破壞（不可信，parseRuins 驗過）。 */
   applyRuins(data: unknown, from: number) {
     if (!cityRuntime.theme.wand) return;
-    const got = parseRuins(data, Date.now() / 1000, (key) => !!this.ruinTarget(key));
+    const got = parseRuins(data, Date.now() / 1000, (key) => !!this.ruinEntry(key)?.b);
     if (!got) return;
     if (ruinEpoch(Date.now() / 1000) !== this.ruinRound) this.restoreCity(ruinEpoch(Date.now() / 1000));
     for (const [key, r] of got.ruins) this.setRuin(key, r, from, false);
@@ -26782,7 +26782,11 @@ export class CityScene {
       mesh.instanceColor!.needsUpdate = true;
       if (dim) dim.needsUpdate = true;
     }
-    for (const p of this.props) p.visible = !this.dimmed.has(p.userData.owner);
+    this.updatePropVisibility();
+  }
+
+  private updatePropVisibility() {
+    for (const p of this.props) p.visible = !this.dimmed.has(p.userData.owner) && !this.collapses.has(p.userData.owner);
   }
 
   private clearCity(retainArcades = false) {
@@ -26818,6 +26822,7 @@ export class CityScene {
     });
     this.city.clear();
     this.layers = [];
+    this.ruinIndex = undefined;
     // S250：建築、樹、燈籠是新的，這一輪的破壞要重擺上去
     this.ruinView?.clearBuildings();
     this.treeMeshes = [];
