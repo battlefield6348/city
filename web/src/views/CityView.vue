@@ -2345,7 +2345,7 @@ onBeforeUnmount(offChange);
             <template v-if="cookView" /><!-- 料理中按鍵說明在料理 HUD 右側，頂端這條會被訂單票蓋住 -->
             <span v-else-if="!cityTheme.broom && (view2d || viewRetro || retroLabOn)" class="walk-hint">WASD／方向鍵移動 · Shift 跑步 · 滾輪 縮放 · F 上下車 · 按住 C 叫車輪盤 · R 電梯／換彈 · T 手機 · M 地圖 · 左鍵 朝滑鼠攻擊 · 按住 Tab 換武器 · E 開滑鼠指的工單 · Enter 聊天 · 按住 Alt 標記（G 問號 · B 前往這裡）</span>
             <!-- S229 魔法城：只有魔杖，右鍵是畫符 -->
-            <span v-else-if="cityTheme.wand" class="walk-hint">WASD／方向鍵移動 · Shift 跑步 · 空白鍵 跳 · 按住 C 召喚掃把 · V 切換視角 · 右鍵畫符 → 按住左鍵蓄力（4 秒滿）→ 放開施放，蓄力中右鍵取消（點一下右鍵備光彈 · W 神羅天征 · 滑鼠滾輪翻魔法書 · 直線斬擊 · ＞ 推飛 · 往內繞圈黑洞 · 往下畫 S 旋風 · 菱形冰凍 · 閃電落雷 · 三角火球 · 橫畫波浪水球 · 對波連點左鍵 · 愛心治癒 · 盾牌防禦，再施放一次關閉 · 星星命中後持續轟炸五秒 · C 變成打到的人，反向 C 變回） · T 手機 · M 地圖 · E 開對到的工單 · Enter 聊天 · Esc 放開滑鼠</span>
+            <span v-else-if="cityTheme.wand" class="walk-hint">WASD／方向鍵移動 · Shift 跑步 · 空白鍵 跳 · 按住 C 召喚掃把 · V 切換視角 · 右鍵畫符 → 按住左鍵蓄力（4 秒滿）→ 放開施放，蓄力中右鍵取消（點一下右鍵備光彈 · W 神羅天征 · 滑鼠滾輪翻魔法書 · 直線斬擊 · ＞ 推飛 · 往內繞圈黑洞 · 往下畫 S 旋風 · 菱形冰凍 · 閃電落雷 · 三角火球 · 橫畫波浪水球 · 對波連點左鍵 · 愛心治癒 · 盾牌防禦，再施放一次關閉 · 星星命中後身旁法陣連射五秒，光束碰撞爆炸 · C 變成打到的人，反向 C 變回） · T 手機 · M 地圖 · E 開對到的工單 · Enter 聊天 · Esc 放開滑鼠</span>
             <span v-else class="walk-hint">WASD／方向鍵移動 · Shift 跑步 · 空白鍵 跳 · V 切換視角 · F 上下車 · 按住 C 叫車輪盤 · R 電梯／換彈 · T 手機 · M 地圖 · 左鍵 攻擊 · 按住 Tab 換武器 · 右鍵 狙擊鏡 · E 開對到的工單 · Enter 聊天 · 按住 Alt 標記（G 問號 · B 前往這裡） · Esc 放開滑鼠</span>
             <n-button v-if="!cookView" :theme-overrides="cityButtonTheme" size="small" data-testid="walk-exit" @click="exitWalk">回到俯瞰（Q）</n-button>
           </template>

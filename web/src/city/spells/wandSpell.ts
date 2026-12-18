@@ -53,8 +53,8 @@ export const MANA_MAX = 1000;
 export const MANA_IDLE = 2;
 export const MANA_REFILL = 30;
 export const BARRAGE_SECONDS = 5;
-export const BARRAGE_TICK = 0.3; // 轟炸：幾秒射一輪
-export const BARRAGE_DAMAGE = 4; // 轟炸：每輪每個目標的基礎傷害
+export const BARRAGE_TICK = 0.1; // 五座法陣輪射
+export const BARRAGE_DAMAGE = 4; // 轟炸：每三發的基礎傷害
 export const BARRAGE_FLUSH = 0.7; // 打給別人的傷害幾秒合成一下送（不然收的人照武器冷卻擋掉）
 
 /** 擋下 damage 的傷害扣多少魔力：傷害 1 點扣 1 格（0.1%）。 */

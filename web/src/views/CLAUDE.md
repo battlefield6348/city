@@ -260,4 +260,4 @@ CityView 載入時 `loadRebuilds`（`GET /api/city/rebuilds`，`parseRebuilds`�
 
 - S250 CityView 訂閱 element，只有對波雙方顯示剩餘秒數、點擊數及自己使用的元素。離開時解除訂閱，連線重設時清掉對波。
 
-- S251 CityView 的星星提示與魔法書一致，命中後轟炸五秒，自動結束。
+- S251 CityView 的星星提示與魔法書一致，命中後由身旁法陣連射五秒，光束碰撞爆炸。

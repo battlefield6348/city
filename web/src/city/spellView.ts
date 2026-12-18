@@ -201,31 +201,20 @@ export function pixelUv(name: PixelName, frame: number): number[] {
 }
 
 
-// 五座星陣與光束合成一份幾何，所有施法者共用，原點就是命中點。
+// 五陣沿施法者兩側展開，中間留出準心。陣心同時是射線起點。
+const portals = Array.from({ length: 5 }, (_, i) => {
+  const a = (i - 2) * 0.78;
+  return new THREE.Vector3(Math.sin(a) * 0.92, 0.52 + Math.cos(a) * 0.67, 0.55 + Math.cos(a) * 0.35);
+});
+
 function barrageGeometry() {
   const parts: THREE.BufferGeometry[] = [];
-  const ring = (r: number, width: number) => new THREE.TorusGeometry(r, width, 5, 40).rotateX(Math.PI / 2);
-  parts.push(ring(0.8, 0.025).translate(0, 0.06, 0), ring(0.55, 0.018).translate(0, 0.06, 0));
-  for (let i = 0; i < 5; i++) {
-    const angle = i * Math.PI * 2 / 5;
-    const length = 6;
-    const tilt = (g: THREE.BufferGeometry) => g.rotateZ(0.65).rotateY(angle);
-    for (const width of [0.045, 0.105, 0.18]) {
-      const beam = new THREE.CylinderGeometry(width, width * 1.4, length, 8, 1, true);
-      const color = new THREE.Color(width === 0.045 ? 0xfff4ff : width === 0.105 ? 0x924aff : 0x461a74);
-      const colors = new THREE.BufferAttribute(new Float32Array(beam.attributes.position!.count * 3), 3);
-      for (let j = 0; j < colors.count; j++) colors.setXYZ(j, color.r, color.g, color.b);
-      beam.setAttribute('color', colors);
-      parts.push(tilt(beam.translate(0, length / 2, 0)));
-    }
-    for (const r of [0.72, 0.86]) parts.push(tilt(ring(r, 0.018).translate(0, length, 0)));
+  for (const origin of portals) {
+    for (const r of [0.17, 0.21]) parts.push(new THREE.TorusGeometry(r, 0.005, 4, 32).translate(...origin.toArray()));
     for (let j = 0; j < 5; j++) {
-      const side = new THREE.BoxGeometry(1.32, 0.026, 0.026).translate(0, length, 0.215);
-      parts.push(tilt(side.rotateY(j * Math.PI * 2 / 5)));
+      parts.push(new THREE.BoxGeometry(0.32, 0.007, 0.007).translate(0, 0.052, 0)
+        .rotateZ(j * Math.PI * 2 / 5).translate(...origin.toArray()));
     }
-  }
-  for (const part of parts) if (!part.hasAttribute('color')) {
-    part.setAttribute('color', new THREE.BufferAttribute(new Float32Array(part.attributes.position!.count * 3).fill(1), 3));
   }
   return mergeGeometries(parts);
 }
@@ -233,19 +222,45 @@ function barrageGeometry() {
 /** 飛出去的魔法：發光形狀、光尾、星星分裂、定身光環、命中閃光。只有畫面。 */
 export class SpellFx {
   private barrageGeo?: THREE.BufferGeometry;
-  private barrageMat = new THREE.MeshBasicMaterial({ color: 0xd9acff, vertexColors: true, transparent: true, depthWrite: false, blending: THREE.AdditiveBlending });
-  private barrages = new Map<number, { mesh: THREE.Mesh; until: number }>();
+  private barrageMat = new THREE.MeshBasicMaterial({ color: 0xd9acff, transparent: true, depthWrite: false, blending: THREE.AdditiveBlending });
+  private pulseGeo = new THREE.CylinderGeometry(0.018, 0.035, 1, 8, 1, true).rotateX(Math.PI / 2).translate(0, 0, 0.5);
+  private barrages = new Map<number, { mesh: THREE.Mesh; beam: THREE.Mesh; off: number; until: number }>();
 
-  barrage(owner: number, at: THREE.Vector3) {
-    this.stopBarrage(owner);
-    const mesh = new THREE.Mesh(this.barrageGeo ??= barrageGeometry(), this.barrageMat);
-    mesh.position.copy(at);
-    this.scene.add(mesh);
-    this.barrages.set(owner, { mesh, until: performance.now() / 1000 + BARRAGE_SECONDS });
+  barrage(owner: number, feet: THREE.Vector3, target: THREE.Vector3) {
+    let b = this.barrages.get(owner);
+    if (!b) {
+      const mesh = new THREE.Mesh(this.barrageGeo ??= barrageGeometry(), this.barrageMat);
+      const beam = new THREE.Mesh(this.pulseGeo, this.barrageMat);
+      beam.visible = false;
+      this.scene.add(mesh, beam);
+      b = { mesh, beam, off: 0, until: performance.now() / 1000 + BARRAGE_SECONDS };
+      this.barrages.set(owner, b);
+    }
+    b.mesh.position.copy(feet);
+    b.mesh.rotation.y = Math.atan2(target.x - feet.x, target.z - feet.z);
+  }
+
+  barrageOrigin(owner: number, seq: number) {
+    return this.barrages.get(owner)!.mesh.localToWorld(portals[seq % portals.length]!.clone());
+  }
+
+  pulse(owner: number, from: THREE.Vector3, hit: THREE.Vector3) {
+    const b = this.barrages.get(owner)!;
+    b.beam.position.copy(from);
+    b.beam.lookAt(hit);
+    b.beam.scale.z = from.distanceTo(hit);
+    b.beam.visible = true;
+    b.off = performance.now() / 1000 + 0.045;
+    this.spark(hit, '#ffe5af', 3, 0.1, { life: 0.09, size: 0.7, grow: 1 });
+    this.spark(hit, '#ff9638', 24, 6, { life: 0.22, gravity: 12, size: 0.18, grow: 0.3, spread: 0.12 });
+    this.spark(hit, '#b968ff', 14, 3, { life: 0.16, grow: 1.8, size: 0.26, spread: 0.18 });
   }
 
   stopBarrage(owner: number) {
-    this.barrages.get(owner)?.mesh.removeFromParent();
+    const b = this.barrages.get(owner);
+    if (!b) return;
+    b.mesh.removeFromParent();
+    b.beam.removeFromParent();
     this.barrages.delete(owner);
   }
 
@@ -667,7 +682,7 @@ export class SpellFx {
       this.barrageMat.opacity = 0.84 + 0.16 * Math.sin(now * 14);
       for (const [owner, b] of this.barrages) {
         if (now >= b.until) this.stopBarrage(owner);
-        else b.mesh.rotation.y += dt * 0.4;
+        else if (now >= b.off) b.beam.visible = false;
       }
     }
     this.flights = this.flights.filter((f) => {
@@ -840,6 +855,7 @@ export class SpellFx {
   dispose() {
     for (const id of this.barrages.keys()) this.stopBarrage(id);
     this.barrageGeo?.dispose();
+    this.pulseGeo.dispose();
     this.barrageMat.dispose();
     for (const w of this.wards) this.drop(w.obj);
     for (const p of this.pixels) (p.obj.removeFromParent(), p.obj.geometry.dispose());

@@ -67,27 +67,41 @@ it('多人同時施法依混色合批，粒子獨立淡出、吸入與回收', (
   expect(scene.children).toHaveLength(0);
 });
 
-it('多人轟炸共用幾何，各自固定在落點，五秒後移除', () => {
+it('五陣跟隨施法者輪射，短光束落在撞點，五秒後移除', () => {
   const load = vi.spyOn(THREE.TextureLoader.prototype, 'load').mockReturnValue(new THREE.Texture());
   const clock = vi.spyOn(performance, 'now').mockReturnValue(0);
   const scene = new THREE.Scene();
   const fx = new SpellFx(scene, new THREE.Texture());
   try {
     const at = new THREE.Vector3(1, 2, 3);
-    fx.barrage(-1, at);
+    const feet = new THREE.Vector3();
+    fx.barrage(-1, feet, at);
+    const origins = Array.from({ length: 5 }, (_, i) => fx.barrageOrigin(-1, i));
+    expect(new Set(origins.map(v => v.toArray().join()))).toHaveLength(5);
+    expect(origins.every(v => v.distanceTo(feet) < 1.6)).toBe(true);
+    const from = fx.barrageOrigin(-1, 5);
+    expect(from).toEqual(origins[0]);
+    fx.pulse(-1, from, at);
+    const [mine, beam] = scene.children as THREE.Mesh[];
+    expect(beam!.visible).toBe(true);
+    expect(beam!.localToWorld(new THREE.Vector3(0, 0, 1)).distanceTo(at)).toBeLessThan(1e-5);
+    clock.mockReturnValue(50);
+    fx.update(0.05);
+    expect(beam!.visible).toBe(false);
+    feet.x = 4;
+    fx.barrage(-1, feet, at);
+    expect(mine!.position).toEqual(feet);
     clock.mockReturnValue(1000);
-    fx.barrage(7, new THREE.Vector3());
-    const [mine, peer] = scene.children as THREE.Mesh[];
-    expect(mine!.geometry).toBe(peer!.geometry);
-    clock.mockReturnValue(4999);
-    fx.update(0.016);
-    expect(mine!.position).toEqual(at);
-    expect(scene.children).toHaveLength(2);
+    fx.barrage(7, feet, at);
+    const peer = fx['barrages'].get(7)!.mesh;
+    expect(mine!.geometry).toBe(peer.geometry);
     clock.mockReturnValue(5000);
     fx.update(0.001);
-    expect(scene.children).toEqual([peer]);
+    expect(mine!.parent).toBeNull();
+    expect(beam!.parent).toBeNull();
+    expect(peer.parent).toBe(scene);
     fx.stopBarrage(7);
-    expect(scene.children).toHaveLength(0);
+    expect(peer.parent).toBeNull();
   } finally {
     fx.dispose();
     clock.mockRestore();

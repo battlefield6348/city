@@ -103,35 +103,49 @@ it('魔法城短暫掉幀不降解析度，持續低幀率才降，穩定後恢�
   }
 });
 
-it('轟炸只打落點範圍內的人，離開或滿五秒即停止，旁觀者只畫一次', () => {
+it('轟炸只打落點範圍內的人，離開或滿五秒即停止，旁觀者每發只重播一次', () => {
   setCityTheme(CITY_THEMES.magic);
   const clock = vi.spyOn(performance, 'now').mockReturnValue(0);
-  const target = { shown: { x: 10, z: 0 }, lift: 0, state: { mode: 'walk', magic: 2, barrage: { n: 1, pts: [[10, 0, 0]] } } };
+  const target = { shown: { x: 10, z: 0 }, lift: 0, state: { mode: 'walk', magic: 2, barrage: { n: 1, pts: [[10, 0, 0], [5, 0, 0]] } } };
   const city = Object.assign(Object.create(CityScene.prototype) as { updateMagic(dt: number): void }, {
     peers: new Map([[7, target]]), mode: 'walk', dead: null, spellChargeAt: null, mana: 100,
     barrage: { at: new THREE.Vector3(10, 0, 0), power: 1, next: 0, until: 5 },
-    spellFx: { barrage: vi.fn(), stopBarrage: vi.fn() }, peerBarrageAt: new Map(),
+    barrageSeq: 0, magicFeet: () => new THREE.Vector3(), missileWall: () => null, shieldHit: () => null,
+    spellFx: { barrage: vi.fn(), barrageOrigin: () => new THREE.Vector3(0, 1, 0), pulse: vi.fn(), stopBarrage: vi.fn() }, peerBarrageAt: new Map(),
     world: { groundAt: () => 0 }, residentTargets: () => [], copTargets: () => [], peerCopTargets: () => [],
     barrageDue: new Map(), barrageFlushAt: 0, hits: [], markHit: vi.fn(), events: {},
   });
   try {
     city.updateMagic(0.016);
-    expect(city.hits).toEqual([{ to: 7, w: 'grenade', k: 'spell-barrage', d: 6 }]);
-    target.shown.x = 16;
-    clock.mockReturnValue(300);
-    city.updateMagic(0.016);
-    target.shown.x = 10;
-    clock.mockReturnValue(4999);
-    city.updateMagic(0.016);
-    clock.mockReturnValue(5000);
-    city.updateMagic(0.016);
+    expect(city.hits).toEqual([{ to: 7, w: 'grenade', k: 'spell-barrage', d: 2 }]);
+    for (let ms = 10; ms <= 5000; ms += 10) {
+      clock.mockReturnValue(ms);
+      target.shown.x = ms < 1000 ? 16 : 10;
+      city.updateMagic(0.01);
+    }
     expect(city.barrage).toBeNull();
-    expect(city.markHit).toHaveBeenCalledTimes(2);
-    expect(city.spellFx.barrage).toHaveBeenCalledExactlyOnceWith(7, new THREE.Vector3(10, 0, 0));
+    expect(city.barrageSeq).toBe(50);
+    expect(city.markHit).toHaveBeenCalledTimes(41);
+    expect(city.spellFx.pulse.mock.calls.filter(([owner]) => owner === 7)).toEqual([
+      [7, new THREE.Vector3(0, 1, 0), new THREE.Vector3(5, 0, 0)],
+    ]);
     city.peers.clear();
     city.updateMagic(0.016);
     expect(city.spellFx.stopBarrage).toHaveBeenCalledWith(7);
   } finally {
     clock.mockRestore();
   }
+});
+
+it('短光束沿射線取最近的遮擋物與護盾，沒遮擋才落在原目標', () => {
+  const city = Object.assign(Object.create(CityScene.prototype) as {
+    barrageImpact(a: THREE.Vector3, b: THREE.Vector3, bodies: THREE.Vector3[]): THREE.Vector3;
+  }, { missileWall: vi.fn((): number | null => 6), shieldHit: vi.fn((): { at: THREE.Vector3 } | null => null), peers: new Map() });
+  const from = new THREE.Vector3(0, 0.3, 0), target = new THREE.Vector3(10, 0.3, 0);
+  expect(city.barrageImpact(from, target, []).x).toBe(6);
+  expect(city.barrageImpact(from, target, [new THREE.Vector3(4, 0, 0)]).x).toBeCloseTo(3.88);
+  city.shieldHit.mockReturnValueOnce({ at: new THREE.Vector3(2, 0.3, 0) });
+  expect(city.barrageImpact(from, target, []).x).toBe(2);
+  city.missileWall.mockReturnValue(null);
+  expect(city.barrageImpact(from, target, [])).toEqual(target);
 });

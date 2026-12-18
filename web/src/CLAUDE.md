@@ -95,4 +95,4 @@
 
 - S251 3D 魔法城由 CityScene 按 castle 主題啟用學院天空，其他主題沿用原日月。
 
-- S251 城市星光轟炸由 CityScene 判定落點傷害，SpellFx 共用幾何，旁觀者只繪圖。
+- S251 城市星光轟炸由 CityScene 逐發判定撞點與爆炸傷害，SpellFx 共用幾何，旁觀者只繪圖。

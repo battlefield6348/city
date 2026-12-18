@@ -44,7 +44,7 @@ export interface PeerState {
   scout?: boolean; // 一直穿調查兵團衣服（S197，選了調查兵團角色的人送 sc: 1）
   disguise?: string; // 變身（S229 C）冒用的名字，'' 是變成居民（不畫名牌）
   disguiseOf?: number; // 變成哪位玩家（連線編號，wire `di`）：他講話，這個人頭上也冒同樣的氣泡
-  barrage?: { n: number; pts: [number, number, number][] }; // 星光轟炸落點，舊版可傳多點（bt：[輪號, x,y,z…]，最多 4 點）
+  barrage?: { n: number; pts: [number, number, number][] }; // 星光轟炸目標與本發撞點（bt：[輪號, x,y,z…]，最多 4 點）
   wraiths?: WraithWire; // 噬光幽影（S229，wh）：他身邊的幽影在哪、哪一種
   cloud?: boolean;
   shieldRadius?: number;
@@ -323,7 +323,7 @@ export function packNpcKaiju(k: NpcKaiju): number[] {
   return k.titan ? [...all, 1] : all;
 }
 
-/** 別人轟炸這一輪的目標點（S229）：壞掉就當沒有。 */
+/** 別人轟炸本發的目標與撞點（S229）：壞掉就當沒有。 */
 export function parseBarrage(bt: unknown): { barrage?: { n: number; pts: [number, number, number][] } } {
   if (!Array.isArray(bt) || bt.length < 4 || bt.length > 13 || (bt.length - 1) % 3 !== 0 || !bt.every((v) => typeof v === 'number' && Number.isFinite(v) && Math.abs(v) <= MAX_COORD)) return {};
   const pts: [number, number, number][] = [];
