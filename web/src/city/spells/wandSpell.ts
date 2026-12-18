@@ -26,7 +26,7 @@ export const SPELLS: Record<SpellKind, { color: string; speed: number; size: num
   spiral: { color: '#34d399', speed: 7, size: 0.45, spin: 0, label: '旋風' },
   shield: { color: '#60a5fa', speed: 0, size: 0.45, spin: 0, label: '護盾' },
   heart: { color: '#f472b6', speed: 0, size: 0.45, spin: 0, label: '治癒' },
-  star: { color: '#c084fc', speed: 0, size: 0.45, spin: 0, label: '轟炸' },
+  star: { color: '#c084fc', speed: 24, size: 0.45, spin: 0, label: '轟炸' },
   cee: { color: '#a3e635', speed: 50, size: 0.45, spin: 3, label: '變身' },
   uncee: { color: '#a3e635', speed: 0, size: 0.45, spin: 0, label: '變回' },
   repulse: { color: '#fff0c2', speed: 0, size: 0.45, spin: 0, label: '神羅天征' },
@@ -35,7 +35,7 @@ export const SPELLS: Record<SpellKind, { color: string; speed: number; size: num
 };
 
 /** 不發射飛行物、放開就在施法者身上生效的：傳送、護盾、治癒、召喚。 */
-export const isSelfSpell = (kind: SpellKind) => kind === 'infinity' || kind === 'shield' || kind === 'heart' || kind === 'star' || kind === 'uncee';
+export const isSelfSpell = (kind: SpellKind) => kind === 'infinity' || kind === 'shield' || kind === 'heart' || kind === 'uncee';
 /** 不帶形狀的（光彈、自己身上生效的、旋風）。 */
 const noStroke = (kind: SpellKind) => kind === 'tap' || kind === 'spiral' || kind === 'repulse' || isSelfSpell(kind);
 
@@ -48,18 +48,15 @@ export const FIRE_TICK = 1; // 火焰：每幾秒燒一次
 export const TORNADO_RANGE = 14; // 旋風：沿準心方向走多遠
 export const HEAL_AMOUNT = 35; // 治癒：範圍內每個玩家回多少血（MAX_HP 100）
 // 魔力（2026-12-09 使用者）：一格是 0.1%，滿 MANA_MAX。護盾一直開著，擋下一下照那下的傷害扣（傷害 25 扣 2.5%）；
-// 星星轟炸每一道光束扣 1 格；歸零兩個都關。沒在轟炸、MANA_IDLE 秒沒擋東西就慢慢回，MANA_REFILL 秒回滿
+// 轟炸施放時扣一次。沒在轟炸、MANA_IDLE 秒沒擋東西就慢慢回，MANA_REFILL 秒回滿
 export const MANA_MAX = 1000;
 export const MANA_IDLE = 2;
 export const MANA_REFILL = 30;
-export const BARRAGE_PER_TICK = 4; // 轟炸：一輪全部目標加起來最多幾發
+export const BARRAGE_SECONDS = 5;
 export const BARRAGE_TICK = 0.3; // 轟炸：幾秒射一輪
-export const BARRAGE_RANGE = 12; // 轟炸：打多遠內的目標
-export const BARRAGE_DAMAGE = 4; // 轟炸：一道光束的傷害（低）
-export const BARRAGE_MAX_BEAMS = 3; // 轟炸：每一輪一個目標最多被幾道同時打
+export const BARRAGE_DAMAGE = 4; // 轟炸：每輪每個目標的基礎傷害
 export const BARRAGE_FLUSH = 0.7; // 打給別人的傷害幾秒合成一下送（不然收的人照武器冷卻擋掉）
-/** 這一輪打 to 這個目標幾道光束（1～BARRAGE_MAX_BEAMS），rand 是 0～1。 */
-export const barrageBeams = (rand: number) => 1 + Math.min(BARRAGE_MAX_BEAMS - 1, Math.floor(Math.max(0, rand) * BARRAGE_MAX_BEAMS));
+
 /** 擋下 damage 的傷害扣多少魔力：傷害 1 點扣 1 格（0.1%）。 */
 export const shieldCost = (damage: number) => Math.max(1, Math.round(damage));
 export const OWL_SECONDS = 8; // 召喚：貓頭鷹留幾秒
@@ -101,7 +98,7 @@ export const spellSize = (kind: SpellKind, power: number) => (kind === 'tap' ? S
  * 攻擊招式（CITY_WIDE）的上端是整座城 full（場景照佈局算，S250 使用者：等比例加大、最大到整個城市），下面的上端只在沒給 full 時用：
  * 直線＝推飛的寬度（打中點這麼近的都推）0.5～1.8；圓＝光明致盲 1～4；閃電＝落雷 0.5～2；三角＝爆炸與地上火 0.7～2.6；
  * 菱形＝冰凍 0.6～2.4；∞＝傳送最遠距離 8～16；螺旋＝旋風捲人的半徑 0.5～1.5；盾牌＝護盾大小 0.5～1；
- * 愛心＝腳下治療光環 1.2～4；星＝召喚幾隻貓頭鷹（2～5，取整）；光彈、認不出來的沒有範圍（0）。
+ * 愛心＝腳下治療光環 1.2～4；星＝命中處轟炸半徑 2～5；光彈、認不出來的沒有範圍（0）。
  */
 export const RADIUS: Partial<Record<SpellKind, [number, number]>> = {
   repulse: [2, 12], line: [0.5, 1.8], circle: [1, 4], zigzag: [0.5, 2], triangle: [0.7, 2.6], water: [0.7, 2.6], diamond: [0.6, 2.4], infinity: [8, 16],
@@ -115,7 +112,7 @@ export function spellRadius(kind: SpellKind, power: number, full = 0): number {
 /**
  * 施放畫出來的招式扣多少魔力（MANA_MAX 1000）：範圍越大扣越多，攻擊招式與斬擊 SPELL_COST_MIN～SPELL_COST_MAX（整座城）、
  * 治癒範圍小，最多 HEAL_COST_MAX；光痕、變身沒有範圍，扣最少。
- * 光彈、變回不扣；護盾、轟炸開著時另外扣（shieldCost、每道光束），傳送還沒有效果，都不在這裡扣。
+ * 光彈、變回不扣；護盾擋下時另外扣（shieldCost），傳送還沒有效果，都不在這裡扣。
  */
 export const SPELL_COST_MIN = 30;
 export const SPELL_COST_MAX = 500;

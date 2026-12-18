@@ -67,39 +67,52 @@ it('多人同時施法依混色合批，粒子獨立淡出、吸入與回收', (
   expect(scene.children).toHaveLength(0);
 });
 
-it('轟炸光尾共用批次，擴容、過期補位、重用時保持起點與方向', () => {
+it('多人轟炸共用幾何，各自固定在落點，五秒後移除', () => {
+  const load = vi.spyOn(THREE.TextureLoader.prototype, 'load').mockReturnValue(new THREE.Texture());
+  const clock = vi.spyOn(performance, 'now').mockReturnValue(0);
+  const scene = new THREE.Scene();
+  const fx = new SpellFx(scene, new THREE.Texture());
+  try {
+    const at = new THREE.Vector3(1, 2, 3);
+    fx.barrage(-1, at);
+    clock.mockReturnValue(1000);
+    fx.barrage(7, new THREE.Vector3());
+    const [mine, peer] = scene.children as THREE.Mesh[];
+    expect(mine!.geometry).toBe(peer!.geometry);
+    clock.mockReturnValue(4999);
+    fx.update(0.016);
+    expect(mine!.position).toEqual(at);
+    expect(scene.children).toHaveLength(2);
+    clock.mockReturnValue(5000);
+    fx.update(0.001);
+    expect(scene.children).toEqual([peer]);
+    fx.stopBarrage(7);
+    expect(scene.children).toHaveLength(0);
+  } finally {
+    fx.dispose();
+    clock.mockRestore();
+    load.mockRestore();
+  }
+});
+
+it('連續施放不同大小的斬擊會回收材質，保留仍在共用的光點', () => {
   const load = vi.spyOn(THREE.TextureLoader.prototype, 'load').mockReturnValue(new THREE.Texture());
   const scene = new THREE.Scene();
   const fx = new SpellFx(scene, new THREE.Texture());
-  const from = new THREE.Vector3(1, 2, 3), to = new THREE.Vector3(5, 2, 3);
   try {
-    fx.beam(from, to);
-    fx.update(0.15);
-    const first = scene.children[0] as THREE.InstancedMesh;
-    const release = vi.spyOn(first, 'dispose');
-    for (let i = 0; i < 200; i++) fx.beam(to, from);
-    fx.update(0.01);
-    expect(release).toHaveBeenCalledOnce();
-    expect(scene.children).toHaveLength(1);
-    const batch = scene.children[0] as THREE.InstancedMesh;
-    expect(batch.count).toBe(201);
-    fx.update(0.07);
-    expect(batch.count).toBe(200);
-    const m = new THREE.Matrix4();
-    batch.getMatrixAt(0, m);
-    expect(new THREE.Vector3().setFromMatrixPosition(m)).toEqual(to);
-    expect(new THREE.Vector3(0, 0, 1).applyMatrix4(m)).toEqual(from);
-    fx.update(0.3);
-    expect(batch.visible).toBe(false);
-    fx.beam(from, new THREE.Vector3(1, 2, 4));
-    fx.update(0.01);
-    expect(batch.visible).toBe(true);
-    expect(batch.count).toBe(1);
-    batch.getMatrixAt(0, m);
-    expect(new THREE.Vector3(0, 0, 1).applyMatrix4(m).z).toBeCloseTo(4);
+    const cast = (id: number, size: number) => fx.cast('slash', [{ x: 0, y: 0 }, { x: 1, y: 1 }],
+      { x: 0, y: 0, z: 0 }, { x: 1, y: 0, z: 0 }, null, undefined, size, 1, id);
+    cast(1, 1);
+    cast(2, 1);
+    const material = (scene.children[0]!.children[0]!.children[0] as THREE.Points).material as THREE.PointsMaterial;
+    const dispose = vi.spyOn(material, 'dispose');
+    for (let i = 3; i <= 100; i++) cast(i, i / 5);
+    fx.stopBall(1);
+    expect(dispose).not.toHaveBeenCalled();
+    fx.update(1);
+    expect(fx['mats'].size).toBeLessThanOrEqual(64);
   } finally {
     fx.dispose();
     load.mockRestore();
   }
-  expect(scene.children).toHaveLength(0);
 });

@@ -94,3 +94,5 @@
 - S251 魔法城暫時降低畫布解析度由 CityScene.watchSlow 控制，沿用手動畫質優先規則。
 
 - S251 3D 魔法城由 CityScene 按 castle 主題啟用學院天空，其他主題沿用原日月。
+
+- S251 城市星光轟炸由 CityScene 判定落點傷害，SpellFx 共用幾何，旁觀者只繪圖。

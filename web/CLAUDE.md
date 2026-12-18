@@ -101,3 +101,5 @@ Vue 3 前端（Vite + TypeScript + naive-ui + pinia + vue-router）。結構與�
 - S251 魔法城多人法術測試涵蓋 spellView、magicAnimation 和 spells/blackHole。
 
 - S251 魔法城星盤和極光由 Canvas 繪製，未增加外部素材下載。
+
+- S251 魔法城星光轟炸改為五秒定點攻擊，長時間遊玩測試見主設計文件。

@@ -102,3 +102,36 @@ it('魔法城短暫掉幀不降解析度，持續低幀率才降，穩定後恢�
     vi.unstubAllGlobals();
   }
 });
+
+it('轟炸只打落點範圍內的人，離開或滿五秒即停止，旁觀者只畫一次', () => {
+  setCityTheme(CITY_THEMES.magic);
+  const clock = vi.spyOn(performance, 'now').mockReturnValue(0);
+  const target = { shown: { x: 10, z: 0 }, lift: 0, state: { mode: 'walk', magic: 2, barrage: { n: 1, pts: [[10, 0, 0]] } } };
+  const city = Object.assign(Object.create(CityScene.prototype) as { updateMagic(dt: number): void }, {
+    peers: new Map([[7, target]]), mode: 'walk', dead: null, spellChargeAt: null, mana: 100,
+    barrage: { at: new THREE.Vector3(10, 0, 0), power: 1, next: 0, until: 5 },
+    spellFx: { barrage: vi.fn(), stopBarrage: vi.fn() }, peerBarrageAt: new Map(),
+    world: { groundAt: () => 0 }, residentTargets: () => [], copTargets: () => [], peerCopTargets: () => [],
+    barrageDue: new Map(), barrageFlushAt: 0, hits: [], markHit: vi.fn(), events: {},
+  });
+  try {
+    city.updateMagic(0.016);
+    expect(city.hits).toEqual([{ to: 7, w: 'grenade', k: 'spell-barrage', d: 6 }]);
+    target.shown.x = 16;
+    clock.mockReturnValue(300);
+    city.updateMagic(0.016);
+    target.shown.x = 10;
+    clock.mockReturnValue(4999);
+    city.updateMagic(0.016);
+    clock.mockReturnValue(5000);
+    city.updateMagic(0.016);
+    expect(city.barrage).toBeNull();
+    expect(city.markHit).toHaveBeenCalledTimes(2);
+    expect(city.spellFx.barrage).toHaveBeenCalledExactlyOnceWith(7, new THREE.Vector3(10, 0, 0));
+    city.peers.clear();
+    city.updateMagic(0.016);
+    expect(city.spellFx.stopBarrage).toHaveBeenCalledWith(7);
+  } finally {
+    clock.mockRestore();
+  }
+});

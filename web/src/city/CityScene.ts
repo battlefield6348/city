@@ -7,7 +7,7 @@ import { applyTreeRuin, pieceMatrix, ruinMatrix, RuinView, type RuinPart, origin
 import { BURN_SECONDS, CHIP_HP, cutHeight, MAX_CUTS, waveSpeed, fells, markKey, MARK_KINDS, MAX_MARKS, MAX_RUINS, nextRuin, overrides, packRuins, parseRuins, planeOf, ruinEpoch, ruinSeconds, slashHits, slashOf, standing, type CutPlane, type Ruin, type RuinMark, type RuinStyle } from './spells/ruin'; // S229 魔杖
 import { GuardianCharge } from './guardianCharge'; // 召喚守護靈的衝鋒
 import { isWraith, RED_STARS, WRAITH_DRAIN, WRAITH_DRAIN_R, WRAITH_HURT, WRAITH_KILLS, WRAITH_SOFT, WraithSwarm } from './shadowWraith'; // 擊破 50 名後的噬光幽影
-import { castOf, vortexStep, TORNADO_RANGE, chargePower, spellCost, COOLDOWN, HEAL_AMOUNT, SHIELD_CENTER_Y, shieldEntry, spellDamage, MANA_MAX, MANA_IDLE, MANA_REFILL, BARRAGE_TICK, BARRAGE_RANGE, BARRAGE_DAMAGE, BARRAGE_FLUSH, BARRAGE_PER_TICK, barrageBeams, shieldCost, inkStep, inReach, isSelfSpell, MAX_SPELLS, slashRange, cityReach, packSpell, PUSH_SECONDS as SPELL_PUSH, pushDist, pushVector, spellRadius, SPELLS, spellSize, STUN_SECONDS as SPELL_STUN, type SpellKind, type SpellShot } from './spells/wandSpell';
+import { castOf, vortexStep, TORNADO_RANGE, chargePower, spellCost, COOLDOWN, HEAL_AMOUNT, SHIELD_CENTER_Y, shieldEntry, spellDamage, MANA_MAX, MANA_IDLE, MANA_REFILL, BARRAGE_TICK, BARRAGE_DAMAGE, BARRAGE_FLUSH, BARRAGE_SECONDS, shieldCost, inkStep, inReach, isSelfSpell, MAX_SPELLS, slashRange, cityReach, packSpell, PUSH_SECONDS as SPELL_PUSH, pushDist, pushVector, spellRadius, SPELLS, spellSize, STUN_SECONDS as SPELL_STUN, type SpellKind, type SpellShot } from './spells/wandSpell';
 import { GUARD_BOLT, GUARD_CAST_INTERVAL, GUARD_HIT_RADIUS, GUARD_PORTAL_SECONDS, GUARD_SPAWN_EVERY, MUSOU_CHARGE, MUSOU_OWL_DAMAGE, MUSOU_OWL_INTERVAL, MUSOU_OWL_RANGE, MUSOU_SECONDS, guardHitChance, guardsFor, guardSpawnSpot } from './magicGuards'; // S229 魔法衛兵
 import type { Point as InkPoint } from './spells/recognizer';
 import {IncidentOcclusion} from './hop/incidentOcclusion';
@@ -3072,7 +3072,7 @@ export class CityScene {
     if (this.npc) w.nk = packNpcKaiju(this.npcWire());
     if (w.m === 'walk' && this.claw && this.claw.until > Date.now()) w.kc = [Math.round(this.claw.x * 100) / 100, Math.round(this.claw.y * 100) / 100, Math.round(this.claw.z * 100) / 100, this.claw.seq]; // 怪獸近身攻擊（S207）
     if (w.m === 'walk' && this.cbRole) w.cb = packCombiner(this.cbRole, this.cbGo); // 合體出擊報到（S207）
-    if (this.barrageSent && this.barrage) w.bt = [this.barrageSent.n, ...this.barrageSent.pts.flat().map((v) => Math.round(v * 100) / 100)]; // 這輪真的射向哪：別人照它畫（2026-12-09 使用者：別人看到在打他、其實在打魔法兵）
+    if (this.barrage) w.bt = [this.barrageSeq, ...r2v(this.barrage.at)];
     const wh = this.wraiths?.wire(); // 噬光幽影：別人也看得到（2026-12-10 使用者）
     if (wh) w.wh = wh;
     if ((w.m === 'walk' || this.onBroom) && this.magicBits()) w.mg = this.magicBits(); // 騎掃帚也送（2026-12-09 使用者：騎上掃帚別人就看不到轟炸） // 魔法城：護盾、轟炸開著（S229）
@@ -7678,6 +7678,8 @@ export class CityScene {
     this.shove = null; // 被保鏢推到一半死掉（S195）：照死掉那套
     if (this.shield) this.spellFx?.endAura(this.shield.follow); // 絕對防禦開著還是死了（溺水、摔死）：泡泡收掉
     this.shield = null;
+    this.starFlight++;
+    if (this.barrage) this.spellFx?.stopBarrage(-1);
     this.barrage = null;
     this.endRebuild(true);
     if (this.avatar) { clearSwimPose(this.avatar.root); setSwimRing(this.avatar.root, false); }
@@ -12085,10 +12087,6 @@ export class CityScene {
       const follow = () => new THREE.Vector3(this.eye.x, this.feet(), this.eye.z);
       this.shield = { until: Infinity, r: spellRadius('shield', power), follow };
       fx.aura(follow, Infinity, this.shield.r);
-    } else if (kind === 'star') {
-      // 星光轟炸（2026-12-09 使用者）：從自己身上一直射光束打範圍內所有目標，每道扣 1 格魔力；再畫一次星星停、魔力歸零停
-      this.selfFx(kind, at);
-      this.barrage = this.barrage || this.mana <= 0 ? null : { next: 0, power };
     } else this.selfFx(kind, at);
     this.emitMana(true);
     this.events.spell?.(kind, 0);
@@ -12104,8 +12102,9 @@ export class CityScene {
   private mana = MANA_MAX;
   private manaUsedAt = -Infinity;
   private manaShown = '';
-  private barrage: { next: number; power: number } | null = null;
-  private barrageSent: { n: number; pts: [number, number, number][] } | null = null; // 上一輪射向哪（送給別人畫）
+  private barrage: { at: THREE.Vector3; next: number; until: number; power: number } | null = null;
+  private barrageSeq = 0;
+  private starFlight = 0;
   private barrageDue = new Map<number, number>(); // 別人：累積還沒送的傷害（每 BARRAGE_FLUSH 合成一下）
   private barrageRes = new Map<number, number>(); // 居民：累積到 BARRAGE_DOWN 倒地
   private barrageFlushAt = 0;
@@ -12133,7 +12132,6 @@ export class CityScene {
     if (this.mana > 0) return;
     if (this.shield) this.spellFx?.endAura(this.shield.follow);
     this.shield = null;
-    this.barrage = null;
   }
   // 魔力條與護盾、轟炸開沒開（HUD）：魔力格數或狀態變了才發
   private emitMana(force = false) {
@@ -12142,24 +12140,10 @@ export class CityScene {
     this.manaShown = key;
     this.events.mana?.(this.mana / 10, !!this.shield, !!this.barrage);
   }
-  // 轟炸從哪裡射、別人的轟炸打向哪：騎掃帚時是掃帚的位置（eye 是追著掃帚的鏡頭）
+  // 施法位置：騎掃帚時是掃帚的位置（eye 是追著掃帚的鏡頭）
   private magicFeet() {
     const h = this.onBroom ? this.heli?.state : null;
     return h ? new THREE.Vector3(h.x, h.y, h.z) : new THREE.Vector3(this.eye.x, this.feet(), this.eye.z);
-  }
-  // 別人轟炸的目標點：旁邊 1.2 內最近的自己、別人、居民、魔法兵（誰的都算）就追著它，沒有就打那一點
-  private trackNear(x: number, y: number, z: number, shooter: number) {
-    type P = { x: number; y: number; z: number };
-    const cands: (() => P | null)[] = [];
-    if (this.mode === 'walk' && this.dead === null) cands.push(() => (this.dead === null ? this.magicFeet() : null));
-    for (const [oid] of this.peers) if (oid !== shooter) cands.push(() => { const o = this.peers.get(oid); return o ? { x: o.shown.x, y: this.world.groundAt(o.shown, o.state.level ?? undefined) + o.lift, z: o.shown.z } : null; });
-    for (const r of this.residentTargets()) cands.push(() => this.residentTargets().find((q) => q.id === r.id) ?? null);
-    for (const c of this.copTargets()) cands.push(() => this.copTargets().find((q) => q.id === c.id) ?? null);
-    for (const c of this.peerCopTargets()) cands.push(() => this.peerCopTargets().find((q) => q.owner === c.owner && q.cop === c.cop) ?? null);
-    let best: (() => P | null) | null = null;
-    let bestD = 1.2;
-    for (const f of cands) { const q = f(); const d = q ? Math.hypot(q.x - x, q.z - z) : Infinity; if (d < bestD) (bestD = d, best = f); }
-    return best ?? (() => ({ x, y, z }));
   }
   /** 線上的魔法位元（S229）：1 護盾、2 轟炸。 */
   private magicBits() {
@@ -12200,77 +12184,52 @@ export class CityScene {
       }
     }
     if (!this.barrage && now - this.manaUsedAt > MANA_IDLE) this.mana = Math.min(MANA_MAX, this.mana + (MANA_MAX / MANA_REFILL) * dt);
-    if (this.barrage && (this.dead !== null || this.mode !== 'walk')) this.barrage = null;
-    const peerBarrage = [...this.peers].filter(([, p]) => ((p.state.magic ?? 0) & 2) !== 0);
-    const fx = this.barrage || peerBarrage.length ? (this.spellFx ??= new SpellFx(this.scene, this.glowMap)) : null;
-    if (this.barrage && fx && now >= this.barrage.next) {
-      const damage = Math.round(BARRAGE_DAMAGE * (0.5 + this.barrage.power));
-      const range = BARRAGE_RANGE * (0.5 + this.barrage.power);
-      this.barrage.next = now + BARRAGE_TICK;
-      const me = this.magicFeet();
-      // pos 每格重問（飛彈追著跑），人倒了、不見了回 null 飛彈就散掉
-      const targets: { x: number; y: number; z: number; pos: () => { x: number; y: number; z: number } | null; hit: () => void }[] = [];
+    if (this.barrage && (now >= this.barrage.until || this.dead !== null || (this.mode !== 'walk' && !this.onBroom))) {
+      this.spellFx?.stopBarrage(-1);
+      this.barrage = null;
+    }
+    if (this.barrage && now >= this.barrage.next) {
+      const { at, power } = this.barrage;
+      const damage = Math.round(BARRAGE_DAMAGE * (0.5 + power));
+      const radius = spellRadius('star', power);
+      this.barrage.next += (1 + Math.floor((now - this.barrage.next) / BARRAGE_TICK)) * BARRAGE_TICK;
       for (const [id, p] of this.fighters()) {
-        const pos = () => { const q = this.peers.get(id); return q && q.state.pose !== 'die' ? { x: q.shown.x, y: this.world.groundAt(q.shown, q.state.level ?? undefined) + q.lift, z: q.shown.z } : null; };
-        targets.push({ ...pos()!, pos, hit: () => (this.barrageDue.set(id, (this.barrageDue.get(id) ?? 0) + damage), this.markHit(id)) });
+        const y = this.world.groundAt(p.shown, p.state.level ?? undefined) + p.lift;
+        if (!inReach(at, { x: p.shown.x, y, z: p.shown.z }, radius)) continue;
+        this.barrageDue.set(id, (this.barrageDue.get(id) ?? 0) + damage);
+        this.markHit(id);
       }
-      for (const r of this.residentTargets()) targets.push({ ...r, pos: () => this.residentTargets().find((q) => q.id === r.id) ?? null, hit: () => {
+      for (const r of this.residentTargets()) {
+        if (!inReach(at, r, radius)) continue;
         const d = (this.barrageRes.get(r.id) ?? 0) + damage;
         if (d >= BARRAGE_DOWN) (this.barrageRes.delete(r.id), this.hitResident(r.id)); else this.barrageRes.set(r.id, d);
-      } });
-      for (const c of this.copTargets()) targets.push({ ...c, pos: () => this.copTargets().find((q) => q.id === c.id) ?? null, hit: () => this.hitCop(c.id, damage) });
-      // 別人的魔法兵（追別人的警察，2026-12-09 使用者）：攢到一發手槍的傷害才送一下給他的主人（逐發送會被打擊頻率擋掉）
+      }
+      for (const c of this.copTargets()) if (inReach(at, c, radius)) this.hitCop(c.id, damage);
       for (const c of this.peerCopTargets()) {
+        if (!inReach(at, c, radius)) continue;
         const key = `${c.owner}:${c.cop}`;
-        targets.push({ ...c, pos: () => this.peerCopTargets().find((q) => q.owner === c.owner && q.cop === c.cop) ?? null, hit: () => {
-          const d = (this.barragePeerCop.get(key) ?? 0) + damage;
-          if (d >= WEAPONS.pistol.damage) (this.barragePeerCop.delete(key), this.hitPeerPolice(c.owner, 'cop', c.cop, 'pistol')); else this.barragePeerCop.set(key, d);
-        } });
+        const d = (this.barragePeerCop.get(key) ?? 0) + damage;
+        if (d >= WEAPONS.pistol.damage) (this.barragePeerCop.delete(key), this.hitPeerPolice(c.owner, 'cop', c.cop, 'pistol')); else this.barragePeerCop.set(key, d);
       }
-      const pts: [number, number, number][] = [];
-      let left = BARRAGE_PER_TICK; // 一輪最多幾發：目標多時不會一下就把魔力射光（2026-12-09 使用者）
-      for (const t of targets) {
-        if (Math.hypot(t.x - me.x, t.z - me.z) > range) continue;
-        for (let i = barrageBeams(Math.random()); i > 0 && left > 0 && this.mana >= 1; i--, left--) {
-          this.spendMana(1);
-          this.barrageBeam(me, t.pos, t.hit, damage);
-          pts.push([t.x, t.y, t.z]);
-        }
-        if (this.mana < 1) break;
-      }
-      if (pts.length) this.barrageSent = { n: ((this.barrageSent?.n ?? 0) + 1) % 1000, pts };
     }
     if (now >= this.barrageFlushAt) {
       this.barrageFlushAt = now + BARRAGE_FLUSH;
       for (const [to, d] of this.barrageDue) this.hits.push({ to, w: 'grenade', k: 'spell-barrage', d });
       this.barrageDue.clear();
     }
-    // 別人的轟炸：照他送的這一輪目標點（bt）畫，目標點旁 1.2 內有人、居民、魔法兵就追著它；傷害由他送
-    for (const [id, p] of peerBarrage) {
+    // 只同步固定落點，旁觀者不做傷害判定。
+    for (const [id, p] of this.peers) {
       const bt = p.state.barrage;
-      if (!bt || this.peerBarrageAt.get(id) === bt.n) continue;
+      const point = bt?.pts[0];
+      if (!((p.state.magic ?? 0) & 2) || !bt || !point || this.peerBarrageAt.get(id) === bt.n) continue;
       this.peerBarrageAt.set(id, bt.n);
-      const from = new THREE.Vector3(p.shown.x, this.world.groundAt(p.shown, p.state.level ?? undefined) + p.lift, p.shown.z);
-      for (const [x, y, z] of bt.pts) this.barrageBeam(from, this.trackNear(x, y, z, id), null);
+      (this.spellFx ??= new SpellFx(this.scene, this.glowMap)).barrage(id, new THREE.Vector3(...point));
     }
-    for (const id of this.peerBarrageAt.keys()) if (!peerBarrage.some(([pid]) => pid === id)) this.peerBarrageAt.delete(id);
+    for (const id of this.peerBarrageAt.keys()) if (!((this.peers.get(id)?.state.magic ?? 0) & 2)) {
+      this.spellFx?.stopBarrage(id);
+      this.peerBarrageAt.delete(id);
+    }
     this.emitMana();
-  }
-
-  // 一發轟炸飛彈：從身上甩出去、轉彎追著目標身上隨機一點，飛到才算打中；途中撞上誰的護盾就停在那彈小盾
-  private barrageBeam(from: THREE.Vector3, pos: () => { x: number; y: number; z: number } | null, hit: (() => void) | null, damage = 0) {
-    const ox = (Math.random() - 0.5) * 0.15, oy = 0.1 + Math.random() * 0.35, oz = (Math.random() - 0.5) * 0.15;
-    const target = () => { const t = pos(); return t && { x: t.x + ox, y: t.y + oy, z: t.z + oz }; };
-    const a = from.clone().add(new THREE.Vector3((Math.random() - 0.5) * 0.3, 0.45 + Math.random() * 0.3, (Math.random() - 0.5) * 0.3));
-    const step = (p: { x: number; y: number; z: number }, q: { x: number; y: number; z: number }) => {
-      const block = this.shieldHit(p, q);
-      if (!block) return null;
-      this.spellFx?.ward(block.at, block.dir);
-      // 擋在別人的護盾上：照樣算打他（他那邊照傷害扣魔力）
-      if (hit && block.owner >= 0) this.barrageDue.set(block.owner, (this.barrageDue.get(block.owner) ?? 0) + damage);
-      return block.at;
-    };
-    this.spellFx?.missile(a, target, () => hit?.(), step);
   }
 
   // 一發攻擊（from 飛到 to）會不會先撞上誰的護盾（自己或別人的）：回攔截點與子彈方向，沒有回 null
@@ -12451,6 +12410,19 @@ export class CityScene {
       kind, from, to: block?.at ?? end, power: spell.power, block: block ? (block.owner < 0 ? 1 : 2) : 0
     })) return;
     this.mySpells.push(packSpell(spell.kind, from, block?.at ?? end, spell.stroke, spell.power, block ? (block.owner < 0 ? 1 : 2) : 0));
+    if (kind === 'star') {
+      const flight = ++this.starFlight;
+      const at = block?.at ?? end;
+      return fx.cast(kind, spell.stroke, from, at, () => {
+        if (block) fx.ward(at, block.dir, 0.16);
+        if ((block && block.owner < 0) || flight !== this.starFlight || this.dead !== null) return;
+        const now = performance.now() / 1000;
+        this.barrageSeq = (this.barrageSeq + 1) % 1000;
+        this.barrage = { at, power: spell.power, next: now, until: now + BARRAGE_SECONDS };
+        fx.barrage(-1, at);
+        playSpellSound('star', this.spellGain(at));
+      }, SPELLS.star.color, spellSize(kind, spell.power) / 2);
+    }
     // 別人的護盾：在護盾上照常生效、打擊照送（他那邊擋下、照傷害扣魔力）；自己的只彈小盾
     if (block) return fx.cast(spell.kind, spell.stroke, from, block.at, () => {
       fx.ward(block.at, block.dir, 0.16);
@@ -12947,6 +12919,10 @@ export class CityScene {
       fx.slash(eye, d0, d1, far);
       return fx.cast('slash', s.stroke, s.from, at, () => this.spellVisual('slash', at, s.power), SPELLS.slash.color, Math.min(20, Math.max(0.4, far * Math.tan(d0.angleTo(d1) / 2))));
     }
+    if (s.kind === 'star') return fx.cast('star', s.stroke, s.from, at, () => {
+      if (s.block) fx.ward(at, dir, 0.16);
+      if (s.block !== 1) playSpellSound('star', this.spellGain(at));
+    }, SPELLS.star.color, spellSize('star', s.power) / 2);
     const block = s.block === undefined && this.shieldHit(s.from, at);
     if (block) return fx.cast(s.kind, s.stroke, s.from, block.at, () => fx.ward(block.at, block.dir, 0.16), SPELLS[s.kind].color, s.kind === 'tap' ? SPELLS.tap.size : spellSize(s.kind, s.power) / 2, this.growOf(s.kind, s.power, at));
     fx.cast(s.kind, s.stroke, s.from, s.to, () => {

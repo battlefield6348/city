@@ -46,7 +46,7 @@ it('蓄力中按右鍵取消，放開左鍵不扣魔也不施放', () => {
   expect(scene.spellEffect).not.toHaveBeenCalled();
 });
 
-it.each(['shield', 'heart', 'star'])('%s 畫完不生效，放開左鍵才套用蓄力', kind => {
+it.each(['shield', 'heart'])('%s 畫完不生效，放開左鍵才套用蓄力', kind => {
   const scene = drawSpell(kind);
   expect(scene.loaded?.kind).toBe(kind);
   scene.aimButton(0, true);
@@ -65,7 +65,7 @@ it('未備法時按左鍵不發射', () => {
   expect(scene.events.charge).not.toHaveBeenCalled();
 });
 
-it.each(['tap', 'triangle', 'blackHole'])('%s 左鍵放開時才發射，施法威力使用按住的秒數', kind => {
+it.each(['tap', 'triangle', 'blackHole', 'star'])('%s 左鍵放開時才發射，施法威力使用按住的秒數', kind => {
   const scene = drawSpell(kind);
   Object.defineProperty(scene, 'onBroom', { value: true });
   scene.aimButton(0, true);

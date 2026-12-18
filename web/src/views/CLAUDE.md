@@ -259,3 +259,5 @@ CityView 載入時 `loadRebuilds`（`GET /api/city/rebuilds`，`parseRebuilds`�
 - S250 CityView 以 spellLoaded 顯示目前法術名稱、蓄力和耗魔。成功施放神羅天征才記錄解鎖。新玩家進城時主機優先補送破壞。
 
 - S250 CityView 訂閱 element，只有對波雙方顯示剩餘秒數、點擊數及自己使用的元素。離開時解除訂閱，連線重設時清掉對波。
+
+- S251 CityView 的星星提示與魔法書一致，命中後轟炸五秒，自動結束。

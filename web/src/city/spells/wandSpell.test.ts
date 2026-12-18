@@ -37,7 +37,7 @@ describe('放開右鍵放什麼', () => {
     expect(Math.max(...tri.stroke.map((p) => Math.abs(p.x)))).toBeLessThanOrEqual(1);
     const star = castOf(scaled(starStroke(0, 1)));
     expect(star.kind).toBe('star');
-    expect(star.stroke).toEqual([]);
+    expect(star.stroke.length).toBeGreaterThan(2);
   });
   it('由外往內的螺旋是黑洞', () => {
     const c = castOf(scaled(spiralStroke(2.5, 1, false)));
@@ -165,19 +165,16 @@ describe('施放扣魔力', () => {
     expect(SPELL_COST_MAX).toBeLessThanOrEqual(MANA_MAX);
     expect(spellCost('heart', 1)).toBe(HEAL_COST_MAX);
   });
-  it('沒有範圍的扣最少；光彈、變回、護盾、轟炸、傳送施放時不扣', async () => {
+  it('沒有範圍的扣最少；光彈、變回、護盾、傳送施放時不扣', async () => {
     const { spellCost, SPELL_COST_MIN } = await import('./wandSpell');
-    for (const kind of ['none', 'cee'] as const) expect(spellCost(kind, 1)).toBe(SPELL_COST_MIN);
-    for (const kind of ['tap', 'uncee', 'shield', 'star', 'infinity'] as const) expect(spellCost(kind, 1)).toBe(0);
+    for (const kind of ['none', 'cee', 'star'] as const) expect(spellCost(kind, 1)).toBe(SPELL_COST_MIN);
+    for (const kind of ['tap', 'uncee', 'shield', 'infinity'] as const) expect(spellCost(kind, 1)).toBe(0);
   });
 });
 
 describe('魔力與星光轟炸', () => {
-  it('每輪一個目標 1～3 道、擋下照傷害扣', async () => {
-    const { barrageBeams, BARRAGE_MAX_BEAMS, shieldCost } = await import('./wandSpell');
-    expect(barrageBeams(0)).toBe(1);
-    expect(barrageBeams(0.999)).toBe(BARRAGE_MAX_BEAMS);
-    expect(barrageBeams(5)).toBe(BARRAGE_MAX_BEAMS);
+  it('護盾擋下照傷害扣', async () => {
+    const { shieldCost } = await import('./wandSpell');
     expect(shieldCost(100)).toBe(4 * shieldCost(25));
     expect(shieldCost(25)).toBe(25);
     expect(shieldCost(0)).toBe(1);
