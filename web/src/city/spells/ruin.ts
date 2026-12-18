@@ -2,7 +2,7 @@
 // 場景把結果畫出來（ruinModel.ts）；誰的招式由誰判定，再把結果送給別人（CityView 的 {ru}）。
 import type { SpellKind } from './wandSpell';
 
-export const RESTORE_SECONDS = 600; // 多久復原一次；照電腦時間切（:00、:10、:20…），每台不用對時就一起復原
+export const RESTORE_SECONDS = 180; // 多久復原一次（2026-12-18 使用者：每三分鐘）；照電腦時間切（:00、:03、:06…），每台不用對時就一起復原
 export const ruinEpoch = (wall: number) => Math.floor(wall / RESTORE_SECONDS);
 
 // 同步用索引：新的只往後加
